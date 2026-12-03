@@ -125,7 +125,6 @@ private struct StepRow: View {
     let onSelect: () -> Void
     let onDelete: () -> Void
     @State private var editing = false
-    @FocusState private var focus: Int?
 
     private var words: String { step.words.joined(separator: "\n") }
 
@@ -153,7 +152,6 @@ private struct StepRow: View {
         .onTapGesture { if !editing { onSelect() } }
         .animation(.easeOut(duration: 0.2), value: selected)
         .onChange(of: selected) { _, now in if !now { editing = false } }
-        .onChange(of: focus) { _, now in if now == nil { editing = false } }
         .accessibilityElement(children: .contain)
     }
 
@@ -196,17 +194,12 @@ private struct StepRow: View {
         let lines = step.lines.isEmpty ? [""] : step.lines
         return VStack(alignment: .leading, spacing: Space.s4) {
             ForEach(Array(lines.enumerated()), id: \.offset) { index, _ in
-                TextField(
-                    "",
+                ScribbleField(
                     text: binding(index),
-                    prompt: Text("Write what you want changed").foregroundStyle(Theme.textTertiary),
-                    axis: .vertical
+                    placeholder: "Write with Apple Pencil",
+                    onDone: { editing = false }
                 )
-                .font(.subheadline)
-                .foregroundStyle(Theme.text)
-                .submitLabel(.done)
-                .focused($focus, equals: index)
-                .onSubmit { editing = false }
+                .frame(minHeight: 32)
             }
         }
     }
@@ -231,9 +224,8 @@ private struct StepRow: View {
                 }
                 .disabled(resay.busy && !active)
             }
-            actionButton("keyboard", label: "Edit the words") {
-                editing = true
-                focus = 0
+            actionButton(editing ? "checkmark" : "pencil.line", label: editing ? "Done editing" : "Write over the words with Apple Pencil") {
+                editing.toggle()
             }
             actionButton("trash", label: "Delete step \(step.number)", action: onDelete)
         }
@@ -256,10 +248,7 @@ private struct StepRow: View {
         Binding(
             get: { index < step.lines.count ? step.lines[index] : "" },
             set: { text in
-                if text.contains("\n") {
-                    focus = nil
-                    editing = false
-                }
+                if text.contains("\n") { editing = false }
                 let clean = text.replacingOccurrences(of: "\n", with: "")
                 var next = steps.lines(for: step.id)
                 if index < next.count { next[index] = clean } else { next = [clean] }
