@@ -7,6 +7,7 @@ import { z } from "zod";
 import pkg from "../../package.json" with { type: "json" };
 import { createClient, RedlineError, type ReviewedItem } from "./client.ts";
 import type { Config } from "./config.ts";
+import { agentFromClientName, resolveOrigin } from "./origin.ts";
 import { readImageInfo } from "./store.ts";
 import type { Mark } from "./types.ts";
 
@@ -21,6 +22,8 @@ const REQUEST_REVIEW_DESCRIPTION = `Redline lets a human review your work. The h
 Use it when you need visual feedback on a UI, a screenshot, a rendered plan or a design.
 
 This call blocks until the human sends. It can take many minutes. If it times out, call get_review with the same id to keep waiting.
+
+Pass link when you have a URL back to your conversation, so the human can jump to it.
 
 Give exactly one of image_path or url. Prefer url for a web page. Redline opens the page in a headless browser, takes a full-page screenshot and maps each mark to the DOM elements under it. Use image_path for anything else.
 
@@ -134,6 +137,10 @@ export const startMcp = async (config: Config) => {
         url: z.string().optional().describe("A web page URL. Redline captures it and maps marks to DOM elements."),
         title: z.string().describe("Short title the human sees in their inbox."),
         note: z.string().optional().describe("What you want the human to look at."),
+        project: z.string().optional().describe("Project name. Default: the git repo or folder name of this process."),
+        agent: z.string().optional().describe("Your name, for example Claude Code. Default: the MCP client name."),
+        branch: z.string().optional().describe("Git branch. Default: the current branch."),
+        link: z.string().optional().describe("A URL back to your conversation, so the human can jump to it."),
         timeout_s: z
           .number()
           .positive()
@@ -145,10 +152,22 @@ export const startMcp = async (config: Config) => {
     (args, extra) =>
       guarded(async () => {
         if (!args.image_path === !args.url) return toolError("Give exactly one of image_path or url.");
+        const origin = resolveOrigin({
+          cwd: process.cwd(),
+          env: process.env,
+          agent: agentFromClientName(server.server.getClientVersion()?.name),
+          overrides: {
+            ...(args.project ? { project: args.project } : {}),
+            ...(args.agent ? { agent: args.agent } : {}),
+            ...(args.branch ? { branch: args.branch } : {}),
+            ...(args.link ? { link: args.link } : {}),
+          },
+        });
         const item = await client.createReview({
           ...(args.url ? { url: args.url } : { imagePath: args.image_path }),
           title: args.title,
           ...(args.note ? { note: args.note } : {}),
+          ...origin,
         });
         const done = await client.waitForReview(item.id, {
           timeoutS: args.timeout_s,
@@ -185,14 +204,26 @@ export const startMcp = async (config: Config) => {
   server.registerTool(
     "list_reviews",
     {
-      description: "List review requests, newest first, one per line: id, status, title, createdAt.",
-      inputSchema: { status: z.enum(["pending", "done"]).optional().describe("Only items with this status.") },
+      description: "List review requests, newest first, one per line: id, status, title, createdAt, project, agent.",
+      inputSchema: {
+        status: z.enum(["pending", "done"]).optional().describe("Only items with this status."),
+        project: z.string().optional().describe("Only items for this project (exact match)."),
+        agent: z.string().optional().describe("Only items from this agent (exact match)."),
+      },
     },
     (args) =>
       guarded(async () => {
-        const items = await client.listItems(args.status);
+        const items = await client.listItems({
+          ...(args.status ? { status: args.status } : {}),
+          ...(args.project ? { project: args.project } : {}),
+          ...(args.agent ? { agent: args.agent } : {}),
+        });
         if (items.length === 0) return text("No reviews.");
-        return text(items.map((i) => `${i.id}  ${i.status}  ${i.title}  ${i.createdAt}`).join("\n"));
+        return text(
+          items
+            .map((i) => `${i.id}  ${i.status}  ${i.title}  ${i.createdAt}  ${i.project ?? "-"}  ${i.agent ?? "-"}`)
+            .join("\n"),
+        );
       }),
   );
 

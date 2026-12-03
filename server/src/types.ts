@@ -2,7 +2,9 @@ export type Size = { w: number; h: number };
 export type Rect = { x: number; y: number; w: number; h: number };
 export type Status = "pending" | "done";
 
-export type Item = {
+export type Origin = { project?: string; agent?: string; branch?: string; link?: string };
+
+export type Item = Origin & {
   id: string;
   title: string;
   note: string;
@@ -18,7 +20,7 @@ export type Item = {
 
 export type Source = { url: string };
 
-export type ItemRecord = {
+export type ItemRecord = Origin & {
   id: string;
   title: string;
   note: string;
@@ -68,7 +70,13 @@ export type Review = {
   unplacedSpeech: string[];
 };
 
-export type NewItemBody = { title: string; note: string; image: string; elements?: Element[]; url?: string };
+export type NewItemBody = Origin & {
+  title: string;
+  note: string;
+  image: string;
+  elements?: Element[];
+  url?: string;
+};
 
 export const isRecord = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
@@ -127,6 +135,47 @@ export const URL_MAX = 2000;
 export const ELEMENTS_MAX = 5000;
 export const NOTE_MAX = 4000;
 
+export const PROJECT_MAX = 80;
+export const AGENT_MAX = 80;
+export const BRANCH_MAX = 200;
+export const LINK_MAX = 2000;
+
+const BLOCKED_SCHEMES = new Set(["javascript:", "data:", "file:", "vbscript:", "blob:"]);
+const SCHEME_RE = /^[a-z][a-z0-9+.-]*:$/;
+
+export const isValidLink = (link: string) => {
+  if (link.length === 0 || link.length > LINK_MAX) return false;
+  const parsed = URL.parse(link);
+  if (!parsed) return false;
+  if (parsed.protocol === "http:" || parsed.protocol === "https:") return parsed.hostname.length > 0;
+  return SCHEME_RE.test(parsed.protocol) && !BLOCKED_SCHEMES.has(parsed.protocol);
+};
+
+const originFields = [
+  ["project", PROJECT_MAX],
+  ["agent", AGENT_MAX],
+  ["branch", BRANCH_MAX],
+] as const;
+
+export const parseOrigin = (v: Record<string, unknown>): Origin | null => {
+  const out: Origin = {};
+  for (const [key, max] of originFields) {
+    const raw = v[key];
+    if (raw === undefined) continue;
+    if (typeof raw !== "string") return null;
+    const value = raw.trim();
+    if (value.length === 0 || value.length > max) return null;
+    out[key] = value;
+  }
+  if (v.link !== undefined) {
+    if (typeof v.link !== "string") return null;
+    const link = v.link.trim();
+    if (!isValidLink(link)) return null;
+    out.link = link;
+  }
+  return out;
+};
+
 export const parseNewItemBody = (v: unknown): NewItemBody | null => {
   if (!isRecord(v)) return null;
   if (typeof v.title !== "string" || typeof v.image !== "string" || v.image.length === 0) return null;
@@ -138,7 +187,10 @@ export const parseNewItemBody = (v: unknown): NewItemBody | null => {
   if (v.elements !== undefined) {
     if (!Array.isArray(v.elements) || v.elements.length > ELEMENTS_MAX || !v.elements.every(isElement)) return null;
   }
+  const origin = parseOrigin(v);
+  if (!origin) return null;
   return {
+    ...origin,
     title,
     note,
     image: v.image,
@@ -154,4 +206,5 @@ export const isItemRecord = (v: unknown): v is ItemRecord =>
   typeof v.note === "string" &&
   typeof v.createdAt === "string" &&
   isSize(v.imageSize) &&
+  (["project", "agent", "branch", "link"] as const).every((k) => v[k] === undefined || typeof v[k] === "string") &&
   (v.source === undefined || (isRecord(v.source) && typeof v.source.url === "string"));

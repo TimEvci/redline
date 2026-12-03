@@ -1,5 +1,5 @@
 import { afterAll, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startServer } from "../src/api.ts";
@@ -84,3 +84,66 @@ test("list prints one line per item", async () => {
   expect(items.length).toBeGreaterThan(0);
   for (const i of items) expect(out).toContain(`${i.id}  ${i.status}  ${i.title}`);
 });
+
+const waitForItem = async (title: string) => {
+  for (let i = 0; i < 100; i++) {
+    const items = (await (await fetch(`${url}/api/items`)).json()) as Item[];
+    const found = items.find((item) => item.title === title);
+    if (found) return found;
+    await Bun.sleep(100);
+  }
+  throw new Error(`no item titled ${title}`);
+};
+
+test("request fills project and agent from the cwd and env, and flags override them", async () => {
+  const cwd = join(home, "my-project");
+  mkdirSync(cwd);
+  const env = {
+    ...process.env,
+    REDLINE_HOME: home,
+    REDLINE_URL: url,
+    REDLINE_AGENT: "EnvAgent",
+    REDLINE_LINK: "https://example.com/env",
+  };
+  const auto = Bun.spawn(["bun", cli, "request", src, "--title", "Auto", "--timeout", "1"], {
+    cwd,
+    env,
+    stdout: "ignore",
+    stderr: "ignore",
+  });
+  expect(await waitForItem("Auto")).toMatchObject({
+    project: "my-project",
+    agent: "EnvAgent",
+    link: "https://example.com/env",
+  });
+  await auto.exited;
+
+  const flags = Bun.spawn(
+    [
+      "bun",
+      cli,
+      "request",
+      src,
+      "--title",
+      "Flags",
+      "--timeout",
+      "1",
+      "--project",
+      "Other",
+      "--agent",
+      "FlagAgent",
+      "--branch",
+      "feat/y",
+      "--link",
+      "claude://s/1",
+    ],
+    { cwd, env, stdout: "ignore", stderr: "ignore" },
+  );
+  const item = await waitForItem("Flags");
+  expect(item).toMatchObject({ project: "Other", agent: "FlagAgent", branch: "feat/y", link: "claude://s/1" });
+  await flags.exited;
+
+  const listed = run(["list"]);
+  const out = await new Response(listed.stdout).text();
+  expect(out).toContain(`${item.id}  pending  Flags  Other  FlagAgent`);
+}, 30000);

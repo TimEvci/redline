@@ -35,26 +35,49 @@ export const createHandler = (store: Store, { basePath, devices, pusher }: Handl
       if (method === "GET") {
         const s = url.searchParams.get("status");
         if (s !== null && s !== "pending" && s !== "done") return fail("bad status", 400);
-        return json(await store.list(s === null ? undefined : (s as Status)));
+        const project = url.searchParams.get("project");
+        const agent = url.searchParams.get("agent");
+        return json(
+          await store.list({
+            ...(s === null ? {} : { status: s as Status }),
+            ...(project === null ? {} : { project }),
+            ...(agent === null ? {} : { agent }),
+          }),
+        );
       }
       if (method === "POST") {
         const body = parseNewItemBody(await readJson(req));
         if (!body) return fail("bad body", 400);
         const item = await store.create(body.title, body.note, decodeBase64(body.image), {
+          ...(body.project ? { project: body.project } : {}),
+          ...(body.agent ? { agent: body.agent } : {}),
+          ...(body.branch ? { branch: body.branch } : {}),
+          ...(body.link ? { link: body.link } : {}),
           ...(body.elements ? { elements: body.elements } : {}),
           ...(body.url ? { url: body.url } : {}),
         });
         if (!item) return fail("image must be PNG or JPEG", 400);
         if (pusher) {
-          void pusher.notify({ id: item.id, title: item.title, note: item.note }).then((results) => {
-            for (const r of results.filter((x) => x.status !== 200)) {
-              console.error(`push failed for ${r.name ?? r.token.slice(0, 8)}: ${r.status} ${r.reason ?? ""}`);
-            }
-          });
+          void pusher
+            .notify({
+              id: item.id,
+              title: item.title,
+              note: item.note,
+              ...(item.project ? { project: item.project } : {}),
+              ...(item.agent ? { agent: item.agent } : {}),
+              ...(item.branch ? { branch: item.branch } : {}),
+            })
+            .then((results) => {
+              for (const r of results.filter((x) => x.status !== 200)) {
+                console.error(`push failed for ${r.name ?? r.token.slice(0, 8)}: ${r.status} ${r.reason ?? ""}`);
+              }
+            });
         }
         return json(item, 201);
       }
     }
+
+    if (method === "GET" && path === "/api/facets") return json(await store.facets());
 
     if (method === "POST" && path === "/api/devices") {
       const body = parseDeviceBody(await readJson(req));

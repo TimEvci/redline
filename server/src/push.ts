@@ -6,7 +6,14 @@ import { isRecord } from "./types.ts";
 export type ApnsConfig = { keyPath: string; keyId: string; teamId: string; topic: string; host?: string };
 export type Environment = "sandbox" | "production";
 export type Device = { token: string; environment: Environment; name?: string; updatedAt: string };
-export type PushItem = { id: string; title: string; note?: string };
+export type PushItem = {
+  id: string;
+  title: string;
+  note?: string;
+  project?: string;
+  agent?: string;
+  branch?: string;
+};
 export type DeviceResult = {
   token: string;
   name?: string;
@@ -91,19 +98,26 @@ export const buildJwt = async (pem: string, keyId: string, teamId: string, nowMs
   return `${signingInput}.${b64url(new Uint8Array(signature))}`;
 };
 
-export const buildPayload = (item: PushItem) => ({
-  aps: {
-    alert: {
-      title: "Review requested",
-      body: item.title,
-      ...(item.note ? { subtitle: item.note.slice(0, 120) } : {}),
+const NOTE_PREVIEW = 100;
+
+export const buildPayload = (item: PushItem) => {
+  const where = item.project ? `${item.project}${item.branch ? ` · ${item.branch}` : ""}` : item.branch;
+  return {
+    aps: {
+      alert: {
+        title: item.agent ? `Review requested · ${item.agent}` : "Review requested",
+        body: item.note ? `${item.title} — ${item.note.slice(0, NOTE_PREVIEW)}` : item.title,
+        ...(where ? { subtitle: where } : {}),
+      },
+      sound: "default",
+      "thread-id": "reviews",
+      "mutable-content": 1,
     },
-    sound: "default",
-    "thread-id": "reviews",
-    "mutable-content": 1,
-  },
-  itemId: item.id,
-});
+    itemId: item.id,
+    ...(item.project ? { project: item.project } : {}),
+    ...(item.agent ? { agent: item.agent } : {}),
+  };
+};
 
 type ApnsResponse = { status: number; reason?: string };
 

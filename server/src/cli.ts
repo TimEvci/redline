@@ -5,6 +5,7 @@ import pkg from "../../package.json" with { type: "json" };
 import { startServer } from "./api.ts";
 import { createClient } from "./client.ts";
 import { loadConfig } from "./config.ts";
+import { resolveOrigin } from "./origin.ts";
 import { checkHealth, discoverFromTailscale, pairLink, qrText, serveHint } from "./pair.ts";
 import { createDeviceStore, createPusher } from "./push.ts";
 import { bootout, bootstrap, buildPlist, isLoaded, plistPath, serviceLabel } from "./service.ts";
@@ -13,8 +14,8 @@ const USAGE = `redline ${pkg.version}
 
 Usage:
   redline serve
-  redline request <image> [--title T] [--note N] [--timeout SECONDS] [--out DIR]
-  redline request --url <url> [--width W] [--title T] [--note N] [--timeout SECONDS] [--out DIR]
+  redline request <image> [--title T] [--note N] [--timeout SECONDS] [--out DIR] [ORIGIN]
+  redline request --url <url> [--width W] [--title T] [--note N] [--timeout SECONDS] [--out DIR] [ORIGIN]
   redline list [--json]
   redline push-test [--title T]
   redline pair [--json]
@@ -22,8 +23,10 @@ Usage:
   redline mcp
   redline --help | --version
 
+ORIGIN is [--project P] [--agent A] [--branch B] [--link URL]. They override values found from git and the environment.
+
 Env file: <REDLINE_HOME>/env (KEY=VALUE lines; real env wins)
-Env: REDLINE_HOME, REDLINE_PUBLIC_URL, REDLINE_SERVICE_LABEL, REDLINE_PORT, REDLINE_HOST, REDLINE_BASE_PATH, REDLINE_URL, REDLINE_APNS_KEY_PATH, REDLINE_APNS_KEY_ID, REDLINE_APNS_TEAM_ID, REDLINE_APNS_TOPIC`;
+Env: REDLINE_HOME, REDLINE_PUBLIC_URL, REDLINE_SERVICE_LABEL, REDLINE_PORT, REDLINE_HOST, REDLINE_BASE_PATH, REDLINE_URL, REDLINE_APNS_KEY_PATH, REDLINE_APNS_KEY_ID, REDLINE_APNS_TEAM_ID, REDLINE_APNS_TOPIC, REDLINE_AGENT, REDLINE_LINK`;
 
 const config = loadConfig();
 
@@ -60,12 +63,20 @@ const request = async (args: string[]) => {
 
   const title = flag(args, "--title");
   const note = flag(args, "--note");
+  const overrides = Object.fromEntries(
+    (["project", "agent", "branch", "link"] as const).flatMap((k) => {
+      const v = flag(args, `--${k}`);
+      return v === undefined ? [] : [[k, v]];
+    }),
+  );
+  const origin = resolveOrigin({ cwd: process.cwd(), env: process.env, overrides });
   const item = await run(
     client.createReview({
       ...(url ? { url } : { imagePath }),
       ...(width !== undefined ? { width: Number(width) } : {}),
       ...(title !== undefined ? { title } : {}),
       ...(note !== undefined ? { note } : {}),
+      ...origin,
     }),
   );
   console.error(`id: ${item.id}`);
@@ -90,7 +101,7 @@ const request = async (args: string[]) => {
 const list = async (args: string[]) => {
   const items = await run(client.listItems());
   if (args.includes("--json")) console.log(JSON.stringify(items, null, 2));
-  else for (const i of items) console.log(`${i.id}  ${i.status}  ${i.title}`);
+  else for (const i of items) console.log(`${i.id}  ${i.status}  ${i.title}  ${i.project ?? "-"}  ${i.agent ?? "-"}`);
 };
 
 const pushTest = async (args: string[]) => {

@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { startServer } from "../src/api.ts";
@@ -220,3 +220,40 @@ test("spoken notes show as said lines and unplaced notes get their own list", as
   expect(text).toContain("Spoken notes (not tied to a mark):");
   expect(text).toContain('"also think about dark mode"');
 }, 40_000);
+
+test("request_review tags the item with the MCP client name and the project", async () => {
+  const auto = client.callTool({
+    name: "request_review",
+    arguments: { image_path: src, title: "Tagged", timeout_s: 1 },
+  });
+  const item = await waitForPending("Tagged");
+  expect(item.agent).toBe("test");
+  expect(item.project).toBe(basename(process.cwd()));
+  await auto;
+
+  const explicit = client.callTool({
+    name: "request_review",
+    arguments: {
+      image_path: src,
+      title: "Explicit",
+      timeout_s: 1,
+      project: "P",
+      agent: "A",
+      branch: "b",
+      link: "https://example.com/c",
+    },
+  });
+  expect(await waitForPending("Explicit")).toMatchObject({
+    project: "P",
+    agent: "A",
+    branch: "b",
+    link: "https://example.com/c",
+  });
+  await explicit;
+
+  const filtered = textOf(await client.callTool({ name: "list_reviews", arguments: { project: "P", agent: "A" } }));
+  expect(filtered).toContain("Explicit");
+  expect(filtered).toContain("  P  A");
+  expect(filtered).not.toContain("Tagged");
+  expect((await client.listTools()).tools.find((t) => t.name === "request_review")?.description).toContain("link");
+}, 30_000);

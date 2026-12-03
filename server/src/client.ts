@@ -2,12 +2,19 @@ import { mkdir } from "node:fs/promises";
 import { basename, join, resolve } from "node:path";
 import { capture } from "./capture.ts";
 import type { Config } from "./config.ts";
-import { type Item, isRecord, type Review } from "./types.ts";
+import { type Item, isRecord, type Origin, type Review } from "./types.ts";
 
 export class RedlineError extends Error {}
 
 export type ReviewedItem = Item & { review: Review };
-export type CreateReviewInput = { imagePath?: string; url?: string; title?: string; note?: string; width?: number };
+export type CreateReviewInput = Origin & {
+  imagePath?: string;
+  url?: string;
+  title?: string;
+  note?: string;
+  width?: number;
+};
+export type ListFilter = { status?: Item["status"]; project?: string; agent?: string };
 export type WaitOptions = { timeoutS: number; onTick?: (elapsedMs: number) => void; signal?: AbortSignal };
 
 const POLL_MS = 1000;
@@ -53,6 +60,10 @@ export const createClient = (config: Pick<Config, "url" | "home">) => {
       body: JSON.stringify({
         title: input.title ?? source.title,
         note: input.note ?? "",
+        ...(input.project !== undefined ? { project: input.project } : {}),
+        ...(input.agent !== undefined ? { agent: input.agent } : {}),
+        ...(input.branch !== undefined ? { branch: input.branch } : {}),
+        ...(input.link !== undefined ? { link: input.link } : {}),
         image: Buffer.from(source.image).toString("base64"),
         ...("elements" in source ? { elements: source.elements, url: source.url } : {}),
       }),
@@ -93,8 +104,9 @@ export const createClient = (config: Pick<Config, "url" | "home">) => {
     return { annotated, review };
   };
 
-  const listItems = async (status?: Item["status"]): Promise<Item[]> => {
-    const res = await api(status ? `/api/items?status=${status}` : "/api/items");
+  const listItems = async (filter: ListFilter = {}): Promise<Item[]> => {
+    const query = new URLSearchParams(Object.entries(filter).flatMap(([k, v]) => (v === undefined ? [] : [[k, v]])));
+    const res = await api(query.size > 0 ? `/api/items?${query}` : "/api/items");
     if (!res.ok) throw new RedlineError(`List failed: ${await errorText(res)}`);
     return (await res.json()) as Item[];
   };

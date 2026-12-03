@@ -8,6 +8,7 @@ import {
   type Item,
   type ItemRecord,
   isItemRecord,
+  type Origin,
   type Review,
   type ReviewBody,
   type Size,
@@ -72,6 +73,30 @@ export const newId = (now = new Date()) => {
   return `${stamp}-${rand}`;
 };
 
+const pickOrigin = (v: Origin): Origin => ({
+  ...(v.project ? { project: v.project } : {}),
+  ...(v.agent ? { agent: v.agent } : {}),
+  ...(v.branch ? { branch: v.branch } : {}),
+  ...(v.link ? { link: v.link } : {}),
+});
+
+export type ItemFilter = { status?: Status; project?: string; agent?: string };
+export type Facet = { name: string; pending: number; total: number };
+export type Facets = { projects: Facet[]; agents: Facet[] };
+
+const tally = (items: Item[], key: "project" | "agent"): Facet[] => {
+  const counts = new Map<string, Facet>();
+  for (const item of items) {
+    const name = item[key];
+    if (!name) continue;
+    const facet = counts.get(name) ?? { name, pending: 0, total: 0 };
+    facet.total += 1;
+    if (item.status === "pending") facet.pending += 1;
+    counts.set(name, facet);
+  }
+  return [...counts.values()].sort((a, b) => b.pending - a.pending || a.name.localeCompare(b.name));
+};
+
 export type ItemDetail = Item & { review?: Review };
 
 export const createStore = (home: string) => {
@@ -117,6 +142,7 @@ export const createStore = (home: string) => {
     imageUrl: `/api/items/${rec.id}/image`,
     hasElements: existsSync(join(dir(rec.id), "elements.json")),
     ...(rec.source ? { source: rec.source } : {}),
+    ...pickOrigin(rec),
     ...(review ? { annotatedUrl: `/api/items/${rec.id}/annotated`, reviewedAt: review.reviewedAt } : {}),
   });
 
@@ -125,7 +151,7 @@ export const createStore = (home: string) => {
       title: string,
       note: string,
       bytes: Uint8Array,
-      extra: { elements?: Element[]; url?: string } = {},
+      extra: { elements?: Element[]; url?: string } & Origin = {},
     ): Promise<Item | null> {
       const info = readImageInfo(bytes);
       if (!info) return null;
@@ -138,6 +164,7 @@ export const createStore = (home: string) => {
         note,
         createdAt: new Date().toISOString(),
         imageSize: info.size,
+        ...pickOrigin(extra),
         ...(extra.url ? { source: { url: extra.url } } : {}),
       };
       if (extra.elements) await writeFile(join(dir(id), "elements.json"), JSON.stringify(extra.elements));
@@ -145,7 +172,7 @@ export const createStore = (home: string) => {
       return toItem(rec, null);
     },
 
-    async list(status?: Status): Promise<Item[]> {
+    async list(filter: ItemFilter = {}): Promise<Item[]> {
       if (!existsSync(itemsDir)) return [];
       const ids = (await readdir(itemsDir)).filter(isValidId);
       const items: Item[] = [];
@@ -153,9 +180,17 @@ export const createStore = (home: string) => {
         const rec = await readRecord(id);
         if (!rec) continue;
         const item = toItem(rec, await readReview(id));
-        if (!status || item.status === status) items.push(item);
+        if (filter.status && item.status !== filter.status) continue;
+        if (filter.project !== undefined && item.project !== filter.project) continue;
+        if (filter.agent !== undefined && item.agent !== filter.agent) continue;
+        items.push(item);
       }
       return items.sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id));
+    },
+
+    async facets(): Promise<Facets> {
+      const items = await this.list();
+      return { projects: tally(items, "project"), agents: tally(items, "agent") };
     },
 
     async get(id: string): Promise<ItemDetail | null> {

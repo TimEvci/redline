@@ -50,10 +50,29 @@ test("jwt is ES256 with kid, iss and iat and verifies with the public key", asyn
   expect(claims).toEqual({ iss: "TEAM123456", iat: 1_700_000_000 });
 });
 
-test("payload puts the first 120 note characters in the subtitle", () => {
-  const p = buildPayload({ id: "x", title: "T", note: "n".repeat(300) });
-  expect(p.aps.alert).toEqual({ title: "Review requested", body: "T", subtitle: "n".repeat(120) });
-  expect(buildPayload({ id: "x", title: "T" }).aps.alert).not.toHaveProperty("subtitle");
+test("payload moves the note into the body and shows agent and project", () => {
+  const p = buildPayload({
+    id: "x",
+    title: "T",
+    note: "n".repeat(300),
+    project: "app",
+    agent: "Codex",
+    branch: "feat/x",
+  });
+  expect(p.aps.alert).toEqual({
+    title: "Review requested · Codex",
+    body: `T — ${"n".repeat(100)}`,
+    subtitle: "app · feat/x",
+  });
+  expect(p).toMatchObject({ itemId: "x", project: "app", agent: "Codex" });
+});
+
+test("payload without origin keeps a plain title and no subtitle", () => {
+  const p = buildPayload({ id: "x", title: "T" });
+  expect(p.aps.alert).toEqual({ title: "Review requested", body: "T" });
+  expect(p).not.toHaveProperty("project");
+  expect(p).not.toHaveProperty("agent");
+  expect(buildPayload({ id: "x", title: "T", project: "app" }).aps.alert.subtitle).toBe("app");
 });
 
 test("end to end: a new item pushes to every device and drops a gone device", async () => {
@@ -118,6 +137,9 @@ test("end to end: a new item pushes to every device and drops a gone device", as
     const created = await post("/api/items", {
       title: "Check the header",
       note: "Look at spacing",
+      project: "app",
+      agent: "Codex",
+      branch: "main",
       image: makePng(10, 10).toString("base64"),
     });
     expect(created.status).toBe(201);
@@ -138,12 +160,18 @@ test("end to end: a new item pushes to every device and drops a gone device", as
     });
     expect(good?.body).toEqual({
       aps: {
-        alert: { title: "Review requested", body: "Check the header", subtitle: "Look at spacing" },
+        alert: {
+          title: "Review requested · Codex",
+          body: "Check the header — Look at spacing",
+          subtitle: "app · main",
+        },
         sound: "default",
         "thread-id": "reviews",
         "mutable-content": 1,
       },
       itemId: item.id,
+      project: "app",
+      agent: "Codex",
     });
     const auth = String(good?.headers.authorization);
     expect(auth.startsWith("bearer ")).toBe(true);

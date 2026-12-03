@@ -84,6 +84,17 @@ redline request --url http://localhost:3000/pricing --title "Pricing page" --not
 
 For an image, pass a path: `redline request shot.png --title "Shot"`. The command waits until you tap Send. It then prints one JSON line with `id`, `title`, `annotated`, `review`, `strokes`, `marks` and `speech`.
 
+### Project, agent, branch and link
+
+Each review carries a project, an agent, a branch and a link, so the app can filter. Redline fills them in. It never sends a full path.
+
+- Project: the folder name of the git repo in the current directory. Without a repo, the folder name.
+- Branch: the current git branch. Left out for a detached HEAD or outside a repo.
+- Agent: `REDLINE_AGENT`, else detected from `CLAUDECODE=1`, `GEMINI_CLI=1`, `CURSOR_AGENT` or `CODEX_THREAD_ID`. For MCP, the client name from the handshake.
+- Link: only from `REDLINE_LINK`, or the `--link` flag.
+
+Override any of them with `--project`, `--agent`, `--branch` and `--link` on `redline request`. `redline list` shows the project and agent. `GET /api/items` takes `?project=` and `?agent=`. `GET /api/facets` returns the projects and agents with their pending and total counts.
+
 ### MCP
 
 `redline mcp` runs a stdio MCP server. It has three tools: `request_review`, `get_review` and `list_reviews`.
@@ -166,6 +177,8 @@ The server reads `~/.redline/env` on start. Real environment variables win over 
 | `REDLINE_URL` | `http://127.0.0.1:<port>` | Where the CLI and MCP server find the server. |
 | `REDLINE_PUBLIC_URL` | found from `tailscale serve` | The address `redline pair` gives to the app. |
 | `REDLINE_SERVICE_LABEL` | `dev.tevci.redline` | The launchd label for `redline service`. |
+| `REDLINE_AGENT` | detected | The agent name shown on reviews from the CLI. |
+| `REDLINE_LINK` | unset | A URL back to the agent's conversation, attached to reviews from the CLI. |
 | `REDLINE_APNS_KEY_PATH` | unset | Path to the APNs `.p8` key. Push needs all three of key path, key id and team id. |
 | `REDLINE_APNS_KEY_ID` | unset | APNs key id. |
 | `REDLINE_APNS_TEAM_ID` | unset | Apple team id. |
