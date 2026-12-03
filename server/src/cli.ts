@@ -3,6 +3,7 @@ import pkg from "../../package.json" with { type: "json" };
 import { startServer } from "./api.ts";
 import { createClient } from "./client.ts";
 import { loadConfig } from "./config.ts";
+import { createDeviceStore, createPusher } from "./push.ts";
 
 const USAGE = `redline ${pkg.version}
 
@@ -11,10 +12,11 @@ Usage:
   redline request <image> [--title T] [--note N] [--timeout SECONDS] [--out DIR]
   redline request --url <url> [--width W] [--title T] [--note N] [--timeout SECONDS] [--out DIR]
   redline list [--json]
+  redline push-test [--title T]
   redline mcp
   redline --help | --version
 
-Env: REDLINE_HOME, REDLINE_PORT, REDLINE_HOST, REDLINE_BASE_PATH, REDLINE_URL`;
+Env: REDLINE_HOME, REDLINE_PORT, REDLINE_HOST, REDLINE_BASE_PATH, REDLINE_URL, REDLINE_APNS_KEY_PATH, REDLINE_APNS_KEY_ID, REDLINE_APNS_TEAM_ID, REDLINE_APNS_TOPIC`;
 
 const config = loadConfig();
 
@@ -34,6 +36,7 @@ const run = async <T>(work: Promise<T>) => work.catch((e: unknown) => die(e inst
 
 const serve = () => {
   const server = startServer(config);
+  if (!config.apns) console.log("push: off (set REDLINE_APNS_*)");
   console.log(`redline listening on http://${server.hostname}:${server.port}${config.basePath}`);
 };
 
@@ -82,10 +85,23 @@ const list = async (args: string[]) => {
   else for (const i of items) console.log(`${i.id}  ${i.status}  ${i.title}`);
 };
 
+const pushTest = async (args: string[]) => {
+  if (!config.apns) return die("push is off. Set REDLINE_APNS_KEY_PATH, REDLINE_APNS_KEY_ID and REDLINE_APNS_TEAM_ID.");
+  const devices = createDeviceStore(config.home);
+  if (devices.list().length === 0) return die("No devices registered. Open the app and allow notifications first.");
+  const pusher = createPusher(config.apns, devices);
+  const results = await pusher.notify({ id: "test", title: flag(args, "--title") ?? "Test notification" });
+  pusher.close();
+  for (const r of results)
+    console.log(`${r.name ?? r.token.slice(0, 8)}  ${r.environment}  ${r.status}  ${r.reason ?? "ok"}`);
+  if (results.some((r) => r.status !== 200)) process.exit(1);
+};
+
 const [cmd, ...rest] = process.argv.slice(2);
 if (cmd === "serve") serve();
 else if (cmd === "request") await request(rest);
 else if (cmd === "list") await list(rest);
+else if (cmd === "push-test") await pushTest(rest);
 else if (cmd === "mcp") await (await import("./mcp.ts")).startMcp(config);
 else if (cmd === "--version" || cmd === "-v") console.log(pkg.version);
 else if (cmd === undefined || cmd === "--help" || cmd === "-h") console.log(USAGE);

@@ -1,4 +1,13 @@
 import pkg from "../../package.json" with { type: "json" };
+import {
+  type ApnsConfig,
+  createDeviceStore,
+  createPusher,
+  type DeviceStore,
+  normalizeToken,
+  type Pusher,
+  parseDeviceBody,
+} from "./push.ts";
 import { createStore, isPngBytes, type Store } from "./store.ts";
 import { parseNewItemBody, parseReviewBody, type Status } from "./types.ts";
 
@@ -14,10 +23,13 @@ const stripBase = (path: string, basePath: string) => {
 
 const readJson = (req: Request) => req.json().catch(() => null) as Promise<unknown>;
 
-export const createHandler = (store: Store, { basePath }: { basePath: string }) => {
+export type HandlerOptions = { basePath: string; devices: DeviceStore; pusher: Pusher | null };
+
+export const createHandler = (store: Store, { basePath, devices, pusher }: HandlerOptions) => {
   const route = async (req: Request, path: string, url: URL): Promise<Response> => {
     const { method } = req;
-    if (method === "GET" && path === "/api/health") return json({ ok: true, name: "redline", version: pkg.version });
+    if (method === "GET" && path === "/api/health")
+      return json({ ok: true, name: "redline", version: pkg.version, push: pusher !== null });
 
     if (path === "/api/items") {
       if (method === "GET") {
@@ -33,8 +45,30 @@ export const createHandler = (store: Store, { basePath }: { basePath: string }) 
           ...(body.url ? { url: body.url } : {}),
         });
         if (!item) return fail("image must be PNG or JPEG", 400);
+        if (pusher) {
+          void pusher.notify({ id: item.id, title: item.title, note: item.note }).then((results) => {
+            for (const r of results.filter((x) => x.status !== 200)) {
+              console.error(`push failed for ${r.name ?? r.token.slice(0, 8)}: ${r.status} ${r.reason ?? ""}`);
+            }
+          });
+        }
         return json(item, 201);
       }
+    }
+
+    if (method === "POST" && path === "/api/devices") {
+      const body = parseDeviceBody(await readJson(req));
+      if (!body) return fail("bad body", 400);
+      devices.upsert(body);
+      return new Response(null, { status: 204 });
+    }
+
+    const d = path.match(/^\/api\/devices\/([^/]+)$/);
+    if (d && method === "DELETE") {
+      const token = normalizeToken(d[1] ?? "");
+      if (!token) return fail("bad token", 400);
+      devices.remove(token);
+      return new Response(null, { status: 204 });
     }
 
     const m = path.match(/^\/api\/items\/([^/]+)(?:\/(image|annotated|review|elements))?$/);
@@ -92,12 +126,15 @@ export const createHandler = (store: Store, { basePath }: { basePath: string }) 
   };
 };
 
-export type ServerOptions = { home: string; port: number; host: string; basePath: string };
+export type ServerOptions = { home: string; port: number; host: string; basePath: string; apns?: ApnsConfig };
 
-export const startServer = (opts: ServerOptions) =>
-  Bun.serve({
+export const startServer = (opts: ServerOptions) => {
+  const devices = createDeviceStore(opts.home);
+  const pusher = opts.apns ? createPusher(opts.apns, devices) : null;
+  return Bun.serve({
     port: opts.port,
     hostname: opts.host,
     maxRequestBodySize: 200 * 1024 * 1024,
-    fetch: createHandler(createStore(opts.home), { basePath: opts.basePath }),
+    fetch: createHandler(createStore(opts.home), { basePath: opts.basePath, devices, pusher }),
   });
+};

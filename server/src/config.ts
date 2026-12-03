@@ -1,7 +1,8 @@
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
+import type { ApnsConfig } from "./push.ts";
 
-export type Config = { home: string; port: number; host: string; basePath: string; url: string };
+export type Config = { home: string; port: number; host: string; basePath: string; url: string; apns?: ApnsConfig };
 
 const normalizeBase = (p: string) => {
   const trimmed = p.trim().replace(/\/+$/, "");
@@ -12,7 +13,19 @@ const normalizeBase = (p: string) => {
 export const loadConfig = (env: Record<string, string | undefined> = process.env): Config => {
   const port = Number(env.REDLINE_PORT ?? 4848);
   const host = env.REDLINE_HOST ?? "127.0.0.1";
+  const { REDLINE_APNS_KEY_PATH: keyPath, REDLINE_APNS_KEY_ID: keyId, REDLINE_APNS_TEAM_ID: teamId } = env;
+  const apns: ApnsConfig | undefined =
+    keyPath && keyId && teamId
+      ? {
+          keyPath: resolve(keyPath),
+          keyId,
+          teamId,
+          topic: env.REDLINE_APNS_TOPIC || "dev.tevci.redline",
+          ...(env.REDLINE_APNS_HOST ? { host: env.REDLINE_APNS_HOST } : {}),
+        }
+      : undefined;
   return {
+    ...(apns ? { apns } : {}),
     home: resolve(env.REDLINE_HOME ?? join(homedir(), ".redline")),
     port,
     host,
