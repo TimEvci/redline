@@ -1,55 +1,47 @@
 import SwiftUI
 
-struct VoicePill: View {
+struct VoiceCapsule: View {
     let notes: VoiceNotes
     let action: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var available: CGFloat = 0
     @State private var pulse = false
 
     private var open: Bool { notes.phase == .listening }
     private var preparing: Bool { notes.phase == .preparing }
 
-    private var width: CGFloat {
-        if open { return max(48, min(420, available)) }
-        return preparing ? 112 : 48
+    private var height: CGFloat {
+        if open { return 86 }
+        return preparing ? 76 : 44
     }
 
     private var morph: Animation {
         reduceMotion ? .easeOut(duration: 0.15) : .spring(response: 0.38, dampingFraction: 0.82)
     }
 
-    private func fade(_ delay: Double) -> Animation {
-        .easeOut(duration: reduceMotion ? 0.15 : 0.12).delay(reduceMotion ? 0 : delay)
-    }
-
     var body: some View {
-        Color.clear
-            .frame(height: 48)
-            .frame(maxWidth: .infinity)
-            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { available = $0 }
-            .overlay { pill }
-            .padding(.horizontal, Space.s16)
-            .accessibilityElement(children: .contain)
+        HStack(alignment: .bottom, spacing: Space.s8) {
+            if open { bubble.transition(.opacity) }
+            capsule
+        }
+        .animation(.easeOut(duration: 0.15), value: open)
+        .accessibilityElement(children: .contain)
     }
 
-    private var pill: some View {
+    private var capsule: some View {
         Button(action: action) {
             ZStack {
                 Image.icon("mic")
-                    .font(.title3)
-                    .foregroundStyle(Theme.text)
+                    .font(.system(size: 18))
+                    .foregroundStyle(Theme.textSecondary)
                     .opacity(open || preparing ? 0 : 1)
-                    .scaleEffect(open && !reduceMotion ? 0.5 : 1)
-                    .animation(open || preparing ? .easeOut(duration: 0.12) : fade(0.1), value: open || preparing)
-                Waveform(meter: nil, reduceMotion: reduceMotion)
-                    .opacity(preparing ? (reduceMotion ? 0.4 : (pulse ? 0.6 : 0.25)) : 0)
-                    .animation(.easeOut(duration: 0.12), value: preparing)
-                listening
-                    .frame(width: width)
+                    .animation(.easeOut(duration: 0.12), value: open || preparing)
+                Waveform(meter: open ? notes.meter : nil, reduceMotion: reduceMotion, active: open)
+                    .opacity(open || preparing ? (preparing ? (reduceMotion ? 0.4 : (pulse ? 0.6 : 0.25)) : 1) : 0)
+                    .animation(.easeOut(duration: 0.12), value: open || preparing)
             }
-            .frame(width: width, height: 48)
-            .floating(in: Capsule())
+            .frame(width: 44, height: height)
+            .background(Theme.surface, in: Capsule())
+            .overlay(Capsule().strokeBorder(Theme.separator, lineWidth: Line.border))
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
@@ -65,28 +57,6 @@ struct VoicePill: View {
         .accessibilityLabel(label)
     }
 
-    private var listening: some View {
-        HStack(spacing: Space.s12) {
-            Waveform(meter: notes.meter, reduceMotion: reduceMotion, active: open)
-                .opacity(open ? 1 : 0)
-                .animation(open ? fade(0.08) : .easeOut(duration: 0.1), value: open)
-            transcript
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .opacity(open ? 1 : 0)
-                .animation(open ? fade(0.14) : .easeOut(duration: 0.1), value: open)
-            Image.icon("stop.fill")
-                .font(.caption)
-                .foregroundStyle(Theme.textSecondary)
-                .frame(width: 28, height: 28)
-                .background(Theme.surfaceSunken, in: Circle())
-                .opacity(open ? 1 : 0)
-                .animation(open ? fade(0.14) : .easeOut(duration: 0.1), value: open)
-        }
-        .padding(.leading, Space.s16)
-        .padding(.trailing, 10)
-        .allowsHitTesting(false)
-    }
-
     private var label: String {
         switch notes.phase {
         case .listening: "Stop voice notes"
@@ -95,10 +65,9 @@ struct VoicePill: View {
         }
     }
 
-    @ViewBuilder
-    private var transcript: some View {
+    private var bubble: some View {
         let tail = notes.transcriptTail
-        Group {
+        return Group {
             if tail.settled.isEmpty && tail.volatile.isEmpty {
                 Text("Listening\u{2026}")
                     .foregroundStyle(Theme.textSecondary)
@@ -107,8 +76,15 @@ struct VoicePill: View {
                     .truncationMode(.head)
             }
         }
-        .font(.footnote)
-        .lineLimit(1)
+        .padFont(.meta)
+        .lineLimit(2)
+        .padding(.horizontal, Space.s12)
+        .padding(.vertical, Space.s8)
+        .frame(maxWidth: 320, alignment: .trailing)
+        .background(Theme.surface, in: RoundedRectangle.smooth(Radius.card))
+        .overlay(RoundedRectangle.smooth(Radius.card).strokeBorder(Theme.separator, lineWidth: Line.border))
+        .fixedSize(horizontal: false, vertical: true)
+        .allowsHitTesting(false)
     }
 }
 
@@ -147,35 +123,35 @@ private struct Waveform: View {
     @State private var smoother = WaveSmoother()
 
     private static let weights: [Double] = [0.35, 0.5, 0.7, 0.85, 0.95, 1, 0.95, 0.85, 0.7, 0.5, 0.35]
-    private static let barWidth: CGFloat = 3
+    private static let barHeight: CGFloat = 3
     private static let gap: CGFloat = 3
 
     var body: some View {
         SwiftUI.TimelineView(.animation(paused: !active)) { _ in
             let now = CACurrentMediaTime()
-            let heights = heights(now: now)
-            let group = reduceMotion ? 0.35 + 0.65 * smoother.current : 1
+            let widths = widths(now: now)
+            let group = reduceMotion && active ? 0.35 + 0.65 * smoother.current : 1
             Canvas { gc, size in
-                for (i, h) in heights.enumerated() {
-                    let x = CGFloat(i) * (Self.barWidth + Self.gap)
-                    let rect = CGRect(x: x, y: (size.height - h) / 2, width: Self.barWidth, height: h)
-                    gc.fill(Path(roundedRect: rect, cornerRadius: Self.barWidth / 2), with: .color(Theme.text))
+                for (i, w) in widths.enumerated() {
+                    let y = CGFloat(i) * (Self.barHeight + Self.gap)
+                    let rect = CGRect(x: (size.width - w) / 2, y: y, width: w, height: Self.barHeight)
+                    gc.fill(Path(roundedRect: rect, cornerRadius: Self.barHeight / 2), with: .color(active ? Theme.accent : Theme.voiceOutline))
                 }
             }
             .opacity(group)
         }
-        .frame(width: 63, height: 28)
+        .frame(width: 28, height: 63)
         .accessibilityHidden(true)
         .onChange(of: active) { _, now in if !now { smoother.reset() } }
     }
 
-    private func heights(now: TimeInterval) -> [CGFloat] {
-        guard active, let meter else { return Self.weights.map { _ in reduceMotion ? 10 : 4 } }
+    private func widths(now: TimeInterval) -> [CGFloat] {
+        guard active, let meter else { return Self.weights.map { _ in 8 } }
         smoother.step(now: now, raw: meter.raw(at: now))
-        if reduceMotion { return Self.weights.map { _ in 10 } }
+        if reduceMotion { return Self.weights.map { _ in 14 } }
         return Self.weights.indices.map { i in
             let delay = Double(abs(i - 5)) * 0.025
-            return 4 + 24 * CGFloat(Self.weights[i] * smoother.level(at: now - delay))
+            return 8 + 20 * CGFloat(Self.weights[i] * smoother.level(at: now - delay))
         }
     }
 }
@@ -185,7 +161,7 @@ struct CaptionCapsule: View {
 
     var body: some View {
         Text(text)
-            .font(.footnote)
+            .padFont(.meta)
             .foregroundStyle(Theme.text)
             .multilineTextAlignment(.center)
             .lineLimit(2)

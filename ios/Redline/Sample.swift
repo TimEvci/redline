@@ -100,11 +100,11 @@ private struct SampleResultSheet: View {
             VStack(alignment: .leading, spacing: Space.s24) {
                 VStack(alignment: .leading, spacing: Space.s8) {
                     Text("Nothing left this \(Self.deviceName)")
-                        .font(.display(.title))
+                        .padFont(.display)
                         .foregroundStyle(Theme.text)
                         .accessibilityAddTraits(.isHeader)
                     Text("This is a sample. Here is what your agent would get.")
-                        .font(.body)
+                        .padFont(.body)
                         .foregroundStyle(Theme.textSecondary)
                 }
                 if let image = result.image {
@@ -119,7 +119,7 @@ private struct SampleResultSheet: View {
                 }
                 steps.id("steps")
                 Text("With a real page, each mark also lists the page elements under it.")
-                    .font(.footnote)
+                    .padFont(.meta)
                     .foregroundStyle(Theme.textTertiary)
             }
             .frame(maxWidth: 560, alignment: .leading)
@@ -162,14 +162,14 @@ private struct SampleResultSheet: View {
         } ?? "voice"
         return VStack(alignment: .leading, spacing: Space.s4) {
             Text("Step \(step.id)")
-                .font(.body.weight(.semibold))
+                .padFont(.button)
                 .foregroundStyle(Theme.text)
             Text(verbatim: detail)
                 .font(.mono(.footnote))
                 .foregroundStyle(Theme.textTertiary)
             ForEach(Array(step.words.enumerated()), id: \.offset) { _, line in
                 Text("\u{201C}\(line)\u{201D}")
-                    .font(.subheadline)
+                    .padFont(.note)
                     .foregroundStyle(Theme.textSecondary)
                     .padding(.top, Space.s4)
             }
@@ -182,10 +182,10 @@ private struct SampleResultSheet: View {
     private func sectionTitle(_ title: String, count: Int) -> some View {
         HStack(spacing: Space.s8) {
             Text(title)
-                .font(.subheadline.weight(.semibold))
+                .padFont(.cardTitle)
                 .foregroundStyle(Theme.textSecondary)
             Text("\(count)")
-                .font(.subheadline)
+                .padFont(.note)
                 .monospacedDigit()
                 .foregroundStyle(Theme.textTertiary)
         }

@@ -12,7 +12,7 @@ enum ThumbnailStore {
         let key = "\(api.base)\(item.imageUrl)"
         if let hit = cached(key) { return hit }
         guard let data = try? await api.image(item) else { return nil }
-        let decoded = await Task.detached(priority: .utility) { downsample(data, maxPixels: 240) }.value
+        let decoded = await Task.detached(priority: .utility) { downsample(data, maxPixels: 640) }.value
         guard let decoded else { return nil }
         cache.setObject(decoded, forKey: key as NSString)
         return decoded
@@ -34,30 +34,26 @@ enum ThumbnailStore {
 struct Thumbnail: View {
     let item: Item
     let api: Api
+    var radius: CGFloat = Radius.thumb
     @State private var image: UIImage?
 
-    static let width: CGFloat = 72
-    static let height: CGFloat = 54
-
     var body: some View {
-        ZStack {
-            if let image {
-                Image(uiImage: image)
-                    .resizable()
-                    .scaledToFill()
-                    .frame(width: Self.width, height: Self.height, alignment: .top)
-                    .clipped()
-            } else {
-                SkeletonBlock(fill: Theme.separator)
+        Theme.paper
+            .aspectRatio(16 / 10, contentMode: .fit)
+            .overlay {
+                if let image {
+                    Image(uiImage: image)
+                        .resizable()
+                        .scaledToFill()
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                } else {
+                    SkeletonBlock(radius: 0, fill: Theme.separator)
+                }
             }
-        }
-        .frame(width: Self.width, height: Self.height)
-        .background(Theme.paper)
-        .clipShape(RoundedRectangle.smooth(Radius.field))
-        .hairlineBorder(RoundedRectangle.smooth(Radius.field))
-        .accessibilityHidden(true)
-        .task(id: item.imageUrl) {
-            image = await ThumbnailStore.load(item, api: api)
-        }
+            .clipShape(RoundedRectangle.smooth(radius))
+            .accessibilityHidden(true)
+            .task(id: item.imageUrl) {
+                image = await ThumbnailStore.load(item, api: api)
+            }
     }
 }

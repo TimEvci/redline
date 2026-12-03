@@ -25,7 +25,7 @@ struct SetupView: View {
                     if UIDevice.current.userInterfaceIdiom == .pad { PencilTapRow() }
                     sampleButton
                     Text("On your Mac, run `redline pair`, then scan the code. Or ask your agent to send you the pairing link.")
-                        .font(.footnote)
+                        .padFont(.meta)
                         .foregroundStyle(Theme.textTertiary)
                 }
                 .frame(maxWidth: 520, alignment: .leading)
@@ -63,11 +63,11 @@ struct SetupView: View {
         VStack(alignment: .leading, spacing: Space.s12) {
             StrokeMark(width: 64)
             Text("Connect to your Mac")
-                .font(.display(.largeTitle))
+                .padFont(.display)
                 .foregroundStyle(Theme.text)
                 .accessibilityAddTraits(.isHeader)
             Text("Redline talks to the small server that runs next to your agents.")
-                .font(.body)
+                .padFont(.body)
                 .foregroundStyle(Theme.textSecondary)
         }
     }
@@ -85,21 +85,21 @@ private struct NotificationsRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Space.s8) {
             Text("Notifications")
-                .font(.footnote.weight(.semibold))
+                .padFont(.label)
                 .foregroundStyle(Theme.textSecondary)
             HStack(spacing: Space.s12) {
                 StatusLabel(text: status.text, color: status.color)
-                    .font(.body)
+                    .padFont(.body)
                     .foregroundStyle(Theme.text)
                 Spacer(minLength: 0)
                 if model.pushAvailable, model.authorization == .denied {
                     Button("Open Settings") {
                         if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
                     }
-                    .font(.subheadline.weight(.semibold))
+                    .padFont(.cardTitle)
                 } else if model.pushAvailable, model.authorization == .notDetermined {
                     Button("Turn on") { Task { await model.enablePush() } }
-                        .font(.subheadline.weight(.semibold))
+                        .padFont(.cardTitle)
                 }
             }
             .padding(Space.s12)
@@ -130,7 +130,7 @@ private struct PencilTapRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Space.s8) {
             Text("Apple Pencil double-tap")
-                .font(.footnote.weight(.semibold))
+                .padFont(.label)
                 .foregroundStyle(Theme.textSecondary)
                 .accessibilityAddTraits(.isHeader)
             VStack(spacing: 0) {
@@ -150,12 +150,12 @@ private struct PencilTapRow: View {
         } label: {
             HStack(spacing: Space.s12) {
                 Text(option.title)
-                    .font(.body)
+                    .padFont(.body)
                     .foregroundStyle(Theme.text)
                 Spacer(minLength: 0)
                 if action == option {
                     Image.icon("checkmark")
-                        .font(.body)
+                        .padFont(.body)
                         .foregroundStyle(Theme.text)
                 }
             }

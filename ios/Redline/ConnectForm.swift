@@ -140,7 +140,7 @@ struct ConnectForm: View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Circle().fill(color).frame(width: 6, height: 6)
             Text(text)
-                .font(.subheadline)
+                .padFont(.note)
                 .foregroundStyle(color)
                 .fixedSize(horizontal: false, vertical: true)
         }

@@ -31,6 +31,15 @@ struct OnboardingView: View {
             .transition(.opacity)
         }
         .background(Theme.bg.ignoresSafeArea())
+        .overlay {
+            GeometryReader { geo in
+                MarginLines(
+                    x: geo.size.width < 500 ? 16 : (geo.size.width > geo.size.height ? 44 : 28),
+                    double: geo.size.width >= 500
+                )
+                .ignoresSafeArea()
+            }
+        }
         .animation(.easeOut(duration: 0.2), value: step)
         .fullScreenCover(isPresented: $showSample) {
             SampleFlow { exit in
@@ -161,11 +170,11 @@ private struct WelcomePage: View {
                 StrokeMark(width: 200, progress: progress)
                     .padding(.bottom, Space.s16)
                 Text("Redline")
-                    .font(.display(.largeTitle))
+                    .padFont(.display)
                     .foregroundStyle(Theme.text)
                     .accessibilityAddTraits(.isHeader)
                 Text("Your agents send you their work. You mark it up with Apple Pencil. They get your marks back.")
-                    .font(.body)
+                    .padFont(.body)
                     .foregroundStyle(Theme.textSecondary)
                     .multilineTextAlignment(.center)
                     .frame(maxWidth: 420)
@@ -211,11 +220,11 @@ private struct ConnectPage: View {
             VStack(alignment: .leading, spacing: Space.s24) {
                 VStack(alignment: .leading, spacing: Space.s12) {
                     Text("Connect your Mac")
-                        .font(.display(.largeTitle))
+                        .padFont(.display)
                         .foregroundStyle(Theme.text)
                         .accessibilityAddTraits(.isHeader)
                     Text("Redline talks to the small server that runs next to your agents.")
-                        .font(.body)
+                        .padFont(.body)
                         .foregroundStyle(Theme.textSecondary)
                 }
                 ConnectForm(model: connect)
@@ -230,7 +239,7 @@ private struct ConnectPage: View {
                 .disabled(advancing)
             } else {
                 Text("No camera here. Ask your agent to run `redline pair`, then tap the link it sends.")
-                    .font(.footnote)
+                    .padFont(.meta)
                     .foregroundStyle(Theme.textSecondary)
                     .frame(maxWidth: .infinity, alignment: .center)
                     .multilineTextAlignment(.center)
@@ -255,7 +264,7 @@ private struct ConnectPage: View {
                             Text("Full setup guide")
                             Image.icon("arrow.up.right")
                         }
-                            .font(.subheadline.weight(.semibold))
+                            .padFont(.cardTitle)
                             .foregroundStyle(Theme.text)
                             .frame(minHeight: 44, alignment: .leading)
                     }
@@ -264,7 +273,7 @@ private struct ConnectPage: View {
             .padding(.top, Space.s12)
         } label: {
             Text("Not set up yet?")
-                .font(.body.weight(.semibold))
+                .padFont(.button)
                 .foregroundStyle(Theme.text)
         }
         .tint(Theme.textSecondary)
@@ -279,7 +288,7 @@ private struct CommandRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Space.s8) {
             Text(label)
-                .font(.footnote.weight(.semibold))
+                .padFont(.label)
                 .foregroundStyle(Theme.textSecondary)
             HStack(alignment: .center, spacing: Space.s12) {
                 Text(command)
@@ -301,7 +310,7 @@ private struct CommandRow: View {
                     } icon: {
                         Image.icon(copied ? "checkmark" : "doc.on.doc").contentTransition(.symbolEffect(.replace))
                     }
-                        .font(.footnote.weight(.semibold))
+                        .padFont(.label)
                         .foregroundStyle(Theme.text)
                         .padding(.horizontal, Space.s12)
                         .frame(minHeight: 36)
@@ -393,11 +402,11 @@ private struct PermissionsPage: View {
             VStack(alignment: .leading, spacing: Space.s24) {
                 VStack(alignment: .leading, spacing: Space.s12) {
                     Text("A few permissions")
-                        .font(.display(.largeTitle))
+                        .padFont(.display)
                         .foregroundStyle(Theme.text)
                         .accessibilityAddTraits(.isHeader)
                     Text("Each one is optional. Redline works without them.")
-                        .font(.body)
+                        .padFont(.body)
                         .foregroundStyle(Theme.textSecondary)
                 }
                 VStack(spacing: 0) {
@@ -463,16 +472,16 @@ private struct PermissionRow: View {
         layout {
             HStack(alignment: .top, spacing: Space.s12) {
                 Image.icon(kind.symbol)
-                    .font(.title3)
+                    .padFont(.title)
                     .foregroundStyle(Theme.textSecondary)
                     .frame(width: 28, height: 28)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: Space.s4) {
                     Text(kind.name)
-                        .font(.body.weight(.semibold))
+                        .padFont(.button)
                         .foregroundStyle(Theme.text)
                     Text(kind.reason)
-                        .font(.subheadline)
+                        .padFont(.note)
                         .foregroundStyle(Theme.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -494,17 +503,17 @@ private struct PermissionRow: View {
                 .accessibilityLabel("Allow \(kind.name)")
         case .on:
             StatusLabel(text: "On", color: Theme.success)
-                .font(.subheadline)
+                .padFont(.note)
                 .foregroundStyle(Theme.text)
         case .off:
             VStack(alignment: .trailing, spacing: Space.s4) {
                 StatusLabel(text: "Off", color: Theme.textTertiary)
-                    .font(.subheadline)
+                    .padFont(.note)
                     .foregroundStyle(Theme.text)
                 Button("Open Settings") {
                     if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
                 }
-                .font(.footnote.weight(.semibold))
+                .padFont(.label)
                 .foregroundStyle(Theme.text)
                 .frame(minHeight: 44)
             }

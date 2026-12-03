@@ -17,45 +17,52 @@ enum Theme {
         return UIColor { $0.userInterfaceStyle == .dark ? d : l }
     }
 
-    static let bgUI = adaptive(0xF5F5F6, 0x111214)
-    static let surfaceUI = adaptive(0xFFFFFF, 0x1A1B1E)
-    static let surfaceRaisedUI = adaptive(0xFFFFFF, 0x232428)
-    static let surfaceSunkenUI = adaptive(0xECECEE, 0x0B0C0D)
-    static let separatorUI = adaptive(0xE2E2E5, 0x2A2B2F)
-    static let textUI = adaptive(0x16171A, 0xEDEDEF)
-    static let textSecondaryUI = adaptive(0x565861, 0xA3A5AC)
-    static let textTertiaryUI = adaptive(0x6B6D75, 0x878991)
-    static let accentUI = adaptive(0xE0352B, 0xF2513F)
+    static let bgUI = adaptive(0xEDEAE2, 0x1E1C19)
+    static let surfaceUI = adaptive(0xFFFDF8, 0x2A2824)
+    static let surfaceRaisedUI = adaptive(0xFFFDF8, 0x2A2824)
+    static let surfaceSunkenUI = adaptive(0xE4E0D6, 0x171512)
+    static let separatorUI = adaptive(0xDED9CD, 0x3A3732)
+    static let trackUI = adaptive(0xD9D4C8, 0x3A3732)
+    static let textUI = adaptive(0x22201B, 0xEFEBE3)
+    static let textSecondaryUI = adaptive(0x6A665C, 0xA39E92)
+    static let textTertiaryUI = adaptive(0x6A665C, 0xA39E92)
+    static let accentUI = adaptive(0xD7322A, 0xEC4A3F)
+    static let accentFillUI = adaptive(0xD7322A, 0xD7322A)
     static let onAccentUI = adaptive(0xFFFFFF, 0xFFFFFF)
+    static let voiceOutlineUI = adaptive(0xA9A396, 0x6A655B)
+    static let voiceInkUI = adaptive(0x8A8478, 0x8C877C)
     static let successUI = adaptive(0x2F7D55, 0x6DB48F)
     static let warningUI = adaptive(0xA76A12, 0xD6A24E)
     static let dangerUI = adaptive(0xC0352B, 0xE8695C)
     static let paperUI = adaptive(0xFFFFFF, 0xFFFFFF)
-    static let inkTintUI = adaptive(0xF6D3D0, 0x4A2421)
-    static let voiceTintUI = adaptive(0xDFE0E4, 0x2E3035)
+    static let shadowUI = adaptive(0x3C321E, 0x000000)
 
     static let bg = Color(bgUI)
     static let surface = Color(surfaceUI)
     static let surfaceRaised = Color(surfaceRaisedUI)
     static let surfaceSunken = Color(surfaceSunkenUI)
     static let separator = Color(separatorUI)
+    static let track = Color(trackUI)
     static let text = Color(textUI)
     static let textSecondary = Color(textSecondaryUI)
     static let textTertiary = Color(textTertiaryUI)
     static let accent = Color(accentUI)
+    static let accentFill = Color(accentFillUI)
     static let onAccent = Color(onAccentUI)
+    static let voiceOutline = Color(voiceOutlineUI)
+    static let voiceInk = Color(voiceInkUI)
     static let success = Color(successUI)
     static let warning = Color(warningUI)
     static let danger = Color(dangerUI)
     static let paper = Color(paperUI)
-    static let inkTint = Color(inkTintUI)
-    static let voiceTint = Color(voiceTintUI)
+    static let shadow = Color(shadowUI)
 
     static func light(_ color: UIColor) -> UIColor {
         color.resolvedColor(with: UITraitCollection(userInterfaceStyle: .light))
     }
 
-    static func shadowOpacity(dark: Bool) -> Float { dark ? 0.5 : 0.18 }
+    static func pageContactOpacity(dark: Bool) -> Float { dark ? 0.4 : 0.15 }
+    static func pageLiftOpacity(dark: Bool) -> Float { dark ? 0.45 : 0.16 }
 }
 
 enum Space {
@@ -75,10 +82,12 @@ enum Radius {
     static let field: CGFloat = 10
     static let card: CGFloat = 14
     static let block: CGFloat = 6
+    static let thumb: CGFloat = 6
 }
 
 enum Line {
     static let hairline: CGFloat = 0.5
+    static let border: CGFloat = 1
 }
 
 struct Elevation<S: InsettableShape>: ViewModifier {
@@ -88,8 +97,8 @@ struct Elevation<S: InsettableShape>: ViewModifier {
     func body(content: Content) -> some View {
         content
             .background(Theme.surfaceRaised, in: shape)
-            .overlay(shape.strokeBorder(Theme.separator, lineWidth: Line.hairline))
-            .shadow(color: .black.opacity(scheme == .dark ? 0.4 : 0.12), radius: 16, y: 6)
+            .overlay(shape.strokeBorder(Theme.separator, lineWidth: Line.border))
+            .shadow(color: Theme.shadow.opacity(scheme == .dark ? 0.45 : 0.16), radius: 15, y: 12)
     }
 }
 
@@ -99,7 +108,7 @@ extension View {
     }
 
     func hairlineBorder<S: InsettableShape>(_ shape: S) -> some View {
-        overlay(shape.strokeBorder(Theme.separator, lineWidth: Line.hairline))
+        overlay(shape.strokeBorder(Theme.separator, lineWidth: Line.border))
     }
 }
 
@@ -110,12 +119,120 @@ extension Image {
 }
 
 extension Font {
-    static func display(_ style: Font.TextStyle) -> Font {
-        .system(style, design: .serif, weight: .semibold)
-    }
-
     static func mono(_ style: Font.TextStyle) -> Font {
         .system(style, design: .monospaced)
+    }
+}
+
+enum PadFont {
+    enum Role: CaseIterable {
+        case wordmark, display, title, body, button, cardTitle, note, meta, label, stepNumber, stepLabel, scribble
+
+        var family: String {
+            switch self {
+            case .wordmark, .display, .title: "Fraunces"
+            case .stepNumber, .stepLabel, .scribble: "Permanent Marker"
+            default: "Hanken Grotesk"
+            }
+        }
+
+        var size: CGFloat {
+            switch self {
+            case .wordmark: 30
+            case .display: 24
+            case .title: 18
+            case .body, .button: 16
+            case .cardTitle: 15
+            case .note: 14
+            case .meta, .label: 13
+            case .stepNumber: 20
+            case .stepLabel: 18
+            case .scribble: 17
+            }
+        }
+
+        var weight: CGFloat {
+            switch self {
+            case .wordmark, .display, .title, .button, .cardTitle, .label: 600
+            default: 400
+            }
+        }
+
+        var style: UIFont.TextStyle? {
+            switch self {
+            case .wordmark: .largeTitle
+            case .display: .title2
+            case .title, .stepLabel: .headline
+            case .body, .button: .body
+            case .cardTitle, .note: .subheadline
+            case .meta, .label: .footnote
+            case .stepNumber, .scribble: nil
+            }
+        }
+
+        var variesOpticalSize: Bool { family == "Fraunces" }
+    }
+
+    static let families = ["Fraunces", "Hanken Grotesk", "Permanent Marker"]
+
+    private static func tag(_ name: String) -> Int {
+        name.utf8.reduce(0) { ($0 << 8) | Int($1) }
+    }
+
+    static func ui(_ role: Role, weight: CGFloat? = nil, points: CGFloat? = nil, type: DynamicTypeSize? = nil) -> UIFont {
+        let size = points ?? role.size
+        var axes: [Int: CGFloat] = [:]
+        if role.family != "Permanent Marker" { axes[tag("wght")] = weight ?? role.weight }
+        if role.variesOpticalSize { axes[tag("opsz")] = min(144, max(9, size)) }
+        var attributes: [UIFontDescriptor.AttributeName: Any] = [.family: role.family]
+        if !axes.isEmpty { attributes[UIFontDescriptor.AttributeName(rawValue: kCTFontVariationAttribute as String)] = axes }
+        let font = UIFont(descriptor: UIFontDescriptor(fontAttributes: attributes), size: size)
+        guard let style = role.style else { return font }
+        let traits = type.map { UITraitCollection(preferredContentSizeCategory: $0.category) } ?? UITraitCollection.current
+        return UIFontMetrics(forTextStyle: style).scaledFont(for: font, maximumPointSize: size * 1.5, compatibleWith: traits)
+    }
+
+    @MainActor static func verify() {
+        for family in families {
+            assert(!UIFont.fontNames(forFamilyName: family).isEmpty, "Font family missing: \(family)")
+        }
+    }
+}
+
+private extension DynamicTypeSize {
+    var category: UIContentSizeCategory {
+        switch self {
+        case .xSmall: .extraSmall
+        case .small: .small
+        case .medium: .medium
+        case .large: .large
+        case .xLarge: .extraLarge
+        case .xxLarge: .extraExtraLarge
+        case .xxxLarge: .extraExtraExtraLarge
+        case .accessibility1: .accessibilityMedium
+        case .accessibility2: .accessibilityLarge
+        case .accessibility3: .accessibilityExtraLarge
+        case .accessibility4: .accessibilityExtraExtraLarge
+        case .accessibility5: .accessibilityExtraExtraExtraLarge
+        @unknown default: .large
+        }
+    }
+}
+
+private struct PadFontModifier: ViewModifier {
+    let role: PadFont.Role
+    let weight: CGFloat?
+    let points: CGFloat?
+    @Environment(\.dynamicTypeSize) private var type
+
+    func body(content: Content) -> some View {
+        content.font(Font(PadFont.ui(role, weight: weight, points: points, type: type)))
+    }
+}
+
+extension View {
+    func padFont(_ role: PadFont.Role, weight: CGFloat? = nil, points: CGFloat? = nil) -> some View {
+        modifier(PadFontModifier(role: role, weight: weight, points: points))
     }
 }
 
@@ -140,15 +257,8 @@ extension Date {
 @MainActor
 enum NavigationStyle {
     static func install() {
-        func serif(_ style: UIFont.TextStyle) -> UIFont {
-            let base = UIFont.preferredFont(forTextStyle: style).fontDescriptor
-            let descriptor = (base.withDesign(.serif) ?? base).addingAttributes([
-                .traits: [UIFontDescriptor.TraitKey.weight: UIFont.Weight.semibold],
-            ])
-            return UIFontMetrics(forTextStyle: style).scaledFont(for: UIFont(descriptor: descriptor, size: 0))
-        }
         let proxy = UINavigationBar.appearance()
-        proxy.largeTitleTextAttributes = [.font: serif(.largeTitle), .foregroundColor: Theme.textUI]
-        proxy.titleTextAttributes = [.font: serif(.headline), .foregroundColor: Theme.textUI]
+        proxy.largeTitleTextAttributes = [.font: PadFont.ui(.wordmark), .foregroundColor: Theme.textUI]
+        proxy.titleTextAttributes = [.font: PadFont.ui(.title), .foregroundColor: Theme.textUI]
     }
 }

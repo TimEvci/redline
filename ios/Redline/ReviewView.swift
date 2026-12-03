@@ -13,7 +13,6 @@ struct ReviewView: View {
     var demo: Demo?
 
     @Environment(AppModel.self) private var app
-    @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var canvas = CanvasModel()
     @State private var steps: StepsModel
     @State private var replay = ReplayModel()
@@ -27,8 +26,6 @@ struct ReviewView: View {
     @State private var resayFinishing = false
     @State private var stepToast: Toast?
     @State private var toastTask: Task<Void, Never>?
-    @AppStorage("timelineMinimizedPad") private var minimizedPad = false
-    @AppStorage("timelineMinimizedPhone") private var minimizedPhone = false
     @AppStorage(PencilTapAction.key) private var pencilAction = PencilTapAction.record
     @State private var timelineAway = false
     @State private var returnTask: Task<Void, Never>?
@@ -42,18 +39,9 @@ struct ReviewView: View {
         _steps = State(initialValue: (item.isDone ? ReplayArchive.model(for: item.id) : nil) ?? StepsModel())
     }
 
-    private var isPad: Bool { UIDevice.current.userInterfaceIdiom == .pad }
+    private var hasTimeline: Bool { !steps.steps.isEmpty }
 
-    private var hasTimeline: Bool { item.isDone ? !steps.steps.isEmpty : true }
-
-    private var minimized: Bool {
-        get { isPad ? minimizedPad : minimizedPhone }
-        nonmutating set { if isPad { minimizedPad = newValue } else { minimizedPhone = newValue } }
-    }
-
-    private var timelineHeight: CGFloat { minimized ? TimelineView.collapsedHeight : (isPad ? 190 : 170) }
-
-    private var showTimeline: Bool { hasTimeline && !timelineAway && !(!isPad && canvas.toolsVisible) }
+    private var showTimeline: Bool { hasTimeline && !timelineAway && !canvas.toolsVisible }
 
     private var busy: Bool { canvas.isDrawing || voiceActive }
 
@@ -67,33 +55,49 @@ struct ReviewView: View {
         !item.isDone && image != nil && voice.phase != .unavailable && replay.mode == .off
     }
 
-    private var bottomInset: CGFloat { canvas.toolsVisible ? 120 : Space.s24 }
+    private var headerLink: URL? { item.link.flatMap(Self.openableLink) }
 
-    private var layout: some View {
-        ZStack(alignment: .bottom) {
-            stage
-                .padding(.bottom, hasTimeline ? timelineHeight : 0)
-            if timelineAway, hasTimeline {
-                Color.clear
-                    .frame(height: Space.s32)
-                    .contentShape(Rectangle())
-                    .onTapGesture { bringTimelineBack() }
-                    .accessibilityElement()
-                    .accessibilityLabel("Show timeline")
-                    .accessibilityAddTraits(.isButton)
-                    .accessibilityAction { bringTimelineBack() }
-            }
-            if showTimeline {
-                timeline
-                    .transition(reduceMotion ? .opacity : .move(edge: .bottom))
+    private func railPositions(_ m: PadMetrics) -> [UUID: CGFloat] {
+        let railSteps: [RailStep] = steps.steps.compactMap { step in
+            switch step.kind {
+            case .mark: canvas.railY[step.id].map { RailStep(id: step.id, number: step.number, markY: $0) }
+            case .voice: RailStep(id: step.id, number: step.number, markY: nil)
             }
         }
-        .background(Theme.surfaceSunken.ignoresSafeArea())
-        .animation(reduceMotion ? .easeOut(duration: 0.2) : .snappy(duration: 0.2), value: showTimeline)
+        return RailLayout.positions(steps: railSteps, top: m.railTop, bottom: m.railBottom)
+    }
+
+    private var layout: some View {
+        GeometryReader { geo in
+            let m = PadMetrics(size: geo.size, safe: geo.safeAreaInsets)
+            let positions = railPositions(m)
+            ZStack(alignment: .topLeading) {
+                Theme.bg
+                content(m)
+                MarginLines(x: m.marginX, double: true)
+                MarginRail(
+                    steps: steps.steps,
+                    positions: positions,
+                    metrics: m,
+                    selectedID: steps.selectedID,
+                    onSelect: select
+                )
+                .opacity(canvas.railHidden ? 0 : 1)
+                .allowsHitTesting(!canvas.railHidden)
+                chrome(m)
+                bottomLayer(m)
+                stepCard(m, positions: positions)
+                toastLayer(m)
+            }
+            .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
+        }
+        .ignoresSafeArea()
+        .animation(reduceMotion ? .easeOut(duration: 0.15) : .easeOut(duration: 0.2), value: showTimeline)
         .animation(.easeOut(duration: 0.2), value: canvas.zoom.isOffFit)
         .animation(.easeOut(duration: 0.2), value: replay.caption)
         .animation(.easeOut(duration: 0.2), value: showPill)
-        .animation(reduceMotion ? .easeOut(duration: 0.15) : .snappy(duration: 0.22), value: canvas.toolsVisible)
+        .animation(.easeOut(duration: 0.18), value: steps.selectedID)
+        .animation(.easeOut(duration: 0.2), value: canvas.railHidden)
     }
 
     private var observed: some View {
@@ -104,7 +108,7 @@ struct ReviewView: View {
                 steps.selectedID = nil
                 refreshSteps()
             }
-            .onChange(of: steps.revision) { syncBadges() }
+            .onChange(of: steps.revision) { syncMarks() }
             .onChange(of: steps.selectedID) { applyHighlight() }
             .onChange(of: replay.mode) { _, mode in
                 if mode != .off {
@@ -113,7 +117,12 @@ struct ReviewView: View {
                 }
             }
             .onChange(of: busy) { _, now in
-                if now { sendTimelineAway() } else { scheduleTimelineReturn() }
+                if now {
+                    steps.selectedID = nil
+                    sendTimelineAway()
+                } else {
+                    scheduleTimelineReturn()
+                }
             }
             .onChange(of: canvas.isDrawing) { _, drawing in
                 if drawing { sendTimelineAway() }
@@ -141,23 +150,9 @@ struct ReviewView: View {
 
     var body: some View {
         observed
-            .navigationBarTitleDisplayMode(.inline)
+            .toolbar(.hidden, for: .navigationBar)
             .navigationBarBackButtonHidden(true)
             .background(SwipeBackEnabler())
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button { if let demo { demo.close() } else { app.selection = nil } } label: {
-                        HStack(spacing: Space.s4) {
-                            Image(systemName: "chevron.backward").fontWeight(.semibold)
-                            Text(demo == nil ? "Inbox" : "Back")
-                        }
-                    }
-                    .accessibilityLabel(demo == nil ? "Inbox" : "Back")
-                }
-                principalHeader
-                if item.isDone, hasTimeline { ToolbarItem(placement: .topBarTrailing) { timelineToggle } }
-                if !item.isDone { reviewToolbar }
-            }
             .alert(
                 "Couldn\u{2019}t send",
                 isPresented: Binding(get: { sendError != nil }, set: { if !$0 { sendError = nil } })
@@ -202,58 +197,243 @@ struct ReviewView: View {
             }
     }
 
-    private var stage: some View {
-        ZStack(alignment: .topLeading) {
-            Theme.surfaceSunken.ignoresSafeArea()
-            content
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .overlay(alignment: .bottomLeading) {
-            if image != nil, canvas.zoom.isOffFit {
-                Button { canvas.zoom.fit() } label: {
-                    Label { Text("Fit") } icon: { Image.icon("arrow.down.right.and.arrow.up.left") }
-                        .font(.footnote.weight(.semibold))
-                        .foregroundStyle(Theme.textSecondary)
-                        .padding(.horizontal, Space.s12)
-                        .frame(minHeight: 36)
-                        .floating(in: Capsule())
-                }
-                .accessibilityLabel("Fit to screen")
-                .padding(Space.s16)
-                .transition(.opacity)
+    private func chrome(_ m: PadMetrics) -> some View {
+        let compactTop: CGFloat = m.landscape ? 11 : 7
+        return HStack(spacing: Space.s16) {
+            HStack(spacing: Space.s12) {
+                backButton
+                ReviewHeader(item: item, link: headerLink, showMeta: m.landscape)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if !item.isDone {
+                tools(m)
+                    .fixedSize()
+                    .offset(y: -2)
             }
         }
-        .overlay(alignment: .bottom) {
-            Group {
-                if replay.mode != .off {
-                    if let caption = replay.caption {
-                        CaptionCapsule(text: caption)
-                            .id(caption)
-                            .transition(.opacity)
+        .padding(.leading, m.contentLeft - 5)
+        .padding(.trailing, (m.landscape ? 22 : 16) + m.safe.trailing)
+        .padding(.top, compactTop + m.safe.top)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+    }
+
+    private var backButton: some View {
+        Button { if let demo { demo.close() } else { app.selection = nil } } label: {
+            Image(systemName: "chevron.left")
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(Theme.text)
+                .frame(width: 34, height: 34)
+                .background(Theme.surface, in: Circle())
+                .overlay(Circle().strokeBorder(Theme.separator, lineWidth: Line.border))
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(demo == nil ? "Back to inbox" : "Back")
+    }
+
+    private func tools(_ m: PadMetrics) -> some View {
+        let enabled = image != nil && !sending
+        return HStack(spacing: -4) {
+            Button {
+                if canvas.activeTool == .pen { canvas.setTools(!canvas.toolsVisible) } else { canvas.select(.pen) }
+            } label: {
+                ZStack {
+                    Circle().fill(Theme.accent).frame(width: 14, height: 14)
+                    if canvas.activeTool == .pen {
+                        Circle().strokeBorder(Theme.accent, lineWidth: 2).frame(width: 24, height: 24)
                     }
-                } else if showPill {
-                    VoicePill(notes: activeVoice) { tapPill() }
-                        .disabled(sending)
-                        .transition(.opacity)
                 }
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
             }
-            .padding(.bottom, bottomInset)
+            .buttonStyle(.plain)
+            .disabled(!enabled)
+            .accessibilityLabel("Pen")
+            .accessibilityAddTraits(canvas.activeTool == .pen ? .isSelected : [])
+            if m.landscape {
+                toolButton("highlighter", active: canvas.activeTool == .highlighter, label: "Highlighter") {
+                    canvas.select(canvas.activeTool == .highlighter ? .pen : .highlighter)
+                }
+                .disabled(!enabled)
+                toolButton("eraser", active: canvas.activeTool == .eraser, label: "Eraser") {
+                    canvas.select(canvas.activeTool == .eraser ? .pen : .eraser)
+                }
+                .disabled(!enabled)
+            }
+            Menu {
+                Button { redo() } label: {
+                    Label { Text("Redo") } icon: { Image.icon("arrow.uturn.forward") }
+                }
+                .disabled(!canvas.canRedo)
+            } label: {
+                toolGlyph("arrow.uturn.backward", active: false)
+            } primaryAction: {
+                undo()
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Undo")
+            .disabled((!canvas.canUndo && !canvas.canRedo) || sending)
+            sendButton(glyph: !m.phone)
+                .padding(.leading, 13)
         }
     }
 
-    private var timeline: some View {
+    private func toolGlyph(_ symbol: String, active: Bool) -> some View {
+        Image(systemName: symbol)
+            .font(.system(size: 18, weight: .medium))
+            .foregroundStyle(active ? Theme.text : Theme.textSecondary)
+            .frame(width: 34, height: 34)
+            .background(active ? Theme.surface : .clear, in: Circle())
+            .overlay(Circle().strokeBorder(active ? Theme.separator : .clear, lineWidth: Line.border))
+            .frame(width: 44, height: 44)
+            .contentShape(Rectangle())
+    }
+
+    private func toolButton(_ symbol: String, active: Bool, label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) { toolGlyph(symbol, active: active) }
+            .buttonStyle(.plain)
+            .accessibilityLabel(label)
+            .accessibilityAddTraits(active ? .isSelected : [])
+    }
+
+    private func sendButton(glyph: Bool) -> some View {
+        Button { Task { await send() } } label: {
+            HStack(spacing: 6) {
+                if glyph {
+                    LoopGlyph()
+                        .stroke(Theme.onAccent, style: StrokeStyle(lineWidth: 1.7, lineCap: .round, lineJoin: .round))
+                        .frame(width: 22, height: 16)
+                }
+                Text("Send").padFont(.cardTitle, points: 14)
+            }
+            .foregroundStyle(Theme.onAccent)
+            .opacity(sending ? 0 : 1)
+            .overlay { if sending { ProgressView().controlSize(.small).tint(Theme.onAccent) } }
+            .padding(.leading, glyph ? 10 : 14)
+            .padding(.trailing, 14)
+            .frame(height: 36)
+            .background(Theme.accentFill, in: Capsule())
+            .frame(height: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .opacity(steps.steps.isEmpty || image == nil ? 0.4 : 1)
+        .disabled(steps.steps.isEmpty || image == nil || sending)
+        .accessibilityLabel(sending ? "Sending" : "Send")
+    }
+
+    private func bottomLayer(_ m: PadMetrics) -> some View {
+        ZStack(alignment: .bottomLeading) {
+            Color.clear
+            if image != nil, canvas.zoom.isOffFit {
+                Button { canvas.zoom.fit() } label: {
+                    Label { Text("Fit") } icon: { Image.icon("arrow.down.right.and.arrow.up.left") }
+                        .padFont(.label)
+                        .foregroundStyle(Theme.textSecondary)
+                        .padding(.horizontal, Space.s12)
+                        .frame(minHeight: 36)
+                        .background(Theme.surface, in: Capsule())
+                        .overlay(Capsule().strokeBorder(Theme.separator, lineWidth: Line.border))
+                }
+                .accessibilityLabel("Fit to screen")
+                .padding(.leading, m.contentLeft)
+                .padding(.bottom, 64 + m.safe.bottom)
+                .transition(.opacity)
+            }
+            if replay.mode != .off, let caption = replay.caption {
+                CaptionCapsule(text: caption)
+                    .id(caption)
+                    .transition(.opacity)
+                    .frame(maxWidth: .infinity, alignment: .center)
+                    .padding(.bottom, 64 + m.safe.bottom)
+            }
+            if hasTimeline {
+                timeline(m)
+                    .padding(.leading, m.contentLeft - 8)
+                    .padding(.trailing, m.timelineRight)
+                    .padding(.bottom, 18 + m.safe.bottom)
+                    .opacity(showTimeline ? 1 : 0)
+                    .offset(y: showTimeline || reduceMotion ? 0 : 12)
+                    .allowsHitTesting(showTimeline)
+                if timelineAway {
+                    Color.clear
+                        .frame(height: Space.s32)
+                        .contentShape(Rectangle())
+                        .onTapGesture { bringTimelineBack() }
+                        .accessibilityElement()
+                        .accessibilityLabel("Show timeline")
+                        .accessibilityAddTraits(.isButton)
+                        .accessibilityAction { bringTimelineBack() }
+                }
+            }
+            if replay.mode == .off, showPill {
+                VoiceCapsule(notes: activeVoice) { tapPill() }
+                    .disabled(sending)
+                    .transition(.opacity)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+                    .padding(.trailing, (m.landscape ? 22 : 16) + m.safe.trailing)
+                    .padding(.bottom, (m.landscape ? 76 : 18) + m.safe.bottom)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    @ViewBuilder
+    private func stepCard(_ m: PadMetrics, positions: [UUID: CGFloat]) -> some View {
+        if replay.mode == .off, let id = steps.selectedID, let step = steps.steps.first(where: { $0.id == id }) {
+            let time = steps.timeline?.replayTime(ofStep: id) ?? 0
+            let card = StepCard(
+                step: step,
+                time: time,
+                editable: !item.isDone,
+                width: m.phone ? max(200, m.size.width - m.contentLeft - 16 - m.safe.trailing) : m.cardWidth,
+                resay: resayControl,
+                onDelete: { deleteStep(id) }
+            )
+            .transition(.opacity.combined(with: .offset(x: -6)))
+            if m.phone {
+                card
+                    .padding(.leading, m.contentLeft)
+                    .padding(.bottom, 64 + m.safe.bottom)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+            } else {
+                let y = positions[id] ?? m.railTop
+                if y + 13 + 120 > m.size.height - 88 {
+                    card
+                        .padding(.leading, m.contentLeft)
+                        .padding(.bottom, m.size.height - (y - 13))
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+                } else {
+                    card
+                        .padding(.leading, m.contentLeft)
+                        .padding(.top, y + 13)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                }
+            }
+        }
+    }
+
+    private func toastLayer(_ m: PadMetrics) -> some View {
+        ZStack {
+            if let toast = stepToast {
+                ToastView(toast: toast)
+                    .id(toast.id)
+                    .transition(.opacity)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+        .padding(.bottom, 66 + m.safe.bottom)
+        .animation(.easeOut(duration: 0.2), value: stepToast)
+    }
+
+    private func timeline(_ m: PadMetrics) -> some View {
         TimelineView(
             steps: steps,
             replay: replay,
-            editable: !item.isDone,
-            collapsed: minimized,
-            height: timelineHeight,
-            resay: resayControl,
-            toast: stepToast,
+            showTime: m.landscape,
             onSelect: select,
-            onDelete: deleteStep,
-            onPlay: { Task { await togglePlay() } },
-            onExpand: { minimized = false }
+            onPlay: { Task { await togglePlay() } }
         )
     }
 
@@ -262,44 +442,22 @@ struct ReviewView: View {
         return ResayControl(active: resayingID, busy: voice.phase != .idle || resayingID != nil, start: toggleResay)
     }
 
-    private var timelineToggle: some View {
-        Button {
-            minimized.toggle()
-            bringTimelineBack()
-        } label: { Image.icon("rectangle.bottomthird.inset.filled") }
-            .accessibilityLabel(minimized ? "Expand timeline" : "Minimize timeline")
-    }
-
-    private var headerView: some View {
-        ReviewHeader(item: item, link: item.link.flatMap(Self.openableLink))
-    }
-
-    @ToolbarContentBuilder
-    private var principalHeader: some ToolbarContent {
-        if #available(iOS 26, *) {
-            ToolbarItem(placement: .principal) { headerView }
-                .sharedBackgroundVisibility(.hidden)
-        } else {
-            ToolbarItem(placement: .principal) { headerView }
-        }
-    }
-
     private static func openableLink(_ raw: String) -> URL? {
         guard let url = URL(string: raw), let scheme = url.scheme?.lowercased() else { return nil }
         return ["https", "http", "t3"].contains(scheme) ? url : nil
     }
 
     @ViewBuilder
-    private var content: some View {
+    private func content(_ m: PadMetrics) -> some View {
         if let image {
-            CanvasView(image: image, model: canvas, interactive: !item.isDone)
+            CanvasView(image: image, model: canvas, interactive: !item.isDone, fit: m.pageInset)
         } else if let loadError {
             VStack(spacing: Space.s12) {
                 Text("Couldn\u{2019}t load the image")
-                    .font(.display(.title3))
+                    .padFont(.display)
                     .foregroundStyle(Theme.text)
                 Text(loadError)
-                    .font(.subheadline)
+                    .padFont(.note)
                     .foregroundStyle(Theme.textSecondary)
                     .multilineTextAlignment(.center)
                 Button("Try again") { Task { await loadImage() } }
@@ -312,55 +470,9 @@ struct ReviewView: View {
         } else {
             SkeletonBlock(radius: 2, fill: Theme.paper)
                 .aspectRatio(max(0.2, 1.4 * item.imageSize.w / max(1, item.imageSize.h)), contentMode: .fit)
-                .shadow(color: .black.opacity(Double(Theme.shadowOpacity(dark: false))), radius: 24, y: 8)
-                .padding(Space.s24)
+                .shadow(color: Theme.shadow.opacity(0.16), radius: 22, y: 18)
+                .padding(EdgeInsets(top: m.pageInset.top, leading: m.pageInset.left, bottom: m.pageInset.bottom, trailing: m.pageInset.right))
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-        }
-    }
-
-    @ToolbarContentBuilder
-    private var reviewToolbar: some ToolbarContent {
-        ToolbarItemGroup(placement: .topBarTrailing) {
-            timelineToggle
-            Button { canvas.setTools(!canvas.toolsVisible) } label: {
-                Image.icon(canvas.toolsVisible ? "pencil.tip.crop.circle.fill" : "pencil.tip.crop.circle")
-            }
-            .accessibilityLabel(canvas.toolsVisible ? "Hide tools" : "Show tools")
-            .disabled(image == nil || sending)
-            if sizeClass == .compact {
-                Menu {
-                    Button { redo() } label: {
-                        Label { Text("Redo") } icon: { Image.icon("arrow.uturn.forward") }
-                    }
-                    .disabled(!canvas.canRedo)
-                } label: {
-                    Image.icon("arrow.uturn.backward")
-                } primaryAction: {
-                    undo()
-                }
-                .accessibilityLabel("Undo")
-                .disabled((!canvas.canUndo && !canvas.canRedo) || sending)
-            } else {
-                Button { undo() } label: { Image.icon("arrow.uturn.backward") }
-                    .accessibilityLabel("Undo")
-                    .disabled(!canvas.canUndo || sending)
-                Button { redo() } label: { Image.icon("arrow.uturn.forward") }
-                    .accessibilityLabel("Redo")
-                    .disabled(!canvas.canRedo || sending)
-            }
-        }
-        ToolbarItem(placement: .topBarTrailing) {
-            Button { Task { await send() } } label: {
-                Text("Send")
-                    .font(.subheadline.weight(.semibold))
-                    .opacity(sending ? 0 : 1)
-                    .overlay { if sending { ProgressView().controlSize(.small).tint(Theme.onAccent) } }
-            }
-            .buttonStyle(.borderedProminent)
-            .buttonBorderShape(.capsule)
-            .tint(Theme.accent)
-            .disabled(steps.steps.isEmpty || image == nil)
-            .accessibilityLabel(sending ? "Sending" : "Send")
         }
     }
 
@@ -384,7 +496,7 @@ struct ReviewView: View {
         replay.load(steps.timeline)
     }
 
-    private func syncBadges() {
+    private func syncMarks() {
         canvas.setMarks(
             steps.steps.compactMap { step in step.rect.map { (id: step.id, number: step.number, rect: $0) } },
             immediate: item.isDone
@@ -558,7 +670,7 @@ struct ReviewView: View {
         canvas.canvas.drawing = steps.drawing
         canvas.refresh()
         replay.load(steps.timeline)
-        syncBadges()
+        syncMarks()
     }
 
     private func send() async {

@@ -38,6 +38,10 @@ targets:
             CFBundleURLSchemes:
               - redline
         UIRequiresFullScreen: false
+        UIAppFonts:
+          - Fraunces.ttf
+          - HankenGrotesk.ttf
+          - PermanentMarker-Regular.ttf
         NSAppTransportSecurity:
           NSAllowsArbitraryLoads: true
         NSCameraUsageDescription: Redline uses the camera to scan the pairing code from your Mac.

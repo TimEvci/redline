@@ -82,7 +82,7 @@ struct PrimaryButtonStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.body.weight(.semibold))
+            .padFont(.button)
             .foregroundStyle(Theme.onAccent)
             .opacity(isLoading ? 0 : 1)
             .overlay {
@@ -91,7 +91,7 @@ struct PrimaryButtonStyle: ButtonStyle {
             .padding(.horizontal, Space.s20)
             .frame(minHeight: 44)
             .frame(maxWidth: fullWidth ? .infinity : nil)
-            .background(Theme.accent, in: Capsule())
+            .background(Theme.accentFill, in: Capsule())
             .opacity(isEnabled ? 1 : 0.4)
             .scaleEffect(configuration.isPressed && !reduceMotion ? 0.97 : 1)
             .animation(.easeOut(duration: 0.15), value: configuration.isPressed)
@@ -107,7 +107,7 @@ struct SecondaryButtonStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.body.weight(.semibold))
+            .padFont(.button)
             .foregroundStyle(Theme.text)
             .opacity(isLoading ? 0 : 1)
             .overlay {
@@ -117,7 +117,7 @@ struct SecondaryButtonStyle: ButtonStyle {
             .frame(minHeight: 44)
             .frame(maxWidth: fullWidth ? .infinity : nil)
             .background(Theme.surface, in: Capsule())
-            .hairlineBorder(Capsule())
+            .overlay(Capsule().strokeBorder(Theme.separator, lineWidth: Line.border))
             .opacity(isEnabled ? 1 : 0.4)
             .scaleEffect(configuration.isPressed && !reduceMotion ? 0.97 : 1)
             .animation(.easeOut(duration: 0.15), value: configuration.isPressed)
@@ -184,15 +184,14 @@ struct ToastView: View {
     var body: some View {
         HStack(spacing: Space.s12) {
             Text(toast.message)
-                .font(.subheadline)
+                .padFont(.note)
                 .foregroundStyle(Theme.text)
                 .lineLimit(1)
                 .truncationMode(.middle)
             if let title = toast.actionTitle, let action = toast.action {
                 Button(title, action: action)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(Theme.text)
-                    .underline()
+                    .padFont(.cardTitle)
+                    .foregroundStyle(Theme.accent)
                     .fixedSize()
             }
         }
@@ -200,6 +199,20 @@ struct ToastView: View {
         .padding(.vertical, Space.s12)
         .floating(in: Capsule())
         .padding(.horizontal, Space.s16)
+    }
+}
+
+struct LoopGlyph: Shape {
+    func path(in rect: CGRect) -> Path {
+        let k = CGSize(width: rect.width / 44, height: rect.height / 32)
+        func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: rect.minX + x * k.width, y: rect.minY + y * k.height) }
+        var path = Path()
+        path.move(to: p(2, 28))
+        path.addCurve(to: p(24, 14), control1: p(10, 26), control2: p(18, 21))
+        path.addCurve(to: p(21, 7), control1: p(26, 11), control2: p(25, 6))
+        path.addCurve(to: p(21, 16), control1: p(17, 8), control2: p(17, 14))
+        path.addCurve(to: p(34, 13), control1: p(25, 18), control2: p(30, 17))
+        return path
     }
 }
 
@@ -236,14 +249,14 @@ struct PairingConfirmSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Space.s16) {
             Text("Connect to")
-                .font(.display(.title3))
+                .padFont(.display)
                 .foregroundStyle(Theme.text)
             Text(host)
                 .font(.mono(.title3))
                 .foregroundStyle(Theme.text)
                 .textSelection(.enabled)
             Text("Only connect to a Mac you control.")
-                .font(.footnote)
+                .padFont(.meta)
                 .foregroundStyle(Theme.textSecondary)
             Button("Connect", action: onConnect)
                 .buttonStyle(PrimaryButtonStyle(fullWidth: true))
@@ -252,6 +265,6 @@ struct PairingConfirmSheet: View {
         }
         .padding(Space.s20)
         .presentationDetents([.height(300)])
-        .presentationBackground(Theme.surfaceRaised)
+        .presentationBackground(Theme.bg)
     }
 }

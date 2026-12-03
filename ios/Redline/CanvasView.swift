@@ -40,18 +40,13 @@ final class CanvasModel {
     private(set) var revision = 0
     private(set) var toolsVisible = false
     private(set) var isDrawing = false
-    @ObservationIgnored weak var badgeHost: UIView? {
-        didSet {
-            guard badgeHost != nil, !latestMarks.isEmpty else { return }
-            setMarks(latestMarks, immediate: markImmediate)
-        }
-    }
+    private(set) var railY: [UUID: CGFloat] = [:]
+    private(set) var railHidden = false
+    private(set) var activeTool = ToolKind.pen
+    @ObservationIgnored weak var pageView: UIView?
     @ObservationIgnored private var latestMarks: [(id: UUID, number: Int, rect: CGRect)] = []
-    @ObservationIgnored private var markImmediate = false
-    @ObservationIgnored private var placedRects: [UUID: CGRect] = [:]
+    @ObservationIgnored private var settledRects: [UUID: CGRect] = [:]
     @ObservationIgnored private var settleTask: Task<Void, Never>?
-    @ObservationIgnored private var badges: [UUID: StepBadge] = [:]
-    @ObservationIgnored private var badgesHidden = false
     @ObservationIgnored var overlay: OverlayLayer?
     @ObservationIgnored var catcher: PencilCatcher?
     @ObservationIgnored private(set) var overlayMode = OverlayMode.none
@@ -63,14 +58,13 @@ final class CanvasModel {
     @ObservationIgnored var picker: PKToolPicker?
     @ObservationIgnored var pen: PKToolPickerItem?
     @ObservationIgnored var eraser: PKToolPickerItem?
+    @ObservationIgnored var highlighter: PKToolPickerItem?
     @ObservationIgnored var pencilInteraction: UIPencilInteraction?
     @ObservationIgnored private var lastItem: PKToolPickerItem?
     @ObservationIgnored private var currentItem: PKToolPickerItem?
     @ObservationIgnored private var beforeEraser: PKToolPickerItem?
     @ObservationIgnored var reduceMotion = false
-    @ObservationIgnored var zoomScale: CGFloat = 1 {
-        didSet { badges.values.forEach { $0.zoom = zoomScale } }
-    }
+    @ObservationIgnored var zoomScale: CGFloat = 1
 
     func refresh() {
         revision += 1
@@ -97,15 +91,29 @@ final class CanvasModel {
         if drawing {
             settleTask?.cancel()
             settleTask = nil
-        } else if hasMissingBadges {
+        } else if hasUnsettled {
             scheduleSettle()
         }
     }
 
     func toolDidChange() {
-        guard let item = picker?.selectedToolItem, item !== currentItem else { return }
+        guard let item = picker?.selectedToolItem else { return }
+        let kind: ToolKind = item === pen ? .pen : item === highlighter ? .highlighter : item === eraser ? .eraser : .other
+        if activeTool != kind { activeTool = kind }
+        guard item !== currentItem else { return }
         lastItem = currentItem
         currentItem = item
+    }
+
+    func select(_ kind: ToolKind) {
+        guard let picker else { return }
+        switch kind {
+        case .pen: if let pen { picker.selectedToolItem = pen }
+        case .highlighter: if let highlighter { picker.selectedToolItem = highlighter }
+        case .eraser:
+            if picker.selectedToolItem !== eraser { switchEraser() }
+        case .other: break
+        }
     }
 
     func switchEraser() {
@@ -132,37 +140,21 @@ final class CanvasModel {
         }
     }
 
-    private var hasMissingBadges: Bool { latestMarks.contains { badges[$0.id] == nil } }
+    private var hasUnsettled: Bool { latestMarks.contains { settledRects[$0.id] == nil } }
 
     func setMarks(_ marks: [(id: UUID, number: Int, rect: CGRect)], immediate: Bool) {
         let rectsChanged = marks.map(\.rect) != latestMarks.map(\.rect) || marks.map(\.id) != latestMarks.map(\.id)
         latestMarks = marks
-        markImmediate = immediate
-        guard badgeHost != nil else { return }
-        let live = Set(marks.map(\.id))
-        for (id, badge) in badges where !live.contains(id) {
-            badge.fadeOut()
-            badges[id] = nil
-            placedRects[id] = nil
-        }
-        for mark in marks {
-            guard let badge = badges[mark.id] else { continue }
-            if placedRects[mark.id] == mark.rect {
-                badge.setNumber(mark.number, animated: !immediate)
-            } else {
-                badge.fadeOut()
-                badges[mark.id] = nil
-                placedRects[mark.id] = nil
-            }
-        }
-        guard hasMissingBadges else { return }
+        let current = Dictionary(uniqueKeysWithValues: marks.map { ($0.id, $0.rect) })
+        settledRects = settledRects.filter { current[$0.key] == $0.value }
         if immediate {
             settleTask?.cancel()
             settleTask = nil
-            addMissingBadges(animated: false)
-        } else if !isDrawing, rectsChanged || settleTask == nil {
+            settledRects = current
+        } else if hasUnsettled, !isDrawing, rectsChanged || settleTask == nil {
             scheduleSettle()
         }
+        publishRail()
     }
 
     private func scheduleSettle() {
@@ -171,27 +163,18 @@ final class CanvasModel {
             try? await Task.sleep(for: .seconds(1))
             guard !Task.isCancelled, let self, !isDrawing else { return }
             settleTask = nil
-            addMissingBadges(animated: true)
+            settledRects = Dictionary(uniqueKeysWithValues: latestMarks.map { ($0.id, $0.rect) })
+            publishRail()
         }
     }
 
-    private func addMissingBadges(animated: Bool) {
-        guard let host = badgeHost else { return }
-        var index = 0
-        for mark in latestMarks.sorted(by: { $0.number < $1.number }) where badges[mark.id] == nil {
-            let badge = StepBadge(number: mark.number)
-            badge.center = CGPoint(
-                x: min(max(mark.rect.maxX + 6, 13), host.bounds.width - 13),
-                y: min(max(mark.rect.minY - 6, 13), host.bounds.height - 13)
-            )
-            badge.zoom = zoomScale
-            badge.isHidden = badgesHidden
-            host.addSubview(badge)
-            badges[mark.id] = badge
-            placedRects[mark.id] = mark.rect
-            if animated { badge.enter(delay: Double(index) * 0.06, reduceMotion: reduceMotion) }
-            index += 1
+    func publishRail() {
+        guard let scroll = zoom.scroll, let page = pageView else { return }
+        var next: [UUID: CGFloat] = [:]
+        for (id, rect) in settledRects {
+            next[id] = scroll.convert(CGPoint(x: 0, y: rect.midY), from: page).y - scroll.contentOffset.y
         }
+        if next != railY { railY = next }
     }
 
     func undo() { canvas.undoManager?.undo(); refresh() }
@@ -235,7 +218,7 @@ final class CanvasModel {
         overlayMode = .replay
         canvas.isUserInteractionEnabled = false
         catcher?.isUserInteractionEnabled = true
-        setBadgesHidden(true)
+        railHidden = true
     }
 
     func showReplay(_ frame: ReplayFrame, in timeline: ReplayTimeline) {
@@ -249,89 +232,13 @@ final class CanvasModel {
         overlayMode = .none
         canvas.isUserInteractionEnabled = editable
         catcher?.isUserInteractionEnabled = false
-        setBadgesHidden(false)
+        railHidden = false
     }
 
-    private func setBadgesHidden(_ hidden: Bool) {
-        badgesHidden = hidden
-        badges.values.forEach { $0.isHidden = hidden }
-    }
 }
 
-@MainActor
-final class StepBadge: UIView {
-    private static let size: CGFloat = 22
-    private let label = UILabel()
-
-    private(set) var number: Int
-
-    var zoom: CGFloat = 1 {
-        didSet { applyScale(1) }
-    }
-
-    init(number: Int) {
-        self.number = number
-        super.init(frame: CGRect(x: 0, y: 0, width: Self.size, height: Self.size))
-        backgroundColor = Theme.light(Theme.textUI)
-        layer.cornerRadius = Self.size / 2
-        layer.borderWidth = 1.5
-        layer.borderColor = UIColor.white.cgColor
-        layer.shadowColor = UIColor.black.cgColor
-        layer.shadowOpacity = 0.2
-        layer.shadowRadius = 3
-        layer.shadowOffset = CGSize(width: 0, height: 1)
-        isUserInteractionEnabled = false
-        isAccessibilityElement = false
-        label.text = "\(number)"
-        label.textColor = .white
-        label.textAlignment = .center
-        let base = UIFont.preferredFont(forTextStyle: .caption2)
-        label.font = UIFont.monospacedDigitSystemFont(ofSize: base.pointSize, weight: .bold)
-        label.adjustsFontSizeToFitWidth = true
-        label.minimumScaleFactor = 0.6
-        label.frame = bounds.insetBy(dx: 2, dy: 0)
-        addSubview(label)
-    }
-
-    required init?(coder: NSCoder) { nil }
-
-    private func applyScale(_ factor: CGFloat) {
-        let s = factor / max(zoom, 0.01)
-        transform = CGAffineTransform(scaleX: s, y: s)
-    }
-
-    func setNumber(_ value: Int, animated: Bool) {
-        guard value != number else { return }
-        number = value
-        let apply = { self.label.text = "\(value)" }
-        if animated {
-            UIView.transition(with: label, duration: 0.15, options: .transitionCrossDissolve, animations: apply)
-        } else {
-            apply()
-        }
-    }
-
-    func enter(delay: TimeInterval, reduceMotion: Bool) {
-        alpha = 0
-        if reduceMotion {
-            UIView.animate(withDuration: 0.2, delay: delay) { self.alpha = 1 }
-            return
-        }
-        applyScale(0.4)
-        UIView.animate(withDuration: 0.15, delay: delay) { self.alpha = 1 }
-        UIView.animate(
-            withDuration: 0.35, delay: delay, usingSpringWithDamping: 0.7, initialSpringVelocity: 0,
-            options: .allowUserInteraction
-        ) { self.applyScale(1) }
-    }
-
-    func fadeOut() {
-        UIView.animate(withDuration: 0.12, delay: 0, options: .curveEaseOut) {
-            self.alpha = 0
-        } completion: { _ in
-            self.removeFromSuperview()
-        }
-    }
+enum ToolKind {
+    case pen, highlighter, eraser, other
 }
 
 @MainActor
@@ -440,16 +347,15 @@ struct CanvasView: UIViewRepresentable {
     let image: UIImage
     let model: CanvasModel
     let interactive: Bool
+    let fit: UIEdgeInsets
     @Environment(\.colorScheme) private var colorScheme
-
-    private static let fitPadding: CGFloat = 24
 
     func makeCoordinator() -> Coordinator { Coordinator(model: model) }
 
     func makeUIView(context: Context) -> ZoomScrollView {
         let content = CanvasLayout.imageSize(pixels: image.size)
         let scroll = ZoomScrollView()
-        scroll.backgroundColor = Theme.surfaceSunkenUI
+        scroll.backgroundColor = .clear
         scroll.delegate = context.coordinator
         scroll.showsHorizontalScrollIndicator = false
         scroll.showsVerticalScrollIndicator = false
@@ -459,10 +365,17 @@ struct CanvasView: UIViewRepresentable {
         let container = UIView(frame: CGRect(origin: .zero, size: content))
         container.backgroundColor = Theme.paperUI
         container.overrideUserInterfaceStyle = .light
-        container.layer.shadowColor = UIColor.black.cgColor
-        container.layer.shadowRadius = 24
-        container.layer.shadowOffset = CGSize(width: 0, height: 8)
+        container.layer.shadowRadius = 22
+        container.layer.shadowOffset = CGSize(width: 0, height: 18)
         container.layer.shadowPath = UIBezierPath(rect: container.bounds).cgPath
+        let contact = CALayer()
+        contact.frame = container.bounds
+        contact.backgroundColor = Theme.paperUI.cgColor
+        contact.shadowRadius = 1
+        contact.shadowOffset = CGSize(width: 0, height: 1)
+        contact.shadowPath = UIBezierPath(rect: container.bounds).cgPath
+        container.layer.insertSublayer(contact, at: 0)
+        context.coordinator.contactShadow = contact
 
         let imageView = UIImageView(image: image)
         imageView.frame = CGRect(origin: .zero, size: content)
@@ -479,7 +392,7 @@ struct CanvasView: UIViewRepresentable {
         canvas.tool = pen.inkingTool
         canvas.delegate = context.coordinator
         container.addSubview(canvas)
-        model.badgeHost = container
+        model.pageView = container
         model.editable = interactive
 
         let overlay = OverlayLayer(image: image, size: content)
@@ -493,9 +406,10 @@ struct CanvasView: UIViewRepresentable {
 
         if interactive {
             let eraser = PKToolPickerEraserItem(type: .vector)
+            let highlighter = PKToolPickerInkingItem(type: .marker, color: Theme.light(Theme.accentUI), width: 18)
             let picker = PKToolPicker(toolItems: [
                 pen,
-                PKToolPickerInkingItem(type: .marker, color: .systemYellow),
+                highlighter,
                 eraser,
                 PKToolPickerLassoItem(),
                 PKToolPickerRulerItem(),
@@ -507,6 +421,7 @@ struct CanvasView: UIViewRepresentable {
             model.picker = picker
             model.pen = pen
             model.eraser = eraser
+            model.highlighter = highlighter
             model.toolDidChange()
 
             let pencil = UIPencilInteraction(delegate: context.coordinator)
@@ -520,7 +435,7 @@ struct CanvasView: UIViewRepresentable {
         context.coordinator.scroll = scroll
         model.zoom.scroll = scroll
         scroll.onLayout = { [weak coordinator = context.coordinator] in
-            coordinator?.updateFit(padding: Self.fitPadding)
+            coordinator?.updateFit()
         }
 
         let doubleTap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.doubleTap(_:)))
@@ -540,7 +455,16 @@ struct CanvasView: UIViewRepresentable {
     }
 
     func updateUIView(_ uiView: ZoomScrollView, context: Context) {
-        context.coordinator.container?.layer.shadowOpacity = Theme.shadowOpacity(dark: colorScheme == .dark)
+        let dark = colorScheme == .dark
+        let coordinator = context.coordinator
+        coordinator.container?.layer.shadowColor = Theme.shadowUI.resolvedColor(with: UITraitCollection(userInterfaceStyle: dark ? .dark : .light)).cgColor
+        coordinator.container?.layer.shadowOpacity = Theme.pageLiftOpacity(dark: dark)
+        coordinator.contactShadow?.shadowColor = coordinator.container?.layer.shadowColor
+        coordinator.contactShadow?.shadowOpacity = Theme.pageContactOpacity(dark: dark)
+        if coordinator.fit != fit {
+            coordinator.fit = fit
+            coordinator.scroll?.setNeedsLayout()
+        }
     }
 
     static func dismantleUIView(_ uiView: ZoomScrollView, coordinator: Coordinator) {
@@ -550,6 +474,8 @@ struct CanvasView: UIViewRepresentable {
     @MainActor
     final class Coordinator: NSObject, UIScrollViewDelegate, UIGestureRecognizerDelegate, PKCanvasViewDelegate, PKToolPickerObserver, UIPencilInteractionDelegate {
         let model: CanvasModel
+        var contactShadow: CALayer?
+        var fit = UIEdgeInsets.zero
         var container: UIView?
         var scroll: UIScrollView?
         private var lastBounds: CGSize = .zero
@@ -578,9 +504,12 @@ struct CanvasView: UIViewRepresentable {
 
         @objc func tap(_ gesture: UITapGestureRecognizer) { model.onTapPage?() }
 
+        func scrollViewDidScroll(_ scrollView: UIScrollView) { model.publishRail() }
+
         func scrollViewDidZoom(_ scrollView: UIScrollView) {
             center()
             publishFit()
+            model.publishRail()
             model.overlay?.zoom = scrollView.zoomScale
             model.zoomScale = scrollView.zoomScale
         }
@@ -603,21 +532,27 @@ struct CanvasView: UIViewRepresentable {
             )
         }
 
-        func updateFit(padding: CGFloat) {
+        private var lastFit = UIEdgeInsets.zero
+
+        func updateFit() {
             guard let scroll, let container else { return }
             let bounds = scroll.bounds.size
-            guard bounds.width > 0, bounds.height > 0, bounds != lastBounds else { return }
+            guard bounds.width > 0, bounds.height > 0, bounds != lastBounds || fit != lastFit else { return }
             let wasAtFit = !fitted || abs(scroll.zoomScale - scroll.minimumZoomScale) < 0.001
             lastBounds = bounds
+            lastFit = fit
             let content = container.bounds.size
-            let fit = min((bounds.width - padding * 2) / content.width, (bounds.height - padding * 2) / content.height)
-            scroll.minimumZoomScale = fit
-            scroll.maximumZoomScale = fit * 4
-            if wasAtFit { scroll.zoomScale = fit }
+            let area = CGSize(width: bounds.width - fit.left - fit.right, height: bounds.height - fit.top - fit.bottom)
+            let scale = min(area.width / content.width, area.height / content.height)
+            scroll.minimumZoomScale = scale
+            scroll.maximumZoomScale = scale * 4
+            if wasAtFit { scroll.zoomScale = scale }
             model.zoomScale = scroll.zoomScale
             fitted = true
             center()
+            if wasAtFit { scroll.contentOffset = CGPoint(x: -scroll.contentInset.left, y: -scroll.contentInset.top) }
             publishFit()
+            model.publishRail()
         }
 
         private func publishFit() {
@@ -631,9 +566,15 @@ struct CanvasView: UIViewRepresentable {
         private func center() {
             guard let scroll, let container else { return }
             let frame = container.frame
-            let dx = max(0, (scroll.bounds.width - frame.width) / 2)
-            let dy = max(0, (scroll.bounds.height - frame.height) / 2)
-            scroll.contentInset = UIEdgeInsets(top: dy, left: dx, bottom: dy, right: dx)
+            func inset(_ length: CGFloat, _ available: CGFloat, _ lead: CGFloat, _ trail: CGFloat) -> (CGFloat, CGFloat) {
+                guard length < available else { return (0, 0) }
+                let area = available - lead - trail
+                let start = min(max(lead + (area - length) / 2, 0), available - length)
+                return (start, available - length - start)
+            }
+            let h = inset(frame.width, scroll.bounds.width, fit.left, fit.right)
+            let v = inset(frame.height, scroll.bounds.height, fit.top, fit.bottom)
+            scroll.contentInset = UIEdgeInsets(top: v.0, left: h.0, bottom: v.1, right: h.1)
         }
     }
 }

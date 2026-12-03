@@ -3,40 +3,44 @@ import SwiftUI
 struct ReviewHeader: View {
     let item: Item
     let link: URL?
+    let showMeta: Bool
 
     @State private var showDetail = false
 
-    private var note: String {
-        item.note.replacingOccurrences(of: "\n", with: " ")
-    }
-
-    private var hasDetail: Bool { !item.note.isEmpty || link != nil }
-
-    private var pendingLine: String? {
-        if !note.isEmpty { return note }
+    private var meta: String? {
+        guard showMeta else { return nil }
+        if item.isDone {
+            let parts = ["Sent", item.displayDate?.relativeLabel, item.originLabel].compactMap { $0 }
+            return parts.joined(separator: " \u{00B7} ")
+        }
         return item.originLabel
     }
 
+    private var titleText: some View {
+        Text(item.title)
+            .padFont(.title)
+            .foregroundStyle(Theme.text)
+            .lineLimit(1)
+            .truncationMode(.tail)
+    }
+
     var body: some View {
-        Button {
-            if hasDetail { showDetail = true }
-        } label: {
-            VStack(spacing: 1) {
-                HStack(spacing: Space.s4) {
-                    Text(item.title)
-                        .font(.display(.headline))
-                        .foregroundStyle(Theme.text)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                    if hasDetail {
-                        Image.icon("chevron.down")
-                            .font(.caption2.weight(.semibold))
-                            .foregroundStyle(Theme.textTertiary)
+        Button { showDetail = true } label: {
+            ViewThatFits(in: .horizontal) {
+                if let meta {
+                    HStack(spacing: Space.s12) {
+                        titleText.fixedSize()
+                        Text(meta)
+                            .padFont(.meta)
+                            .foregroundStyle(Theme.textSecondary)
+                            .lineLimit(1)
+                            .fixedSize()
                     }
                 }
-                secondLine
+                titleText.fixedSize()
+                titleText
             }
-            .frame(maxWidth: 360)
+            .frame(minHeight: 44)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -47,30 +51,8 @@ struct ReviewHeader: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(item.title)
         .accessibilityValue(item.isDone ? "" : item.note)
-        .accessibilityHint(hasDetail ? "Shows the full request" : "")
+        .accessibilityHint("Shows the full request")
         .accessibilityAddTraits(.isHeader)
-    }
-
-    @ViewBuilder
-    private var secondLine: some View {
-        if item.isDone {
-            HStack(spacing: Space.s8) {
-                item.statusLabel
-                if let date = item.displayDate { Text("\u{00B7} \(date.relativeLabel)") }
-                if let origin = item.originLabel { Text("\u{00B7} \(origin)").lineLimit(1) }
-                if let branch = item.branch {
-                    Text(branch).font(.mono(.footnote)).lineLimit(1).truncationMode(.middle)
-                }
-            }
-            .font(.footnote)
-            .foregroundStyle(Theme.textTertiary)
-        } else if let line = pendingLine {
-            Text(line)
-                .font(.footnote)
-                .foregroundStyle(Theme.textSecondary)
-                .lineLimit(1)
-                .truncationMode(.tail)
-        }
     }
 }
 
@@ -82,13 +64,13 @@ struct AskDetail: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Space.s12) {
             Text(item.title)
-                .font(.display(.title3))
+                .padFont(.display)
                 .foregroundStyle(Theme.text)
                 .fixedSize(horizontal: false, vertical: true)
             if !item.note.isEmpty {
                 ScrollView {
                     Text(item.note)
-                        .font(.body)
+                        .padFont(.body)
                         .foregroundStyle(Theme.textSecondary)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
@@ -102,7 +84,7 @@ struct AskDetail: View {
                         Text(branch).font(.mono(.footnote)).lineLimit(1).truncationMode(.middle)
                     }
                 }
-                .font(.footnote)
+                .padFont(.meta)
                 .foregroundStyle(Theme.textTertiary)
             }
             if let link {
@@ -117,6 +99,6 @@ struct AskDetail: View {
         }
         .padding(Space.s20)
         .frame(width: 380, alignment: .leading)
-        .presentationBackground(Theme.surfaceRaised)
+        .presentationBackground(Theme.surface)
     }
 }

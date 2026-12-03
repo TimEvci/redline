@@ -39,7 +39,10 @@ final class AppModel {
     private(set) var items: [Item] = []
     private(set) var state: LoadState = .loading
     private(set) var toast: Toast?
-    var selection: Item.ID?
+    var selection: Item.ID? {
+        didSet { if let selection { markOpened(selection) } }
+    }
+    private(set) var openedIDs = Set(UserDefaults.standard.stringArray(forKey: "openedItemIDs") ?? [])
     private(set) var pushAvailable = false
     private(set) var authorization: UNAuthorizationStatus = .notDetermined
     private(set) var pushCardDismissed = UserDefaults.standard.bool(forKey: "pushCardDismissed")
@@ -80,6 +83,18 @@ final class AppModel {
     #endif
 
     var api: Api { Api(base: serverURL) }
+
+    private func markOpened(_ id: String) {
+        guard openedIDs.insert(id).inserted else { return }
+        UserDefaults.standard.set(Array(openedIDs), forKey: "openedItemIDs")
+    }
+
+    private func pruneOpened(keeping live: Set<String>) {
+        let kept = openedIDs.intersection(live)
+        guard kept != openedIDs else { return }
+        openedIDs = kept
+        UserDefaults.standard.set(Array(kept), forKey: "openedItemIDs")
+    }
 
     var visibleItems: [Item] { items.filter { !hidden.contains($0.id) } }
 
@@ -174,6 +189,7 @@ final class AppModel {
             guard requested == serverURL, project == projectFilter, agent == agentFilter else { return }
             items = loaded
             state = .loaded
+            if project == nil, agent == nil { pruneOpened(keeping: Set(loaded.map(\.id))) }
             await refreshFacets(for: requested)
             #if DEBUG
             if !autoOpened {

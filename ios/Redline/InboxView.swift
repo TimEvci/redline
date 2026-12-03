@@ -1,5 +1,20 @@
 import SwiftUI
 
+struct GalleryMetrics {
+    let size: CGSize
+    let safe: EdgeInsets
+
+    var phone: Bool { size.width < 500 }
+    var landscape: Bool { size.width > size.height && !phone }
+    var marginX: CGFloat { phone ? 16 : (landscape ? 44 : 28) }
+    var left: CGFloat { (phone ? 36 : (landscape ? 92 : 52)) + safe.leading }
+    var right: CGFloat { (phone ? 16 : (landscape ? 40 : 24)) + safe.trailing }
+    var waitingColumns: Int { phone ? 1 : (landscape ? 3 : 2) }
+    var waitingGap: CGFloat { phone ? 20 : (landscape ? 28 : 20) }
+    var sentColumns: Int { phone ? 3 : (landscape ? 5 : 4) }
+    var sentGap: CGFloat { phone ? 12 : (landscape ? 20 : 14) }
+}
+
 struct InboxView: View {
     @Environment(AppModel.self) private var model
     @State private var showSettings = false
@@ -7,42 +22,42 @@ struct InboxView: View {
 
     var body: some View {
         NavigationStack {
-            VStack(spacing: 0) {
-                if model.showPushCard {
-                    PushCard(turnOn: { Task { await model.enablePush() } }, notNow: { model.dismissPushCard() })
-                        .padding(.horizontal, Space.screen)
-                        .padding(.top, Space.s8)
-                        .padding(.bottom, Space.s12)
-                        .transition(.opacity)
-                }
-                content
-            }
-                .animation(.easeOut(duration: 0.2), value: model.showPushCard)
-                .frame(maxWidth: 720)
-                .frame(maxWidth: .infinity)
-                .background(Theme.bg.ignoresSafeArea())
-                .navigationTitle("Redline")
-                .toolbar {
-                    if model.filterAvailable, let facets = model.facets {
-                        ToolbarItem(placement: .topBarTrailing) {
-                            FilterMenu(facets: facets, project: model.projectFilter, agent: model.agentFilter) {
-                                model.setFilter(project: $0, agent: $1)
+            GeometryReader { geo in
+                let m = GalleryMetrics(size: geo.size, safe: geo.safeAreaInsets)
+                ZStack(alignment: .topLeading) {
+                    Theme.bg
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 0) {
+                            header(m)
+                            if model.showPushCard {
+                                PushCard(turnOn: { Task { await model.enablePush() } }, notNow: { model.dismissPushCard() })
+                                    .padding(.top, Space.s24)
+                                    .transition(.opacity)
                             }
+                            content(m, height: geo.size.height)
                         }
+                        .padding(.leading, m.left)
+                        .padding(.trailing, m.right)
+                        .padding(.top, 30 + m.safe.top)
+                        .padding(.bottom, Space.s48)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     }
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Button { showSettings = true } label: { Image.icon("gearshape") }
-                            .accessibilityLabel("Settings")
-                    }
+                    .refreshable { await model.refresh() }
+                    MarginLines(x: m.marginX, double: !m.phone)
                 }
-                .navigationDestination(
-                    item: Binding(
-                        get: { model.selectedItem },
-                        set: { model.selection = $0?.id }
-                    )
-                ) { item in
-                    ReviewView(item: item).id(item.id)
-                }
+                .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
+            }
+            .ignoresSafeArea()
+            .animation(.easeOut(duration: 0.2), value: model.showPushCard)
+            .toolbar(.hidden, for: .navigationBar)
+            .navigationDestination(
+                item: Binding(
+                    get: { model.selectedItem },
+                    set: { model.selection = $0?.id }
+                )
+            ) { item in
+                ReviewView(item: item).id(item.id)
+            }
         }
         .onChange(of: model.selection) { _, new in
             if new != nil { Haptics.selection() }
@@ -72,90 +87,223 @@ struct InboxView: View {
         }
     }
 
-    @ViewBuilder
-    private var content: some View {
-        let visible = model.sortedItems
-        switch model.state {
-        case .loading where model.items.isEmpty:
-            VStack(spacing: 0) {
-                if model.hasFilter { paddedFilterLine }
-                SkeletonList()
-            }
-        case .failed(let message) where model.items.isEmpty:
-            VStack(spacing: 0) {
-                if model.hasFilter { paddedFilterLine }
-                StateScroll {
-                    UnreachableState(message: message, url: model.serverURL) {
-                        Task { await model.refresh() }
-                    } openSettings: {
-                        showSettings = true
+    private var showsFilter: Bool { model.filterAvailable && model.facets != nil }
+
+    private func header(_ m: GalleryMetrics) -> some View {
+        let items = model.sortedItems
+        let waiting = items.filter { !$0.isDone }.count
+        let sent = items.count - waiting
+        return VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .firstTextBaseline, spacing: Space.s16) {
+                Text("Redline")
+                    .padFont(.wordmark)
+                    .tracking(-0.6)
+                    .foregroundStyle(Theme.text)
+                    .accessibilityAddTraits(.isHeader)
+                if !items.isEmpty, !m.phone {
+                    Text("\(waiting) waiting \u{00B7} \(sent) sent")
+                        .padFont(.note)
+                        .foregroundStyle(Theme.textSecondary)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 0)
+                if showsFilter, let facets = model.facets {
+                    FilterMenu(facets: facets, project: model.projectFilter, agent: model.agentFilter, iconOnly: m.phone) {
+                        model.setFilter(project: $0, agent: $1)
                     }
                 }
-                .refreshable { await model.refresh() }
+                Button { showSettings = true } label: {
+                    Image(systemName: "gearshape")
+                        .font(.system(size: 18, weight: .medium))
+                        .foregroundStyle(Theme.textSecondary)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .alignmentGuide(.firstTextBaseline) { $0[.bottom] - 12 }
+                .accessibilityLabel("Settings")
             }
+            if model.hasFilter, !showsFilter {
+                FilterLine(label: model.filterLabel) { model.clearFilter() }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func content(_ m: GalleryMetrics, height: CGFloat) -> some View {
+        let visible = model.sortedItems
+        let empty = height - 200
+        switch model.state {
+        case .loading where model.items.isEmpty:
+            SkeletonGrid(metrics: m).padding(.top, 36)
+        case .failed(let message) where model.items.isEmpty:
+            UnreachableState(message: message, url: model.serverURL) {
+                Task { await model.refresh() }
+            } openSettings: {
+                showSettings = true
+            }
+            .frame(maxWidth: .infinity, minHeight: empty)
         default:
             if visible.isEmpty, model.hasFilter {
-                StateScroll { FilteredEmpty(label: model.filterLabel) { model.clearFilter() } }
-                    .refreshable { await model.refresh() }
+                FilteredEmpty(label: model.filterLabel) { model.clearFilter() }
+                    .frame(maxWidth: .infinity, minHeight: empty)
             } else if visible.isEmpty {
-                StateScroll { EmptyInbox(host: model.host) }
-                    .refreshable { await model.refresh() }
+                EmptyInbox(host: model.host)
+                    .frame(maxWidth: .infinity, minHeight: empty)
             } else {
-                itemList(visible)
+                gallery(visible, m)
             }
         }
     }
 
-    private var paddedFilterLine: some View {
-        FilterLine(label: model.filterLabel) { model.clearFilter() }
-            .padding(.horizontal, Space.screen)
-    }
-
-    private func itemList(_ items: [Item]) -> some View {
+    private func gallery(_ items: [Item], _ m: GalleryMetrics) -> some View {
         let waiting = items.filter { !$0.isDone }
         let done = items.filter(\.isDone)
-        return List {
-            if model.hasFilter {
-                FilterLine(label: model.filterLabel) { model.clearFilter() }
-                    .listRowBackground(Color.clear)
-                    .listRowSeparator(.hidden)
-            }
+        return VStack(alignment: .leading, spacing: 36) {
             if !waiting.isEmpty {
-                Section {
-                    rows(waiting)
-                } header: {
-                    SectionHeader(title: "Waiting", count: waiting.count, color: Theme.warning)
+                LazyVGrid(
+                    columns: Array(repeating: GridItem(.flexible(), spacing: m.waitingGap, alignment: .top), count: m.waitingColumns),
+                    alignment: .leading,
+                    spacing: m.waitingGap
+                ) {
+                    ForEach(waiting) { item in
+                        Button { model.selection = item.id } label: {
+                            WaitingCard(item: item, api: model.api, isNew: !model.openedIDs.contains(item.id))
+                        }
+                        .buttonStyle(CardPressStyle())
+                        .contextMenu { deleteAction(item) }
+                    }
                 }
-                .listSectionSeparator(.hidden)
             }
             if !done.isEmpty {
-                Section {
-                    rows(done)
-                } header: {
-                    SectionHeader(title: "Done", count: done.count, color: Theme.success)
+                VStack(alignment: .leading, spacing: 20) {
+                    HStack(spacing: Space.s12) {
+                        Text("Sent")
+                            .padFont(.label)
+                            .foregroundStyle(Theme.textSecondary)
+                            .accessibilityAddTraits(.isHeader)
+                        Rectangle().fill(Theme.separator).frame(height: 1)
+                    }
+                    LazyVGrid(
+                        columns: Array(repeating: GridItem(.flexible(), spacing: m.sentGap, alignment: .top), count: m.sentColumns),
+                        alignment: .leading,
+                        spacing: m.sentGap
+                    ) {
+                        ForEach(done) { item in
+                            Button { model.selection = item.id } label: {
+                                SentThumb(item: item, api: model.api)
+                            }
+                            .buttonStyle(CardPressStyle())
+                            .contextMenu { deleteAction(item) }
+                        }
+                    }
                 }
-                .listSectionSeparator(.hidden)
             }
         }
-        .listStyle(.plain)
-        .scrollContentBackground(.hidden)
-        .background(Theme.bg)
-        .refreshable { await model.refresh() }
+        .padding(.top, 36)
     }
 
-    private func rows(_ items: [Item]) -> some View {
-        ForEach(items) { item in
-            Button { model.selection = item.id } label: {
-                ItemRow(item: item, api: model.api)
-            }
-            .buttonStyle(RowButtonStyle())
-                .listRowBackground(Theme.bg)
-                .listRowSeparator(.hidden)
-                .swipeActions(edge: .trailing) {
-                    Button(role: .destructive) { model.delete(item) } label: { Label { Text("Delete") } icon: { Image.icon("trash") } }
-                        .tint(Theme.danger)
-                }
+    private func deleteAction(_ item: Item) -> some View {
+        Button(role: .destructive) { model.delete(item) } label: {
+            Label { Text("Delete") } icon: { Image.icon("trash") }
         }
+    }
+}
+
+private struct CardPressStyle: ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.98 : 1)
+            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
+            .contentShape(Rectangle())
+    }
+}
+
+private struct WaitingCard: View {
+    let item: Item
+    let api: Api
+    let isNew: Bool
+
+    private var time: String { item.displayDate?.relativeLabel ?? "" }
+
+    private var meta: String {
+        ([item.project, item.agent].compactMap { $0 } + [time]).filter { !$0.isEmpty }.joined(separator: " \u{00B7} ")
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Thumbnail(item: item, api: api, radius: Radius.thumb)
+                .overlay(RoundedRectangle.smooth(Radius.thumb).strokeBorder(Theme.accent, lineWidth: 2))
+                .shadow(color: Theme.shadow.opacity(0.16), radius: 20, y: 16)
+                .overlay(alignment: .topTrailing) {
+                    Text("new")
+                        .padFont(.scribble)
+                        .foregroundStyle(Theme.accent)
+                        .rotationEffect(.degrees(-6))
+                        .padding(.top, 8)
+                        .padding(.trailing, 10)
+                        .opacity(isNew ? 1 : 0)
+                        .animation(.easeOut(duration: 0.2), value: isNew)
+                        .accessibilityHidden(true)
+                }
+            VStack(alignment: .leading, spacing: 4) {
+                Text(item.title)
+                    .padFont(.cardTitle)
+                    .foregroundStyle(Theme.text)
+                    .lineLimit(1)
+                if !meta.isEmpty {
+                    Text(meta)
+                        .padFont(.meta)
+                        .foregroundStyle(Theme.textSecondary)
+                        .lineLimit(1)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(
+            (["Waiting", item.title, item.project, item.agent, time].compactMap { $0 }.filter { !$0.isEmpty })
+                .joined(separator: ", ")
+        )
+    }
+}
+
+private struct SentThumb: View {
+    let item: Item
+    let api: Api
+
+    var body: some View {
+        Thumbnail(item: item, api: api, radius: 5)
+            .opacity(0.55)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(
+                (["Sent", item.title, item.displayDate?.relativeLabel].compactMap { $0 }.filter { !$0.isEmpty })
+                    .joined(separator: ", ")
+            )
+    }
+}
+
+private struct SkeletonGrid: View {
+    let metrics: GalleryMetrics
+
+    var body: some View {
+        LazyVGrid(
+            columns: Array(repeating: GridItem(.flexible(), spacing: metrics.waitingGap, alignment: .top), count: metrics.waitingColumns),
+            spacing: metrics.waitingGap
+        ) {
+            ForEach(0..<3, id: \.self) { _ in
+                VStack(alignment: .leading, spacing: 10) {
+                    SkeletonBlock(radius: Radius.thumb, fill: Theme.surfaceSunken)
+                        .aspectRatio(16 / 10, contentMode: .fit)
+                    SkeletonBlock(radius: 4, fill: Theme.surfaceSunken).frame(height: 14)
+                    SkeletonBlock(radius: 4, fill: Theme.surfaceSunken).frame(width: 120, height: 10)
+                }
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Loading")
     }
 }
 
@@ -167,11 +315,11 @@ private struct PushCard: View {
         VStack(alignment: .leading, spacing: Space.s12) {
             VStack(alignment: .leading, spacing: Space.s4) {
                 Text("Know when a review waits")
-                    .font(.body.weight(.semibold))
+                    .padFont(.button)
                     .foregroundStyle(Theme.text)
                     .accessibilityAddTraits(.isHeader)
                 Text("Get a notification when an agent asks for your review.")
-                    .font(.subheadline)
+                    .padFont(.note)
                     .foregroundStyle(Theme.textSecondary)
             }
             HStack(spacing: Space.s12) {
@@ -193,13 +341,13 @@ private struct FilterLine: View {
     var body: some View {
         HStack(spacing: Space.s8) {
             Text("Filtered: \(label)")
-                .font(.footnote)
+                .padFont(.meta)
                 .foregroundStyle(Theme.textSecondary)
                 .lineLimit(1)
                 .truncationMode(.tail)
             Spacer(minLength: Space.s8)
             Button("Clear", action: clear)
-                .font(.footnote.weight(.semibold))
+                .padFont(.label)
                 .foregroundStyle(Theme.text)
                 .frame(minHeight: 44)
                 .contentShape(Rectangle())
@@ -212,7 +360,14 @@ private struct FilterMenu: View {
     let facets: Facets
     let project: String?
     let agent: String?
+    let iconOnly: Bool
     let apply: (String?, String?) -> Void
+
+    private var active: Bool { project != nil || agent != nil }
+
+    private var title: String {
+        active ? [project, agent].compactMap { $0 }.joined(separator: " \u{00B7} ") : "All projects"
+    }
 
     private func count(_ facet: Facet) -> String {
         facet.pending == 0 ? "none waiting" : "\(facet.pending) waiting"
@@ -241,7 +396,20 @@ private struct FilterMenu: View {
                 }
             }
         } label: {
-            Image.icon(project == nil && agent == nil ? "line.3.horizontal.decrease" : "line.3.horizontal.decrease.circle.fill")
+            Group {
+                if iconOnly {
+                    Image(systemName: active ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease")
+                        .font(.system(size: 18, weight: .medium))
+                } else {
+                    HStack(spacing: 4) {
+                        Text(title).padFont(.meta).lineLimit(1)
+                        Image(systemName: "chevron.down").font(.system(size: 10, weight: .semibold))
+                    }
+                }
+            }
+            .foregroundStyle(active ? Theme.text : Theme.textSecondary)
+            .frame(minWidth: 44, minHeight: 44)
+            .contentShape(Rectangle())
         }
         .accessibilityLabel("Filter")
         .accessibilityValue(project == nil && agent == nil ? "Off" : "On")
@@ -265,12 +433,12 @@ private struct FilteredEmpty: View {
     var body: some View {
         VStack(spacing: Space.s12) {
             Text("Nothing waiting for \(label)")
-                .font(.display(.title2))
+                .padFont(.display)
                 .foregroundStyle(Theme.text)
                 .multilineTextAlignment(.center)
                 .accessibilityAddTraits(.isHeader)
             Text("Other reviews are hidden by this filter.")
-                .font(.subheadline)
+                .padFont(.note)
                 .foregroundStyle(Theme.textSecondary)
                 .multilineTextAlignment(.center)
             Button("Clear filter", action: clear)
@@ -278,144 +446,6 @@ private struct FilteredEmpty: View {
                 .padding(.top, Space.s12)
         }
         .frame(maxWidth: 360)
-    }
-}
-
-private struct StateScroll<Content: View>: View {
-    @ViewBuilder let content: Content
-
-    var body: some View {
-        ScrollView {
-            content
-                .frame(maxWidth: .infinity)
-                .padding(.horizontal, Space.screen)
-                .padding(.vertical, Space.s48)
-        }
-        .background(Theme.bg)
-    }
-}
-
-private struct RowButtonStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .background {
-                RoundedRectangle.smooth(Radius.card)
-                    .fill(Theme.surface)
-                    .padding(.horizontal, -Space.s8)
-                    .opacity(configuration.isPressed ? 1 : 0)
-                    .animation(.easeOut(duration: 0.1), value: configuration.isPressed)
-            }
-            .contentShape(Rectangle())
-    }
-}
-
-private struct SectionHeader: View {
-    let title: String
-    let count: Int
-    let color: Color
-
-    var body: some View {
-        HStack(spacing: Space.s8) {
-            Circle().fill(color).frame(width: 6, height: 6)
-            Text(title)
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(Theme.textSecondary)
-            Text("\(count)")
-                .font(.subheadline)
-                .monospacedDigit()
-                .foregroundStyle(Theme.textTertiary)
-        }
-        .textCase(nil)
-        .accessibilityAddTraits(.isHeader)
-        .accessibilityElement(children: .combine)
-    }
-}
-
-private struct ItemRow: View {
-    let item: Item
-    let api: Api
-
-    private var time: String { item.displayDate?.relativeLabel ?? "" }
-
-    private var tail: String {
-        ([time].filter { !$0.isEmpty } + [item.project, item.agent].compactMap { $0 })
-            .joined(separator: " \u{00B7} ")
-    }
-
-    private var branch: some View {
-        Text(item.branch ?? "")
-            .font(.mono(.footnote))
-            .lineLimit(1)
-            .truncationMode(.middle)
-    }
-
-    private var meta: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: Space.s8) {
-                if !tail.isEmpty { Text(tail).lineLimit(1) }
-                if item.branch != nil { branch.fixedSize() }
-            }
-            VStack(alignment: .leading, spacing: Space.s4) {
-                if !tail.isEmpty { Text(tail).lineLimit(1) }
-                if item.branch != nil { branch }
-            }
-        }
-        .font(.footnote)
-        .monospacedDigit()
-        .foregroundStyle(Theme.textTertiary)
-    }
-
-    var body: some View {
-        HStack(alignment: .top, spacing: Space.s12) {
-            Thumbnail(item: item, api: api)
-                .opacity(item.isDone ? 0.6 : 1)
-            VStack(alignment: .leading, spacing: Space.s4) {
-                Text(item.title)
-                    .font(.body.weight(.semibold))
-                    .foregroundStyle(item.isDone ? Theme.textSecondary : Theme.text)
-                    .lineLimit(2)
-                if !item.note.isEmpty {
-                    Text(item.note)
-                        .font(.subheadline)
-                        .foregroundStyle(Theme.textSecondary)
-                        .lineLimit(1)
-                }
-                meta
-            }
-            Spacer(minLength: 0)
-        }
-        .padding(.vertical, Space.s12)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(
-            ([item.title, item.isDone ? "Sent" : "Waiting", time, item.project, item.agent, item.branch]
-                .compactMap { $0 }
-                .filter { !$0.isEmpty })
-                .joined(separator: ", ")
-        )
-    }
-}
-
-private struct SkeletonList: View {
-    var body: some View {
-        VStack(spacing: 0) {
-            ForEach(0..<4, id: \.self) { _ in
-                HStack(alignment: .top, spacing: Space.s12) {
-                    SkeletonBlock().frame(width: Thumbnail.width, height: Thumbnail.height)
-                    VStack(alignment: .leading, spacing: Space.s8) {
-                        SkeletonBlock(radius: 4).frame(height: 16)
-                        SkeletonBlock(radius: 4).frame(height: 12).padding(.trailing, Space.s32)
-                        SkeletonBlock(radius: 4).frame(width: 96, height: 10)
-                    }
-                }
-                .padding(.horizontal, Space.screen)
-                .padding(.vertical, Space.s12)
-            }
-            Spacer(minLength: 0)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Theme.bg)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Loading")
     }
 }
 
@@ -428,12 +458,12 @@ private struct UnreachableState: View {
     var body: some View {
         VStack(spacing: Space.s12) {
             Text("Can\u{2019}t reach your Mac")
-                .font(.display(.title2))
+                .padFont(.display)
                 .foregroundStyle(Theme.text)
                 .multilineTextAlignment(.center)
                 .accessibilityAddTraits(.isHeader)
             Text(message)
-                .font(.subheadline)
+                .padFont(.note)
                 .foregroundStyle(Theme.textSecondary)
                 .multilineTextAlignment(.center)
             Text(url)
@@ -464,11 +494,11 @@ private struct EmptyInbox: View {
             StrokeMark(width: 96, progress: progress)
                 .padding(.bottom, Space.s8)
             Text("Nothing waiting")
-                .font(.display(.title))
+                .padFont(.display)
                 .foregroundStyle(Theme.text)
                 .accessibilityAddTraits(.isHeader)
             Text("When an agent asks for a review, it lands here.")
-                .font(.body)
+                .padFont(.body)
                 .foregroundStyle(Theme.textSecondary)
                 .multilineTextAlignment(.center)
             VStack(spacing: Space.s12) {

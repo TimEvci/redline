@@ -1,3 +1,4 @@
+import OSLog
 import SwiftUI
 
 @main
@@ -7,16 +8,24 @@ struct RedlineApp: App {
     private var model: AppModel { delegate.model }
 
     init() {
+        #if DEBUG
+        PadFont.verify()
+        RailLayout.verify()
+        for family in PadFont.families {
+            Logger(subsystem: "dev.tevci.redline", category: "fonts").debug("\(family): \(UIFont.fontNames(forFamilyName: family).joined(separator: ", "))")
+        }
+        #endif
         NavigationStyle.install()
     }
 
     var body: some Scene {
         WindowGroup {
-            root
+            rootView
                 .environment(model)
                 .modifier(ToastHost(toast: model.toast))
                 .tint(Theme.text)
                 .onOpenURL { model.handleConnect($0) }
+
                 .sheet(isPresented: Binding(
                     get: { model.pendingPairing != nil },
                     set: { if !$0 { model.cancelPairing() } }
@@ -27,6 +36,32 @@ struct RedlineApp: App {
                 }
         }
     }
+
+    private var rootView: some View {
+        #if DEBUG
+        debugRoot
+        #else
+        root
+        #endif
+    }
+
+    #if DEBUG
+    @ViewBuilder
+    private var debugRoot: some View {
+        if UserDefaults.standard.bool(forKey: "RedlineDebugLandscape") {
+            GeometryReader { geo in
+                root
+                    .environment(model)
+                    .frame(width: geo.size.height, height: geo.size.width)
+                    .rotationEffect(.degrees(-90))
+                    .frame(width: geo.size.width, height: geo.size.height)
+            }
+            .ignoresSafeArea()
+        } else {
+            root
+        }
+    }
+    #endif
 
     @ViewBuilder
     private var root: some View {

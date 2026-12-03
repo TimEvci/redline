@@ -54,13 +54,13 @@ struct ScannerSheet: View {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Circle().fill(Theme.danger).frame(width: 6, height: 6)
                     Text(message)
-                        .font(.subheadline)
+                        .padFont(.note)
                         .foregroundStyle(Theme.textSecondary)
                 }
                 .accessibilityElement(children: .combine)
             }
             Text("On your Mac, run `redline pair`.")
-                .font(.footnote)
+                .padFont(.meta)
                 .foregroundStyle(Theme.textTertiary)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -70,7 +70,7 @@ struct ScannerSheet: View {
     private var deniedState: some View {
         VStack(spacing: Space.s16) {
             Text("Camera access is off. Turn it on in Settings to scan the code.")
-                .font(.body)
+                .padFont(.body)
                 .foregroundStyle(Theme.textSecondary)
                 .multilineTextAlignment(.center)
             Button("Open Settings") {

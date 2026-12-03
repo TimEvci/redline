@@ -1,15 +1,15 @@
 # Redline design
 
-Calm and premium. Graphite surfaces, one red accent, real typography. Dark and light mode are both first class. The look serves one job: read the ask, draw, and send.
+One warm desk, one white page, one red margin line. Dark and light mode are both first class. The look serves one job: read the ask, draw, and send ("Legal pad").
 
 ## Principles
 
 - **Taps, Pencil and voice. Nothing else.** The app never shows a keyboard. Pairing is a QR scan or a link. Words come from speech, and the agent cleans them up from context.
-
-- **One red.** The accent marks the primary action (Send) and the Pencil ink. Nothing else is red. A red element on screen means "this is where you act".
-- **Paper on graphite.** The image to review sits on white paper. The app around it is graphite. The paper stays white in dark mode, because the ink must look the same as it does in the annotated PNG.
-- **The ask stays visible.** The title and note of a review never scroll away while you draw.
-- **Quiet chrome.** Use system controls and SF Symbols. Use no badges, no tiles and no decoration that carries no state.
+- **Red is thin.** Red is a line, an outline or ink: the margin line, step outlines, timeline dots, the waveform. Only two things are filled red: Send and the selected step number.
+- **Paper on a desk.** The image to review sits on a white page. The app around it is a warm desk (`bg`). The page stays white in dark mode, because the ink must look the same as in the annotated PNG.
+- **The ask is one tap behind the title.** The title stays on screen while you draw. The note opens in a popover when you tap the title.
+- **Margin numbers, not badges.** Step numbers live in the margin rail, never on the page. A number appears only after its mark settles.
+- **Quiet chrome.** Chrome floats on the desk as 34 pt circles with a 1 pt border and no shadow.
 
 ## Color tokens
 
@@ -17,48 +17,55 @@ Defined in `ios/Redline/Theme.swift` as adaptive `Color`s. Use only these.
 
 | Token | Light | Dark | Use |
 |---|---|---|---|
-| `bg` | `#F5F5F6` | `#111214` | Screen background |
-| `surface` | `#FFFFFF` | `#1A1B1E` | Rows, cards, fields |
-| `surfaceRaised` | `#FFFFFF` | `#232428` | Floating layers: voice pill, caption, toast, Fit chip, review detail |
-| `surfaceSunken` | `#ECECEE` | `#0B0C0D` | Canvas backdrop around the paper, timeline lanes |
-| `separator` | `#E2E2E5` | `#2A2B2F` | Hairlines |
-| `text` | `#16171A` | `#EDEDEF` | Primary text |
-| `textSecondary` | `#565861` | `#A3A5AC` | Notes, labels |
-| `textTertiary` | `#6B6D75` | `#878991` | Timestamps, hints (still 4.5:1 on `surface`) |
-| `accent` | `#E0352B` | `#F2513F` | Primary action, ink, focus |
-| `onAccent` | `#FFFFFF` | `#FFFFFF` | Text on accent |
-| `success` | `#2F7D55` | `#6DB48F` | "Sent" status dot |
-| `warning` | `#A76A12` | `#D6A24E` | "Waiting" status dot |
+| `bg` | `#EDEAE2` | `#1E1C19` | The desk: every screen background |
+| `surface` | `#FFFDF8` | `#2A2824` | Cards, chrome circles, voice capsule, step card, sheets |
+| `surfaceRaised` | `#FFFDF8` | `#2A2824` | Same value, for floating layers |
+| `surfaceSunken` | `#E4E0D6` | `#171512` | Pressed state, skeleton fill |
+| `separator` | `#DED9CD` | `#3A3732` | Hairlines, card borders |
+| `track` | `#D9D4C8` | `#3A3732` | Timeline track |
+| `text` | `#22201B` | `#EFEBE3` | Primary text, replay button |
+| `textSecondary` | `#6A665C` | `#A39E92` | Meta, labels, idle tool icons |
+| `textTertiary` | `#6A665C` | `#A39E92` | Same as secondary |
+| `accent` | `#D7322A` | `#EC4A3F` | Margin line, outlines, red text, dots, waveform |
+| `accentFill` | `#D7322A` | `#D7322A` | Send, selected step number (white text; `EC4A3F` fails contrast) |
+| `onAccent` | `#FFFFFF` | `#FFFFFF` | Text on `accentFill` |
+| `voiceOutline` | `#A9A396` | `#6A655B` | Dashed outline of voice steps |
+| `voiceInk` | `#8A8478` | `#8C877C` | Number of voice steps |
+| `success` | `#2F7D55` | `#6DB48F` | Status |
+| `warning` | `#A76A12` | `#D6A24E` | Status |
 | `danger` | `#C0352B` | `#E8695C` | Errors, delete |
-| `paper` | `#FFFFFF` | `#FFFFFF` | The review page, always white |
-| `inkTint` | `#F6D3D0` | `#4A2421` | Ink blocks on the timeline |
-| `voiceTint` | `#DFE0E4` | `#2E3035` | Voice blocks on the timeline |
+| `paper` | `#FFFFFF` | `#FFFFFF` | The page, always white |
+| `shadow` | `#3C321E` | `#000000` | Shadow color |
 
-A status always shows a dot and a word, never color alone.
+A status always shows a dot and a word, never color alone. The Pencil ink is `accent` light (`#D7322A`) in both modes.
 
 ## Type
 
-- **Display:** New York (`.serif` design), semibold. Use it for screen titles, review titles and empty-state headlines. It gives the "editor's desk" feel.
-- **UI:** SF Pro (system), with Dynamic Type text styles only. Never fixed point sizes.
-- **Mono:** SF Mono (`.monospaced`) for server URLs and commands.
+Bundled fonts (`ios/Redline/Fonts`), loaded as variable fonts through `PadFont` in `Theme.swift` and scaled with Dynamic Type. Use `.padFont(role)`, never `.font(.body)`. SF Mono stays for URLs, commands and branches.
 
-| Role | Style |
-|---|---|
-| Screen title | `.largeTitle`, serif, semibold |
-| Review title | `.title3`, serif, semibold |
-| Row title | `.body`, semibold |
-| Note | `.subheadline`, `textSecondary` |
-| Meta | `.footnote`, `textTertiary`, `monospacedDigit` |
-| Command | `.callout`, monospaced |
+| Role | Font | Size | Weight | Scales with |
+|---|---|---|---|---|
+| `wordmark` | Fraunces | 30 | 600 | `.largeTitle` |
+| `display` | Fraunces | 24 | 600 | `.title2` |
+| `title` | Fraunces | 18 | 600 | `.headline` |
+| `body` | Hanken Grotesk | 16 | 400 | `.body` |
+| `button` | Hanken Grotesk | 16 | 600 | `.body` |
+| `cardTitle` | Hanken Grotesk | 15 | 600 | `.subheadline` |
+| `note` | Hanken Grotesk | 14 | 400 | `.subheadline` |
+| `meta` | Hanken Grotesk | 13 | 400 | `.footnote` |
+| `label` | Hanken Grotesk | 13 | 600 | `.footnote` |
+| `stepNumber` | Permanent Marker | 20 | | fixed |
+| `stepLabel` | Permanent Marker | 18 | | `.headline` |
+| `scribble` | Permanent Marker | 17 | | fixed |
 
 ## Spacing and shape
 
 - A 4 pt grid: 4, 8, 12, 16, 20, 24, 32, 48.
 - Screen padding: 20 on iPhone and 24 on iPad.
-- Radius: 10 for fields and thumbnails (`field`), 14 for cards (`card`), 6 for timeline blocks (`block`), and capsule for the primary button. Always `.continuous`. No literal radii.
-- Hairlines are 0.5 pt (`Line.hairline`). Floating layers use `Elevation`: `surfaceRaised`, a hairline, and a shadow of black at 12% in light mode and 40% in dark mode, radius 16, y 6. Cards on `bg` get a hairline and no shadow.
+- Radius: 10 for fields (`field`), 14 for cards (`card`), 6 for thumbnails (`thumb`) and blocks, and capsule for the primary button. Always `.continuous`. No literal radii.
+- Borders are 1 pt `separator` (`Line.border`). Floating cards use `Elevation`: `surface`, a border, and a `shadow` at 16% (45% dark), radius 15, y 12. Chrome circles have a border and no shadow.
 - Icons: SF Symbols, outline, weight `.medium` (`Image.icon`). `.fill` only for transport glyphs and the on state of a toggle.
-- The paper gets a soft shadow: black at 18% opacity in light mode and 50% in dark mode, radius 24, y 8.
+- The page has two shadows: contact (15% light, 40% dark, radius 1, y 1) and lift (16%, 45%, radius 22, y 18).
 
 ## Motion and haptics
 
@@ -69,17 +76,17 @@ A status always shows a dot and a word, never color alone.
 
 ## Components
 
-- **Primary button:** an accent capsule with an `onAccent` label. It has five styles: default, pressed (scale 0.97), disabled (40% opacity), loading (spinner in place of the label, same width) and focus (system focus ring).
-- **Status label:** a 6 pt dot plus a word. "Waiting" uses `warning` and "Sent" uses `success`.
-- **Review header:** the title (serif headline) and the note on one line sit in the nav bar. A chevron shows when there is more to read. Tap opens a popover with the full title, note, origin, branch and an "Open conversation" button. Nothing floats on the canvas. Done reviews show the status line instead of the note.
-- **Item row:** a 72 by 54 thumbnail, the title (2 lines), the note (1 line), and a meta line with time, project, agent and branch. The status lives in the section header as a dot and a word. A pressed row shows a `surface` highlight.
-- **Empty state:** the Redline stroke drawn once (trim animation), a serif headline, one sentence, and one next action.
-- **Voice pill:** a 48 pt `surface` circle with a `mic` at the bottom of the canvas. While preparing it is a 112 by 48 capsule with eleven resting bars that pulse. While listening it opens into a capsule: an 11-bar waveform that ripples from the centre with the real input level (`LevelMeter`, smoothed with fast attack and slow decay), the live transcript, and a stop symbol. No red.
-- **Timeline:** a `surface` region under the page with a hairline top border, like a video editor. The header row (48 pt) has a 32 pt `text` play circle, the selected step ("Step 2 · “words”"), "Say again" and "Delete" for the selected step, and the elapsed time in SF Pro with monospaced digits. With no step selected it reads "3 steps". Below it sit two lanes, "Ink" and "Voice", under a time ruler. Each mark step is one `inkTint` block from its first stroke to its last (at least 28 pt). Each spoken segment is one `voiceTint` block at its real time. Blocks show the step number, and voice blocks under 64 pt show only the number. Blocks use the `block` radius. The axis is the replay clock, so gaps over 2 s are compressed. A selected block gets a 1.5 pt `text` border and the others dim to 45%. The playhead is a 1.5 pt `accent` line with an 8 pt circle, shown only during replay. The ruler uses SF Pro with monospaced digits and hides a label near the playhead. Drag on empty lane space to scrub. Wider content scrolls sideways, and the playhead stays in view during play. The page shows a graphite step badge at the top right of each mark, only after the mark has settled: the Pencil is up and 1 s has passed since the last stroke. Done reviews show them at once.
-- **Timeline motion:** while the Pencil draws or the mic listens, the timeline slides off the bottom (cross-fade with Reduce Motion). It comes back 1.2 s after the last stroke ends with the mic off, on a finger tap at the bottom edge, or when replay starts. The page area does not resize, so a stroke never moves under the Pencil. The Steps toolbar button minimises the timeline to a 44 pt bar (play, a mini track with step ticks, time). That choice persists per device class.
-- **Pencil double-tap:** records voice by default, the same as the mic pill. Settings offers "Use system setting", which follows the iPadOS choice (eraser, last tool, or the tool palette). With the tool palette open, PencilKit owns the double-tap.
-- **Tool palette:** hidden by default. The red pen draws from the first touch. The nav toggle shows the system palette, and closing it arms the red pen again.
-- **Skeleton:** rows with a `surface` fill and a gentle opacity pulse. Never a centred spinner.
+- **Margin:** a 2 pt `accent` line and a 1 pt line at 35% opacity (x 44 and 48 landscape, 28 and 32 portrait, 16 single on iPhone). The step numbers sit on it as 30 pt circles.
+- **Margin rail:** one circle per step. Mark steps have a solid `accent` outline. Voice steps have a dashed `voiceOutline`. The selected step is filled `accentFill`. `RailLayout.positions` places them: each at its mark, voice steps between marks, never closer than 38 pt.
+- **Step card:** opens on a tap of a rail number or a timeline dot. It shows "Step N", the words, "Say again", "Delete" and the start time. It closes on an outside tap, the same number, a stroke or recording.
+- **Title cluster:** a Back circle, the title and "project, agent". Tap opens the full request in a popover.
+- **Tools:** the pen dot (a second tap shows the system palette), highlighter, eraser, undo (redo in its long-press menu) and Send with the loop glyph. Portrait keeps the dot, undo and Send.
+- **Timeline:** a thin scrubber: replay button, a 2 pt track with progress, one dot per step and the time. While you draw or record it fades and drops 12 pt, and it returns 1.2 s after the last stroke.
+- **Voice capsule:** a 44 pt wide vertical capsule at the right edge. It grows upward: idle 44, preparing 76, listening 86 with eleven horizontal bars that follow the real input level. The live transcript is a bubble to its left.
+- **Gallery:** the inbox is a grid of 16:10 thumbnails under a "Redline" wordmark. Waiting items have a 2 pt `accent` outline and a "new" scribble until first opened. Sent items are a quiet 55% thumbnail grid under a "Sent" rule.
+- **Primary button:** an `accentFill` capsule with an `onAccent` label. Secondary is `surface` with a border.
+- **Pencil double-tap:** records voice by default. Settings offers "Use system setting". With the tool palette open, PencilKit owns the double-tap.
+- **Skeleton:** `surfaceSunken` blocks with a gentle opacity pulse. Never a centred spinner.
 
 ## Icon
 
