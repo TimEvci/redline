@@ -1,0 +1,92 @@
+export type Size = { w: number; h: number };
+export type Rect = { x: number; y: number; w: number; h: number };
+export type Status = "pending" | "done";
+
+export type Item = {
+  id: string;
+  title: string;
+  note: string;
+  createdAt: string;
+  status: Status;
+  imageSize: Size;
+  imageUrl: string;
+  annotatedUrl?: string;
+  reviewedAt?: string;
+};
+
+export type ItemRecord = {
+  id: string;
+  title: string;
+  note: string;
+  createdAt: string;
+  imageSize: Size;
+};
+
+export type Stroke = {
+  id: string;
+  tool: string;
+  color: string;
+  width: number;
+  bbox: Rect;
+  createdAt?: string;
+};
+
+export type ReviewBody = { annotatedPng: string; imageSize: Size; canvasSize: Size; strokes: Stroke[] };
+
+export type Mark = { strokeIds: string[]; bbox: Rect; kind: "mark" | "margin"; elements: [] };
+
+export type Review = {
+  itemId: string;
+  reviewedAt: string;
+  imageSize: Size;
+  canvasSize: Size;
+  strokes: Stroke[];
+  marks: Mark[];
+};
+
+export type NewItemBody = { title: string; note: string; image: string };
+
+export const isRecord = (v: unknown): v is Record<string, unknown> =>
+  typeof v === "object" && v !== null && !Array.isArray(v);
+const isNum = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
+export const isSize = (v: unknown): v is Size => isRecord(v) && isNum(v.w) && isNum(v.h);
+export const isRect = (v: unknown): v is Rect => isRecord(v) && isNum(v.x) && isNum(v.y) && isNum(v.w) && isNum(v.h);
+export const isStroke = (v: unknown): v is Stroke =>
+  isRecord(v) &&
+  typeof v.id === "string" &&
+  v.id.length > 0 &&
+  typeof v.tool === "string" &&
+  typeof v.color === "string" &&
+  isNum(v.width) &&
+  isRect(v.bbox) &&
+  (v.createdAt === undefined || typeof v.createdAt === "string");
+
+export const parseReviewBody = (v: unknown): ReviewBody | null => {
+  if (!isRecord(v)) return null;
+  const { annotatedPng, imageSize, canvasSize, strokes } = v;
+  if (typeof annotatedPng !== "string" || annotatedPng.length === 0) return null;
+  if (!isSize(imageSize) || !isSize(canvasSize)) return null;
+  if (!Array.isArray(strokes) || !strokes.every(isStroke)) return null;
+  return { annotatedPng, imageSize, canvasSize, strokes };
+};
+
+export const TITLE_MAX = 200;
+export const NOTE_MAX = 4000;
+
+export const parseNewItemBody = (v: unknown): NewItemBody | null => {
+  if (!isRecord(v)) return null;
+  if (typeof v.title !== "string" || typeof v.image !== "string" || v.image.length === 0) return null;
+  if (v.note !== undefined && typeof v.note !== "string") return null;
+  const title = v.title.trim();
+  const note = v.note ?? "";
+  if (title.length === 0 || title.length > TITLE_MAX || note.length > NOTE_MAX) return null;
+  return { title, note, image: v.image };
+};
+
+export const isItemRecord = (v: unknown): v is ItemRecord =>
+  isRecord(v) &&
+  typeof v.id === "string" &&
+  typeof v.title === "string" &&
+  typeof v.note === "string" &&
+  typeof v.createdAt === "string" &&
+  isSize(v.imageSize);

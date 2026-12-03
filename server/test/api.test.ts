@@ -1,0 +1,138 @@
+import { afterAll, describe, expect, test } from "bun:test";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { startServer } from "../src/api.ts";
+import { readImageInfo } from "../src/store.ts";
+import type { Item, Review } from "../src/types.ts";
+import { makeJpegHeader, makePng } from "./fixtures.ts";
+
+const home = mkdtempSync(join(tmpdir(), "redline-test-"));
+const server = startServer({ home, port: 0, host: "127.0.0.1", basePath: "/redline" });
+const origin = `http://127.0.0.1:${server.port}`;
+const png = makePng(40, 30);
+
+afterAll(() => {
+  server.stop(true);
+  rmSync(home, { recursive: true, force: true });
+});
+
+const reviewBody = (
+  strokes = [{ id: "s1", tool: "pen", color: "#ff0000", width: 3, bbox: { x: 1, y: 2, w: 3, h: 4 } }],
+) => ({
+  annotatedPng: png.toString("base64"),
+  imageSize: { w: 40, h: 30 },
+  canvasSize: { w: 400, h: 300 },
+  strokes,
+});
+
+const post = (url: string, body: unknown) => fetch(url, { method: "POST", body: JSON.stringify(body) });
+
+describe("image headers", () => {
+  test("png", () => {
+    expect(readImageInfo(makePng(123, 45))).toEqual({ ext: "png", mime: "image/png", size: { w: 123, h: 45 } });
+  });
+  test("jpeg", () => {
+    expect(readImageInfo(makeJpegHeader(640, 480))).toEqual({
+      ext: "jpg",
+      mime: "image/jpeg",
+      size: { w: 640, h: 480 },
+    });
+  });
+  test("rejects other data", () => {
+    expect(readImageInfo(new TextEncoder().encode("GIF89a not an image at all"))).toBeNull();
+    expect(readImageInfo(new Uint8Array([0xff, 0xd8, 0xff]))).toBeNull();
+  });
+});
+
+for (const prefix of ["/redline", ""]) {
+  describe(`loop with prefix "${prefix}"`, () => {
+    const base = `${origin}${prefix}`;
+
+    test("full loop", async () => {
+      const health = await (await fetch(`${base}/api/health`)).json();
+      expect(health).toMatchObject({ ok: true, name: "redline" });
+
+      const created = await post(`${base}/api/items`, { title: "  Hello  ", note: "n", image: png.toString("base64") });
+      expect(created.status).toBe(201);
+      const item = (await created.json()) as Item;
+      expect(item).toMatchObject({
+        title: "Hello",
+        note: "n",
+        status: "pending",
+        imageSize: { w: 40, h: 30 },
+        imageUrl: `/api/items/${item.id}/image`,
+      });
+      expect(item.annotatedUrl).toBeUndefined();
+
+      const listed = (await (await fetch(`${base}/api/items`)).json()) as Item[];
+      expect(listed.map((i) => i.id)).toContain(item.id);
+      const pending = (await (await fetch(`${base}/api/items?status=pending`)).json()) as Item[];
+      expect(pending.map((i) => i.id)).toContain(item.id);
+      const doneList = (await (await fetch(`${base}/api/items?status=done`)).json()) as Item[];
+      expect(doneList.map((i) => i.id)).not.toContain(item.id);
+
+      const img = await fetch(`${base}/api/items/${item.id}/image`);
+      expect(img.headers.get("content-type")).toBe("image/png");
+      expect(Buffer.from(await img.arrayBuffer()).equals(png)).toBe(true);
+      expect((await fetch(`${base}/api/items/${item.id}/annotated`)).status).toBe(404);
+
+      expect((await post(`${base}/api/items/${item.id}/review`, { nope: 1 })).status).toBe(400);
+      expect((await post(`${base}/api/items/20200101-000000-abcd/review`, reviewBody())).status).toBe(404);
+
+      const ok = await post(`${base}/api/items/${item.id}/review`, reviewBody());
+      expect(ok.status).toBe(200);
+      expect(await ok.json()).toMatchObject({ itemId: item.id, marks: [], strokes: [{ id: "s1" }] });
+
+      const done = (await (await fetch(`${base}/api/items?status=done`)).json()) as Item[];
+      const found = done.find((i) => i.id === item.id);
+      expect(found).toMatchObject({ status: "done", annotatedUrl: `/api/items/${item.id}/annotated` });
+      expect(found?.reviewedAt).toBeString();
+
+      const detail = (await (await fetch(`${base}/api/items/${item.id}`)).json()) as Item & { review?: Review };
+      expect(detail.review?.strokes).toHaveLength(1);
+
+      const ann = await fetch(`${base}/api/items/${item.id}/annotated`);
+      expect(ann.status).toBe(200);
+      expect(ann.headers.get("content-type")).toBe("image/png");
+
+      expect((await post(`${base}/api/items/${item.id}/review`, reviewBody())).status).toBe(409);
+
+      expect((await fetch(`${base}/api/items/${item.id}`, { method: "DELETE" })).status).toBe(204);
+      expect(existsSync(join(home, "items", item.id))).toBe(false);
+      expect((await fetch(`${base}/api/items/${item.id}`)).status).toBe(404);
+      expect((await fetch(`${base}/api/items/${item.id}`, { method: "DELETE" })).status).toBe(404);
+    });
+  });
+}
+
+describe("validation", () => {
+  const base = `${origin}/redline`;
+  test("bad item bodies", async () => {
+    const image = png.toString("base64");
+    expect((await post(`${base}/api/items`, { title: "", image })).status).toBe(400);
+    expect((await post(`${base}/api/items`, { title: "x".repeat(201), image })).status).toBe(400);
+    expect((await post(`${base}/api/items`, { title: "t", note: "x".repeat(4001), image })).status).toBe(400);
+    expect((await post(`${base}/api/items`, { title: "t" })).status).toBe(400);
+    const notImage = await post(`${base}/api/items`, {
+      title: "t",
+      image: Buffer.from("hello world").toString("base64"),
+    });
+    expect(notImage.status).toBe(400);
+  });
+
+  test("jpeg is accepted and served as jpeg", async () => {
+    const jpg = makeJpegHeader(10, 20);
+    const res = await post(`${base}/api/items`, { title: "j", image: jpg.toString("base64") });
+    expect(res.status).toBe(201);
+    const item = (await res.json()) as Item;
+    expect(item.imageSize).toEqual({ w: 10, h: 20 });
+    expect((await fetch(`${base}/api/items/${item.id}/image`)).headers.get("content-type")).toBe("image/jpeg");
+  });
+
+  test("bad ids and unknown routes", async () => {
+    expect((await fetch(`${base}/api/items/..%2F..%2Fetc`)).status).toBe(404);
+    expect((await fetch(`${base}/api/nothing`)).status).toBe(404);
+    expect((await fetch(`${base}/api/items?status=weird`)).status).toBe(400);
+  });
+});

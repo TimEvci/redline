@@ -1,0 +1,6 @@
+node_modules
+ios/*.xcodeproj
+ios/build
+.DS_Store
+*.p8
+.env*
