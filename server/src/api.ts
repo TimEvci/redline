@@ -1,4 +1,5 @@
 import pkg from "../../package.json" with { type: "json" };
+import { guardRequest, localHosts } from "./guard.ts";
 import {
   type ApnsConfig,
   createDeviceStore,
@@ -23,9 +24,17 @@ const stripBase = (path: string, basePath: string) => {
 
 const readJson = (req: Request) => req.json().catch(() => null) as Promise<unknown>;
 
-export type HandlerOptions = { basePath: string; devices: DeviceStore; pusher: Pusher | null };
+export type HandlerOptions = {
+  basePath: string;
+  devices: DeviceStore;
+  pusher: Pusher | null;
+  allowedHosts?: ReadonlySet<string>;
+};
 
-export const createHandler = (store: Store, { basePath, devices, pusher }: HandlerOptions) => {
+export const createHandler = (
+  store: Store,
+  { basePath, devices, pusher, allowedHosts = localHosts() }: HandlerOptions,
+) => {
   const route = async (req: Request, path: string, url: URL): Promise<Response> => {
     const { method } = req;
     if (method === "GET" && path === "/api/health")
@@ -140,16 +149,26 @@ export const createHandler = (store: Store, { basePath, devices, pusher }: Handl
   return async (req: Request): Promise<Response> => {
     const url = new URL(req.url);
     const path = stripBase(url.pathname, basePath);
-    const res = await route(req, path, url).catch((e: unknown) => {
-      console.error(e);
-      return fail("server error", 500);
-    });
+    const denied = guardRequest(req, allowedHosts);
+    const res =
+      denied ??
+      (await route(req, path, url).catch((e: unknown) => {
+        console.error(e);
+        return fail("server error", 500);
+      }));
     console.log(`${new Date().toISOString()} ${req.method} ${url.pathname} ${res.status}`);
     return res;
   };
 };
 
-export type ServerOptions = { home: string; port: number; host: string; basePath: string; apns?: ApnsConfig };
+export type ServerOptions = {
+  home: string;
+  port: number;
+  host: string;
+  basePath: string;
+  apns?: ApnsConfig;
+  allowedHosts?: Set<string>;
+};
 
 export const startServer = (opts: ServerOptions) => {
   const devices = createDeviceStore(opts.home);
@@ -158,6 +177,11 @@ export const startServer = (opts: ServerOptions) => {
     port: opts.port,
     hostname: opts.host,
     maxRequestBodySize: 200 * 1024 * 1024,
-    fetch: createHandler(createStore(opts.home), { basePath: opts.basePath, devices, pusher }),
+    fetch: createHandler(createStore(opts.home), {
+      basePath: opts.basePath,
+      devices,
+      pusher,
+      allowedHosts: opts.allowedHosts ?? localHosts(),
+    }),
   });
 };

@@ -17,10 +17,15 @@ const boot = () => {
   servers.push(server);
   const base = `http://127.0.0.1:${server.port}`;
   const create = (body: Record<string, unknown>) =>
-    fetch(`${base}/api/items`, { method: "POST", body: JSON.stringify({ title: "T", image: png, ...body }) });
+    fetch(`${base}/api/items`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ title: "T", image: png, ...body }),
+    });
   const finish = (id: string) =>
     fetch(`${base}/api/items/${id}/review`, {
       method: "POST",
+      headers: { "content-type": "application/json" },
       body: JSON.stringify({
         annotatedPng: png,
         imageSize: { w: 40, h: 30 },

@@ -26,7 +26,8 @@ const reviewBody = (
   strokes,
 });
 
-const post = (url: string, body: unknown) => fetch(url, { method: "POST", body: JSON.stringify(body) });
+const post = (url: string, body: unknown) =>
+  fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
 
 describe("image headers", () => {
   test("png", () => {

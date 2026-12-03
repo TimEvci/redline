@@ -115,7 +115,12 @@ test("end to end: a new item pushes to every device and drops a gone device", as
     },
   });
   const base = `http://127.0.0.1:${server.port}`;
-  const post = (path: string, body: unknown) => fetch(`${base}${path}`, { method: "POST", body: JSON.stringify(body) });
+  const post = (path: string, body: unknown) =>
+    fetch(`${base}${path}`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
 
   try {
     expect(((await (await fetch(`${base}/api/health`)).json()) as { push: boolean }).push).toBe(true);
@@ -209,10 +214,12 @@ test("with push off, items still work and health says push is false", async () =
   expect(((await (await fetch(`${base}/api/health`)).json()) as { push: boolean }).push).toBe(false);
   await fetch(`${base}/api/devices`, {
     method: "POST",
+    headers: { "content-type": "application/json" },
     body: JSON.stringify({ token: GOOD, environment: "sandbox" }),
   });
   const res = await fetch(`${base}/api/items`, {
     method: "POST",
+    headers: { "content-type": "application/json" },
     body: JSON.stringify({ title: "Hi", image: makePng(10, 10).toString("base64") }),
   });
   expect(res.status).toBe(201);

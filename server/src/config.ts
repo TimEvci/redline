@@ -1,9 +1,18 @@
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { withEnvFile } from "./envfile.ts";
+import { hostnameOf, localHosts } from "./guard.ts";
 import type { ApnsConfig } from "./push.ts";
 
-export type Config = { home: string; port: number; host: string; basePath: string; url: string; apns?: ApnsConfig };
+export type Config = {
+  home: string;
+  port: number;
+  host: string;
+  basePath: string;
+  url: string;
+  apns?: ApnsConfig;
+  allowedHosts: Set<string>;
+};
 
 const normalizeBase = (p: string) => {
   const trimmed = p.trim().replace(/\/+$/, "");
@@ -26,7 +35,12 @@ export const loadConfig = (source: Record<string, string | undefined> = process.
           ...(env.REDLINE_APNS_HOST ? { host: env.REDLINE_APNS_HOST } : {}),
         }
       : undefined;
+  const allowedHosts = localHosts();
+  for (const h of (env.REDLINE_ALLOWED_HOSTS ?? "").split(",")) if (h.trim()) allowedHosts.add(h.trim().toLowerCase());
+  const publicHost = env.REDLINE_PUBLIC_URL ? hostnameOf(URL.parse(env.REDLINE_PUBLIC_URL)?.host ?? null) : null;
+  if (publicHost) allowedHosts.add(publicHost);
   return {
+    allowedHosts,
     ...(apns ? { apns } : {}),
     home: resolve(env.REDLINE_HOME ?? join(homedir(), ".redline")),
     port,

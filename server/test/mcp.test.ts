@@ -65,6 +65,7 @@ const postReview = async (
 ) => {
   const res = await fetch(`${url}/api/items/${item.id}/review`, {
     method: "POST",
+    headers: { "content-type": "application/json" },
     body: JSON.stringify({
       annotatedPng: png.toString("base64"),
       imageSize: item.imageSize,
@@ -236,6 +237,7 @@ test.skipIf(!Bun.which("sips"))(
     const item = await waitForPending("Wide");
     const res = await fetch(`${url}/api/items/${item.id}/review`, {
       method: "POST",
+      headers: { "content-type": "application/json" },
       body: JSON.stringify({
         annotatedPng: wide.toString("base64"),
         imageSize: item.imageSize,

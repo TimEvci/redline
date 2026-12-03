@@ -75,6 +75,7 @@ test("capture builds an element map and review marks match it", async () => {
 
   const created = await fetch(`${base}/api/items`, {
     method: "POST",
+    headers: { "content-type": "application/json" },
     body: JSON.stringify({
       title: shot.title,
       note: "",
@@ -98,6 +99,7 @@ test("capture builds an element map and review marks match it", async () => {
   });
   const reviewed = await fetch(`${base}/api/items/${item.id}/review`, {
     method: "POST",
+    headers: { "content-type": "application/json" },
     body: JSON.stringify({
       annotatedPng: Buffer.from(shot.png).toString("base64"),
       imageSize,

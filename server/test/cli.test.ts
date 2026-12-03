@@ -46,6 +46,7 @@ test("request waits for a review and writes files", async () => {
 
   const res = await fetch(`${url}/api/items/${id}/review`, {
     method: "POST",
+    headers: { "content-type": "application/json" },
     body: JSON.stringify({
       annotatedPng: png.toString("base64"),
       imageSize: { w: 20, h: 20 },

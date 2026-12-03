@@ -14,6 +14,7 @@ test("waitForReview survives a server restart", async () => {
   const url = `http://127.0.0.1:${port}`;
   const created = await fetch(`${url}/api/items`, {
     method: "POST",
+    headers: { "content-type": "application/json" },
     body: JSON.stringify({ title: "Restart", image: Buffer.from(makePng(4, 4)).toString("base64") }),
   });
   const { id } = (await created.json()) as { id: string };
@@ -26,6 +27,7 @@ test("waitForReview survives a server restart", async () => {
   const second = startServer({ ...opts, port: port ?? 0 });
   await fetch(`${url}/api/items/${id}/review`, {
     method: "POST",
+    headers: { "content-type": "application/json" },
     body: JSON.stringify({
       annotatedPng: Buffer.from(makePng(4, 4)).toString("base64"),
       imageSize: { w: 4, h: 4 },

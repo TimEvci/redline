@@ -44,10 +44,14 @@ const client = createClient(config);
 
 const run = async <T>(work: Promise<T>) => work.catch((e: unknown) => die(e instanceof Error ? e.message : String(e)));
 
-const serve = () => {
+const serve = async () => {
   const server = startServer(config);
   if (!config.apns) console.log("push: off (set REDLINE_APNS_*)");
   console.log(`redline listening on http://${server.hostname}:${server.port}${config.basePath}`);
+  const tailnet = await discoverFromTailscale(config.port).catch(() => null);
+  const tailnetHost = tailnet ? URL.parse(tailnet)?.hostname : undefined;
+  if (tailnetHost) config.allowedHosts.add(tailnetHost.toLowerCase());
+  console.log(`allowed hosts: ${[...config.allowedHosts].join(", ")}`);
 };
 
 const request = async (args: string[]) => {
@@ -175,7 +179,7 @@ const service = async (args: string[]) => {
 };
 
 const [cmd, ...rest] = process.argv.slice(2);
-if (cmd === "serve") serve();
+if (cmd === "serve") await serve();
 else if (cmd === "request") await request(rest);
 else if (cmd === "list") await list(rest);
 else if (cmd === "push-test") await pushTest(rest);
