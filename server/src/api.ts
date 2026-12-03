@@ -28,13 +28,16 @@ export const createHandler = (store: Store, { basePath }: { basePath: string }) 
       if (method === "POST") {
         const body = parseNewItemBody(await readJson(req));
         if (!body) return fail("bad body", 400);
-        const item = await store.create(body.title, body.note, decodeBase64(body.image));
+        const item = await store.create(body.title, body.note, decodeBase64(body.image), {
+          ...(body.elements ? { elements: body.elements } : {}),
+          ...(body.url ? { url: body.url } : {}),
+        });
         if (!item) return fail("image must be PNG or JPEG", 400);
         return json(item, 201);
       }
     }
 
-    const m = path.match(/^\/api\/items\/([^/]+)(?:\/(image|annotated|review))?$/);
+    const m = path.match(/^\/api\/items\/([^/]+)(?:\/(image|annotated|review|elements))?$/);
     if (m) {
       const id = m[1] ?? "";
       const sub = m[2];
@@ -50,6 +53,10 @@ export const createHandler = (store: Store, { basePath }: { basePath: string }) 
         return img
           ? new Response(Bun.file(img.file), { headers: { "content-type": img.mime } })
           : fail("not found", 404);
+      }
+      if (sub === "elements" && method === "GET") {
+        const elements = await store.elements(id);
+        return elements ? json(elements) : fail("not found", 404);
       }
       if (sub === "annotated" && method === "GET") {
         const file = await store.annotated(id);

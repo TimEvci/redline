@@ -12,7 +12,11 @@ export type Item = {
   imageUrl: string;
   annotatedUrl?: string;
   reviewedAt?: string;
+  source?: Source;
+  hasElements: boolean;
 };
+
+export type Source = { url: string };
 
 export type ItemRecord = {
   id: string;
@@ -20,7 +24,11 @@ export type ItemRecord = {
   note: string;
   createdAt: string;
   imageSize: Size;
+  source?: Source;
 };
+
+export type Element = { selector: string; role: string; text: string; rect: Rect };
+export type MatchedElement = Element & { score: number };
 
 export type Stroke = {
   id: string;
@@ -33,7 +41,7 @@ export type Stroke = {
 
 export type ReviewBody = { annotatedPng: string; imageSize: Size; canvasSize: Size; strokes: Stroke[] };
 
-export type Mark = { strokeIds: string[]; bbox: Rect; kind: "mark" | "margin"; elements: [] };
+export type Mark = { strokeIds: string[]; bbox: Rect; kind: "mark" | "margin"; elements: MatchedElement[] };
 
 export type Review = {
   itemId: string;
@@ -44,13 +52,20 @@ export type Review = {
   marks: Mark[];
 };
 
-export type NewItemBody = { title: string; note: string; image: string };
+export type NewItemBody = { title: string; note: string; image: string; elements?: Element[]; url?: string };
 
 export const isRecord = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
 const isNum = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
 export const isSize = (v: unknown): v is Size => isRecord(v) && isNum(v.w) && isNum(v.h);
 export const isRect = (v: unknown): v is Rect => isRecord(v) && isNum(v.x) && isNum(v.y) && isNum(v.w) && isNum(v.h);
+export const isElement = (v: unknown): v is Element =>
+  isRecord(v) &&
+  typeof v.selector === "string" &&
+  typeof v.role === "string" &&
+  typeof v.text === "string" &&
+  isRect(v.rect);
+
 export const isStroke = (v: unknown): v is Stroke =>
   isRecord(v) &&
   typeof v.id === "string" &&
@@ -71,6 +86,8 @@ export const parseReviewBody = (v: unknown): ReviewBody | null => {
 };
 
 export const TITLE_MAX = 200;
+export const URL_MAX = 2000;
+export const ELEMENTS_MAX = 5000;
 export const NOTE_MAX = 4000;
 
 export const parseNewItemBody = (v: unknown): NewItemBody | null => {
@@ -80,7 +97,17 @@ export const parseNewItemBody = (v: unknown): NewItemBody | null => {
   const title = v.title.trim();
   const note = v.note ?? "";
   if (title.length === 0 || title.length > TITLE_MAX || note.length > NOTE_MAX) return null;
-  return { title, note, image: v.image };
+  if (v.url !== undefined && (typeof v.url !== "string" || v.url.length === 0 || v.url.length > URL_MAX)) return null;
+  if (v.elements !== undefined) {
+    if (!Array.isArray(v.elements) || v.elements.length > ELEMENTS_MAX || !v.elements.every(isElement)) return null;
+  }
+  return {
+    title,
+    note,
+    image: v.image,
+    ...(v.elements ? { elements: v.elements } : {}),
+    ...(v.url ? { url: v.url } : {}),
+  };
 };
 
 export const isItemRecord = (v: unknown): v is ItemRecord =>
@@ -89,4 +116,5 @@ export const isItemRecord = (v: unknown): v is ItemRecord =>
   typeof v.title === "string" &&
   typeof v.note === "string" &&
   typeof v.createdAt === "string" &&
-  isSize(v.imageSize);
+  isSize(v.imageSize) &&
+  (v.source === undefined || (isRecord(v.source) && typeof v.source.url === "string"));

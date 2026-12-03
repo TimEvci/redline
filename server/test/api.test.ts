@@ -82,7 +82,11 @@ for (const prefix of ["/redline", ""]) {
 
       const ok = await post(`${base}/api/items/${item.id}/review`, reviewBody());
       expect(ok.status).toBe(200);
-      expect(await ok.json()).toMatchObject({ itemId: item.id, marks: [], strokes: [{ id: "s1" }] });
+      expect(await ok.json()).toMatchObject({
+        itemId: item.id,
+        marks: [{ strokeIds: ["s1"], kind: "mark", elements: [] }],
+        strokes: [{ id: "s1" }],
+      });
 
       const done = (await (await fetch(`${base}/api/items?status=done`)).json()) as Item[];
       const found = done.find((i) => i.id === item.id);
@@ -128,6 +132,36 @@ describe("validation", () => {
     const item = (await res.json()) as Item;
     expect(item.imageSize).toEqual({ w: 10, h: 20 });
     expect((await fetch(`${base}/api/items/${item.id}/image`)).headers.get("content-type")).toBe("image/jpeg");
+  });
+
+  test("elements round trip", async () => {
+    const image = png.toString("base64");
+    const elements = [{ selector: "#a", role: "button", text: "Go", rect: { x: 1, y: 2, w: 10, h: 5 } }];
+    const res = await post(`${base}/api/items`, { title: "e", image, elements, url: "http://example.test/" });
+    expect(res.status).toBe(201);
+    const item = (await res.json()) as Item;
+    expect(item).toMatchObject({ hasElements: true, source: { url: "http://example.test/" } });
+    expect(await (await fetch(`${base}/api/items/${item.id}/elements`)).json()).toEqual(elements);
+
+    const plain = (await (await post(`${base}/api/items`, { title: "p", image })).json()) as Item;
+    expect(plain.hasElements).toBe(false);
+    expect(await (await fetch(`${base}/api/items/${plain.id}/elements`)).json()).toEqual([]);
+    expect((await fetch(`${base}/api/items/20200101-000000-abcd/elements`)).status).toBe(404);
+  });
+
+  test("bad elements are rejected", async () => {
+    const image = png.toString("base64");
+    const one = { selector: "#a", role: "r", text: "t", rect: { x: 0, y: 0, w: 1, h: 1 } };
+    const bad = [
+      "nope",
+      [{ selector: "#a" }],
+      [{ ...one, rect: { x: 1, y: 2, w: "3", h: 4 } }],
+      Array.from({ length: 5001 }, () => one),
+    ];
+    for (const elements of bad) {
+      expect((await post(`${base}/api/items`, { title: "t", image, elements })).status).toBe(400);
+    }
+    expect((await post(`${base}/api/items`, { title: "t", image, url: 5 })).status).toBe(400);
   });
 
   test("bad ids and unknown routes", async () => {

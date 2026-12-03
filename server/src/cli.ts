@@ -3,14 +3,16 @@ import { mkdir } from "node:fs/promises";
 import { basename, join, resolve } from "node:path";
 import pkg from "../../package.json" with { type: "json" };
 import { startServer } from "./api.ts";
+import { capture } from "./capture.ts";
 import { loadConfig } from "./config.ts";
-import { type Item, isRecord, type Review } from "./types.ts";
+import { type Element, type Item, isRecord, type Review } from "./types.ts";
 
 const USAGE = `redline ${pkg.version}
 
 Usage:
   redline serve
   redline request <image> [--title T] [--note N] [--timeout SECONDS] [--out DIR]
+  redline request --url <url> [--width W] [--title T] [--note N] [--timeout SECONDS] [--out DIR]
   redline list [--json]
   redline --help | --version
 
@@ -49,11 +51,29 @@ const serve = () => {
   console.log(`redline listening on http://${server.hostname}:${server.port}${config.basePath}`);
 };
 
-const request = async (args: string[]) => {
+type Source = { image: Uint8Array; title: string; elements?: Element[]; url?: string };
+
+const loadSource = async (args: string[]): Promise<Source> => {
+  const url = flag(args, "--url");
   const imagePath = args[0];
-  if (!imagePath || imagePath.startsWith("--")) return die("Usage: redline request <image> [--title T] [--note N]");
+  const hasImage = imagePath !== undefined && !imagePath.startsWith("--");
+  if (url && hasImage) return die("Give an image path or --url, not both.");
+  if (url) {
+    const width = flag(args, "--width");
+    if (width !== undefined && !(Number(width) > 0)) return die("--width must be a positive number");
+    const shot = await capture(url, width === undefined ? {} : { width: Number(width) }).catch((e: unknown) =>
+      die(e instanceof Error ? e.message : String(e)),
+    );
+    return { image: shot.png, title: shot.title || url, elements: shot.elements, url };
+  }
+  if (!hasImage) return die("Usage: redline request <image> | --url <url> [--title T] [--note N]");
   const file = Bun.file(resolve(imagePath));
   if (!(await file.exists())) return die(`Image not found: ${imagePath}`);
+  return { image: new Uint8Array(await file.arrayBuffer()), title: basename(imagePath) };
+};
+
+const request = async (args: string[]) => {
+  const source = await loadSource(args);
   const timeout = Number(flag(args, "--timeout") ?? 3600);
   if (!Number.isFinite(timeout) || timeout <= 0) return die("--timeout must be a positive number");
 
@@ -61,9 +81,11 @@ const request = async (args: string[]) => {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({
-      title: flag(args, "--title") ?? basename(imagePath),
+      title: flag(args, "--title") ?? source.title,
       note: flag(args, "--note") ?? "",
-      image: Buffer.from(await file.arrayBuffer()).toString("base64"),
+      image: Buffer.from(source.image).toString("base64"),
+      ...(source.elements ? { elements: source.elements } : {}),
+      ...(source.url ? { url: source.url } : {}),
     }),
   });
   if (!created.ok) return die(`Request failed: ${await errorText(created)}`);
@@ -91,6 +113,7 @@ const request = async (args: string[]) => {
             annotated,
             review: reviewFile,
             strokes: current.review.strokes.length,
+            marks: current.review.marks.length,
           }),
         );
         return;

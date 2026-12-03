@@ -1,7 +1,9 @@
 import { existsSync } from "node:fs";
 import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { computeMarks } from "./marks.ts";
 import {
+  type Element,
   type Item,
   type ItemRecord,
   isItemRecord,
@@ -106,17 +108,32 @@ export const createStore = (home: string) => {
     status: review ? "done" : "pending",
     imageSize: rec.imageSize,
     imageUrl: `/api/items/${rec.id}/image`,
+    hasElements: existsSync(join(dir(rec.id), "elements.json")),
+    ...(rec.source ? { source: rec.source } : {}),
     ...(review ? { annotatedUrl: `/api/items/${rec.id}/annotated`, reviewedAt: review.reviewedAt } : {}),
   });
 
   return {
-    async create(title: string, note: string, bytes: Uint8Array): Promise<Item | null> {
+    async create(
+      title: string,
+      note: string,
+      bytes: Uint8Array,
+      extra: { elements?: Element[]; url?: string } = {},
+    ): Promise<Item | null> {
       const info = readImageInfo(bytes);
       if (!info) return null;
       const id = newId();
       await mkdir(dir(id), { recursive: true });
       await writeFile(join(dir(id), imageName(info.ext)), bytes);
-      const rec: ItemRecord = { id, title, note, createdAt: new Date().toISOString(), imageSize: info.size };
+      const rec: ItemRecord = {
+        id,
+        title,
+        note,
+        createdAt: new Date().toISOString(),
+        imageSize: info.size,
+        ...(extra.url ? { source: { url: extra.url } } : {}),
+      };
+      if (extra.elements) await writeFile(join(dir(id), "elements.json"), JSON.stringify(extra.elements));
       await writeFile(join(dir(id), "item.json"), JSON.stringify(rec, null, 2));
       return toItem(rec, null);
     },
@@ -146,6 +163,13 @@ export const createStore = (home: string) => {
       return imageFile(id);
     },
 
+    async elements(id: string): Promise<Element[] | null> {
+      if (!(await readRecord(id))) return null;
+      const file = join(dir(id), "elements.json");
+      if (!existsSync(file)) return [];
+      return JSON.parse(await readFile(file, "utf8")) as Element[];
+    },
+
     async annotated(id: string) {
       if (!isValidId(id)) return null;
       const file = join(dir(id), "annotated.png");
@@ -156,13 +180,15 @@ export const createStore = (home: string) => {
       const rec = await readRecord(id);
       if (!rec) return "missing";
       if (existsSync(join(dir(id), "review.json"))) return "exists";
+      const elementsFile = join(dir(id), "elements.json");
+      const elements: Element[] = existsSync(elementsFile) ? JSON.parse(await readFile(elementsFile, "utf8")) : [];
       const review: Review = {
         itemId: id,
         reviewedAt: new Date().toISOString(),
         imageSize: body.imageSize,
         canvasSize: body.canvasSize,
         strokes: body.strokes,
-        marks: [],
+        marks: computeMarks(body.strokes, elements, body.imageSize),
       };
       await writeFile(join(dir(id), "annotated.png"), png);
       await writeFile(join(dir(id), "review.json"), JSON.stringify(review, null, 2));
