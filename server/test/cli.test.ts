@@ -58,7 +58,7 @@ test("request waits for a review and writes files", async () => {
   const out = await new Response(proc.stdout).text();
   expect(await proc.exited).toBe(0);
   const line = JSON.parse(out.trim().split("\n").pop() ?? "{}");
-  expect(line).toMatchObject({ id, title: "Shot", strokes: 1 });
+  expect(line).toMatchObject({ id, title: "Shot", strokes: 1, speech: 0 });
   expect(line.annotated).toBe(join(home, "items", id, "annotated.png"));
   expect(existsSync(line.annotated)).toBe(true);
   expect(existsSync(line.review)).toBe(true);

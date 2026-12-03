@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startServer } from "../src/api.ts";
@@ -168,5 +168,84 @@ describe("validation", () => {
     expect((await fetch(`${base}/api/items/..%2F..%2Fetc`)).status).toBe(404);
     expect((await fetch(`${base}/api/nothing`)).status).toBe(404);
     expect((await fetch(`${base}/api/items?status=weird`)).status).toBe(400);
+  });
+});
+
+describe("speech", () => {
+  const base = `${origin}/redline`;
+  const at = (s: number) => new Date(Date.UTC(2026, 0, 1, 12, 0, s)).toISOString();
+  const pen = (id: string, x: number, createdAt: string) => ({
+    id,
+    tool: "pen",
+    color: "#f00",
+    width: 3,
+    bbox: { x, y: 2, w: 3, h: 4 },
+    createdAt,
+  });
+  const newItem = async () => {
+    const res = await post(`${base}/api/items`, { title: "s", image: png.toString("base64") });
+    return ((await res.json()) as Item).id;
+  };
+
+  test("speech lands on marks and the rest is unplaced", async () => {
+    const id = await newItem();
+    const speech = [
+      { text: "  stray  ", start: at(50), end: at(51) },
+      { text: "move this", start: at(1), end: at(3) },
+    ];
+    const res = await post(`${base}/api/items/${id}/review`, {
+      ...reviewBody([pen("s1", 1, at(2))]),
+      speech,
+    });
+    expect(res.status).toBe(200);
+    const review = (await res.json()) as Review;
+    expect(review.marks[0]?.speech).toEqual(["move this"]);
+    expect(review.unplacedSpeech).toEqual(["stray"]);
+    expect(review.speech.map((s) => s.text)).toEqual(["move this", "stray"]);
+    const detail = (await (await fetch(`${base}/api/items/${id}`)).json()) as Item & { review?: Review };
+    expect(detail.review?.marks[0]?.speech).toEqual(["move this"]);
+  });
+
+  test("a review without speech has empty fields", async () => {
+    const id = await newItem();
+    const res = await post(`${base}/api/items/${id}/review`, reviewBody());
+    expect(res.status).toBe(200);
+    const review = (await res.json()) as Review;
+    expect(review.speech).toEqual([]);
+    expect(review.unplacedSpeech).toEqual([]);
+    expect(review.marks[0]?.speech).toEqual([]);
+  });
+
+  test("an old review file without speech fields still loads", async () => {
+    const id = await newItem();
+    await post(`${base}/api/items/${id}/review`, reviewBody());
+    const file = join(home, "items", id, "review.json");
+    const old = JSON.parse(readFileSync(file, "utf8")) as Record<string, unknown>;
+    delete old.speech;
+    delete old.unplacedSpeech;
+    old.marks = [{ strokeIds: ["s1"], bbox: { x: 1, y: 2, w: 3, h: 4 }, kind: "mark", elements: [] }];
+    writeFileSync(file, JSON.stringify(old));
+    const detail = (await (await fetch(`${base}/api/items/${id}`)).json()) as Item & { review?: Review };
+    expect(detail.review?.speech).toEqual([]);
+    expect(detail.review?.unplacedSpeech).toEqual([]);
+    expect(detail.review?.marks[0]?.speech).toEqual([]);
+  });
+
+  test("bad speech bodies return 400", async () => {
+    const id = await newItem();
+    const seg = { text: "ok", start: at(1), end: at(2) };
+    const bad: unknown[] = [
+      "nope",
+      [{ ...seg, text: "   " }],
+      [{ ...seg, text: "x".repeat(2001) }],
+      [{ ...seg, start: "yesterday" }],
+      [{ ...seg, start: at(5), end: at(1) }],
+      [{ text: "ok", start: at(1) }],
+      Array.from({ length: 1001 }, () => seg),
+    ];
+    for (const speech of bad) {
+      expect((await post(`${base}/api/items/${id}/review`, { ...reviewBody(), speech })).status).toBe(400);
+    }
+    expect((await post(`${base}/api/items/${id}/review`, { ...reviewBody(), speech: [seg] })).status).toBe(200);
   });
 });

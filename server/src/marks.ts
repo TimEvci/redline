@@ -78,6 +78,7 @@ export const computeMarks = (strokes: Stroke[], elements: Element[], imageSize: 
         bbox,
         kind,
         elements: kind === "margin" ? [] : matchElements(bbox, imageSize, elements),
+        speech: [],
       };
     })
     .sort((a, b) => a.bbox.y - b.bbox.y || a.bbox.x - b.bbox.x);

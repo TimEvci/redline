@@ -82,6 +82,7 @@ const request = async (args: string[]) => {
       review: files.review,
       strokes: done.review.strokes.length,
       marks: done.review.marks.length,
+      speech: done.review.speech.length,
     }),
   );
 };

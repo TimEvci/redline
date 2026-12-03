@@ -31,6 +31,8 @@ How to read the result:
 - An arrow means move this.
 - A circled number points to a note in the right margin with that number.
 - Each mark in the text groups strokes that belong together. A "margin" mark is a note written in the margin. A "mark" lists the page elements it covers, best match first, as selector, role, text and score. Elements only appear for url captures.
+- The reviewer may also speak while they draw. Spoken notes appear as "said:" lines under the mark they were drawing at that moment. Spoken words explain the marks.
+- The speech is transcribed on the device and may mishear code words, names and selectors. Check what was said against the image.
 - The text also gives file paths for the annotated image and review.json, which has every stroke.`;
 
 const text = (value: string): CallToolResult => ({ content: [{ type: "text", text: value }] });
@@ -43,6 +45,7 @@ const describeMark = (mark: Mark, index: number) => {
   for (const e of mark.elements.slice(0, TOP_ELEMENTS)) {
     lines.push(`  - ${e.selector} (${e.role}) "${e.text}" score ${e.score.toFixed(2)}`);
   }
+  for (const said of mark.speech) lines.push(`  said: "${said}"`);
   return lines.join("\n");
 };
 
@@ -95,10 +98,13 @@ export const startMcp = async (config: Config) => {
     const outDir = client.itemDir(item.id);
     const files = await client.downloadReview(item.id, item, outDir);
     const image = await imageFor(files.annotated, outDir);
-    const { marks, strokes } = item.review;
+    const { marks, strokes, unplacedSpeech } = item.review;
     const lines = [
       `Review ${item.id} "${item.title}" is done: ${strokes.length} stroke(s), ${marks.length} mark(s).`,
       ...marks.map(describeMark),
+      ...(unplacedSpeech.length > 0
+        ? ["Spoken notes (not tied to a mark):", ...unplacedSpeech.map((t) => `  - "${t}"`)]
+        : []),
       `Annotated image: ${files.annotated}`,
       `Review data: ${files.review}`,
     ];

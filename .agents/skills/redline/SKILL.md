@@ -16,13 +16,14 @@ Send an image or a URL to the user's iPad. They draw on it with Apple Pencil in 
    `redline request <png> --title "<short title>" --note "<what to look at>"`
    For a URL: `redline request --url <url> [--width <px>] --title ... --note ...`
    Then wait for the task (for example with `t3_background_wait`). Tell the user in one line that the review is waiting in Redline on their iPad.
-3. When the command ends, it prints one JSON line: `id`, `title`, `annotated`, `review`, `strokes`, `marks`. Read the annotated PNG and the `review` JSON. Read handwriting from the image. For URL reviews, each mark lists the elements it touches.
+3. When the command ends, it prints one JSON line: `id`, `title`, `annotated`, `review`, `strokes`, `marks`, `speech`. Read the annotated PNG and the `review` JSON. Read handwriting from the image. For URL reviews, each mark lists the elements it touches.
 4. Read the marks with this convention:
    - red mark: change this
    - cross: remove this
    - arrow: move this
    - circled number: see the note with that number
-5. List each mark and what you will do about it. Then act. If a mark is unclear, ask the user.
+5. The user may also talk while they draw. Spoken text appears as `said:` lines under the mark they drew at that moment, and in `review.json` as `speech` on each mark. Text that fits no mark is in `unplacedSpeech`. The words explain the marks. The device transcribes them and may mishear code words, so check them against the image.
+6. List each mark and what you will do about it. Then act. If a mark is unclear, ask the user.
 
 MCP clients can call `request_review` from `redline mcp` instead of running the command.
 

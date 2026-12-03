@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { computeMarks } from "./marks.ts";
+import { attachSpeech } from "./speech.ts";
 import {
   type Element,
   type Item,
@@ -97,7 +98,13 @@ export const createStore = (home: string) => {
   const readReview = async (id: string): Promise<Review | null> => {
     const file = join(dir(id), "review.json");
     if (!existsSync(file)) return null;
-    return JSON.parse(await readFile(file, "utf8")) as Review;
+    const raw = JSON.parse(await readFile(file, "utf8")) as Review;
+    return {
+      ...raw,
+      marks: raw.marks.map((m) => ({ ...m, speech: m.speech ?? [] })),
+      speech: raw.speech ?? [],
+      unplacedSpeech: raw.unplacedSpeech ?? [],
+    };
   };
 
   const toItem = (rec: ItemRecord, review: Review | null): Item => ({
@@ -182,13 +189,17 @@ export const createStore = (home: string) => {
       if (existsSync(join(dir(id), "review.json"))) return "exists";
       const elementsFile = join(dir(id), "elements.json");
       const elements: Element[] = existsSync(elementsFile) ? JSON.parse(await readFile(elementsFile, "utf8")) : [];
+      const speech = [...(body.speech ?? [])].sort((a, b) => Date.parse(a.start) - Date.parse(b.start));
+      const placed = attachSpeech(computeMarks(body.strokes, elements, body.imageSize), body.strokes, speech);
       const review: Review = {
         itemId: id,
         reviewedAt: new Date().toISOString(),
         imageSize: body.imageSize,
         canvasSize: body.canvasSize,
         strokes: body.strokes,
-        marks: computeMarks(body.strokes, elements, body.imageSize),
+        marks: placed.marks,
+        speech,
+        unplacedSpeech: placed.unplacedSpeech,
       };
       await writeFile(join(dir(id), "annotated.png"), png);
       await writeFile(join(dir(id), "review.json"), JSON.stringify(review, null, 2));

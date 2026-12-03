@@ -57,7 +57,7 @@ const waitForPending = async (title: string): Promise<Item> => {
   throw new Error(`no pending item titled ${title}`);
 };
 
-const postReview = async (item: Item, strokes: ReturnType<typeof stroke>[]) => {
+const postReview = async (item: Item, strokes: Record<string, unknown>[], speech: unknown[] = []) => {
   const res = await fetch(`${url}/api/items/${item.id}/review`, {
     method: "POST",
     body: JSON.stringify({
@@ -65,6 +65,7 @@ const postReview = async (item: Item, strokes: ReturnType<typeof stroke>[]) => {
       imageSize: item.imageSize,
       canvasSize: { w: 200, h: 200 },
       strokes,
+      speech,
     }),
   });
   expect(res.status).toBe(200);
@@ -81,6 +82,7 @@ test("lists the three tools", async () => {
   const request = tools.find((t) => t.name === "request_review");
   expect(request?.description).toContain("Apple Pencil");
   expect(request?.description).toContain("Prefer url");
+  expect(request?.description).toContain("said:");
 });
 
 test("request_review blocks until a review and returns text and image", async () => {
@@ -196,3 +198,25 @@ test.skipIf(!Bun.which("sips"))(
   },
   40_000,
 );
+
+test("spoken notes show as said lines and unplaced notes get their own list", async () => {
+  const call = client.callTool({
+    name: "request_review",
+    arguments: { image_path: src, title: "Spoken", timeout_s: 30 },
+  });
+  const item = await waitForPending("Spoken");
+  const t = Date.UTC(2026, 0, 1, 12, 0, 0);
+  const iso = (s: number) => new Date(t + s * 1000).toISOString();
+  await postReview(
+    item,
+    [{ ...stroke("a", { x: 20, y: 20, w: 60, h: 60 }), createdAt: iso(10) }],
+    [
+      { text: "make this bigger", start: iso(9), end: iso(11) },
+      { text: "also think about dark mode", start: iso(90), end: iso(92) },
+    ],
+  );
+  const text = textOf(await call);
+  expect(text).toContain('said: "make this bigger"');
+  expect(text).toContain("Spoken notes (not tied to a mark):");
+  expect(text).toContain('"also think about dark mode"');
+}, 40_000);

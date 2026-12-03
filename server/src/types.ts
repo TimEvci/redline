@@ -39,9 +39,23 @@ export type Stroke = {
   createdAt?: string;
 };
 
-export type ReviewBody = { annotatedPng: string; imageSize: Size; canvasSize: Size; strokes: Stroke[] };
+export type SpeechSegment = { text: string; start: string; end: string };
 
-export type Mark = { strokeIds: string[]; bbox: Rect; kind: "mark" | "margin"; elements: MatchedElement[] };
+export type ReviewBody = {
+  annotatedPng: string;
+  imageSize: Size;
+  canvasSize: Size;
+  strokes: Stroke[];
+  speech?: SpeechSegment[];
+};
+
+export type Mark = {
+  strokeIds: string[];
+  bbox: Rect;
+  kind: "mark" | "margin";
+  elements: MatchedElement[];
+  speech: string[];
+};
 
 export type Review = {
   itemId: string;
@@ -50,6 +64,8 @@ export type Review = {
   canvasSize: Size;
   strokes: Stroke[];
   marks: Mark[];
+  speech: SpeechSegment[];
+  unplacedSpeech: string[];
 };
 
 export type NewItemBody = { title: string; note: string; image: string; elements?: Element[]; url?: string };
@@ -76,13 +92,34 @@ export const isStroke = (v: unknown): v is Stroke =>
   isRect(v.bbox) &&
   (v.createdAt === undefined || typeof v.createdAt === "string");
 
+export const SPEECH_MAX = 1000;
+export const SPEECH_TEXT_MAX = 2000;
+
+const parseSpeech = (v: unknown): SpeechSegment[] | null => {
+  if (!Array.isArray(v) || v.length > SPEECH_MAX) return null;
+  const out: SpeechSegment[] = [];
+  for (const seg of v) {
+    if (!isRecord(seg) || typeof seg.text !== "string" || typeof seg.start !== "string" || typeof seg.end !== "string")
+      return null;
+    const text = seg.text.trim();
+    const start = Date.parse(seg.start);
+    const end = Date.parse(seg.end);
+    if (text.length === 0 || text.length > SPEECH_TEXT_MAX) return null;
+    if (!Number.isFinite(start) || !Number.isFinite(end) || start > end) return null;
+    out.push({ text, start: seg.start, end: seg.end });
+  }
+  return out;
+};
+
 export const parseReviewBody = (v: unknown): ReviewBody | null => {
   if (!isRecord(v)) return null;
   const { annotatedPng, imageSize, canvasSize, strokes } = v;
+  const speech = v.speech === undefined ? undefined : parseSpeech(v.speech);
+  if (speech === null) return null;
   if (typeof annotatedPng !== "string" || annotatedPng.length === 0) return null;
   if (!isSize(imageSize) || !isSize(canvasSize)) return null;
   if (!Array.isArray(strokes) || !strokes.every(isStroke)) return null;
-  return { annotatedPng, imageSize, canvasSize, strokes };
+  return { annotatedPng, imageSize, canvasSize, strokes, ...(speech ? { speech } : {}) };
 };
 
 export const TITLE_MAX = 200;

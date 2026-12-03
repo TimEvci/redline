@@ -82,7 +82,7 @@ Scan the QR code with the iPad camera. The app opens with the server address fil
 redline request --url http://localhost:3000/pricing --title "Pricing page" --note "Make the Team plan stand out"
 ```
 
-For an image, pass a path: `redline request shot.png --title "Shot"`. The command waits until you tap Send. It then prints one JSON line with `id`, `title`, `annotated`, `review`, `strokes` and `marks`.
+For an image, pass a path: `redline request shot.png --title "Shot"`. The command waits until you tap Send. It then prints one JSON line with `id`, `title`, `annotated`, `review`, `strokes`, `marks` and `speech`.
 
 ### MCP
 
@@ -129,6 +129,9 @@ ln -s "$PWD/.agents/skills/redline" ~/.agents/skills/redline
 - A cross means remove this.
 - An arrow means move this.
 - A circled number points to the margin note with that number.
+- Talk while you draw: what you say is attached to the mark you drew at that moment.
+
+Voice notes: the app records your voice and turns it into text on the device. The text goes to the server with a start and end time. The server attaches each piece of text to the mark you were drawing around that time, within 3 seconds. Text with no mark nearby comes back as unplaced speech. Speech may mishear code words, so the agent checks it against the image.
 
 ![A review in the iPhone app](docs/images/iphone-review.png)
 
