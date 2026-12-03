@@ -249,3 +249,86 @@ describe("speech", () => {
     expect((await post(`${base}/api/items/${id}/review`, { ...reviewBody(), speech: [seg] })).status).toBe(200);
   });
 });
+
+describe("steps", () => {
+  const base = `${origin}/redline`;
+  const pen = (id: string, x: number, y: number) => ({
+    id,
+    tool: "pen",
+    color: "#f00",
+    width: 3,
+    bbox: { x, y, w: 5, h: 5 },
+  });
+  const newItem = async () => {
+    const res = await post(`${base}/api/items`, { title: "s", image: png.toString("base64") });
+    return ((await res.json()) as Item).id;
+  };
+  const strokes = [pen("a", 10, 10), pen("b", 900, 900), pen("c", 500, 10), pen("d", 10, 500)];
+  const big = (body: Record<string, unknown>) => ({ ...reviewBody(strokes), imageSize: { w: 1000, h: 1000 }, ...body });
+
+  test("steps keep their order, grouping and speech", async () => {
+    const id = await newItem();
+    const res = await post(`${base}/api/items/${id}/review`, {
+      ...big({}),
+      speech: [{ text: "raw", start: "2026-01-01T00:00:00Z", end: "2026-01-01T00:00:01Z" }],
+      steps: [
+        { strokeIds: ["b"], speech: ["edited line", "second line"] },
+        { strokeIds: ["a", "c"], speech: [] },
+      ],
+      notes: ["a loose note"],
+    });
+    expect(res.status).toBe(200);
+    const review = (await res.json()) as Review;
+    expect(review.marks.map((m) => m.step)).toEqual([1, 2, 3]);
+    expect(review.marks.map((m) => m.strokeIds)).toEqual([["b"], ["a", "c"], ["d"]]);
+    expect(review.marks[0]?.speech).toEqual(["edited line", "second line"]);
+    expect(review.marks[1]?.bbox).toEqual({ x: 10, y: 10, w: 495, h: 5 });
+    expect(review.marks[1]?.speech).toEqual([]);
+    expect(review.marks[2]?.speech).toEqual([]);
+    expect(review.unplacedSpeech).toEqual(["a loose note"]);
+    expect(review.speech.map((s) => s.text)).toEqual(["raw"]);
+  });
+
+  test("bad steps return 400", async () => {
+    const id = await newItem();
+    const bad: unknown[] = [
+      [{ strokeIds: ["nope"], speech: [] }],
+      [
+        { strokeIds: ["a"], speech: [] },
+        { strokeIds: ["a", "b"], speech: [] },
+      ],
+      [{ strokeIds: [], speech: [] }],
+      [{ strokeIds: ["a"], speech: ["  "] }],
+      [{ strokeIds: ["a"], speech: ["x".repeat(2001)] }],
+      "steps",
+    ];
+    for (const steps of bad) {
+      expect((await post(`${base}/api/items/${id}/review`, { ...big({}), steps })).status).toBe(400);
+    }
+    expect((await post(`${base}/api/items/${id}/review`, { ...big({}), notes: [1] })).status).toBe(400);
+  });
+
+  test("without steps the marks are numbered by position", async () => {
+    const id = await newItem();
+    const res = await post(`${base}/api/items/${id}/review`, {
+      ...reviewBody([pen("low", 10, 500), pen("high", 10, 10)]),
+      imageSize: { w: 1000, h: 1000 },
+    });
+    const review = (await res.json()) as Review;
+    expect(review.marks.map((m) => [m.step, m.strokeIds])).toEqual([
+      [1, ["high"]],
+      [2, ["low"]],
+    ]);
+  });
+
+  test("an old review file without step gets one on read", async () => {
+    const id = await newItem();
+    await post(`${base}/api/items/${id}/review`, reviewBody());
+    const file = join(home, "items", id, "review.json");
+    const old = JSON.parse(readFileSync(file, "utf8")) as { marks: Record<string, unknown>[] };
+    for (const m of old.marks) delete m.step;
+    writeFileSync(file, JSON.stringify(old));
+    const detail = (await (await fetch(`${base}/api/items/${id}`)).json()) as Item & { review?: Review };
+    expect(detail.review?.marks.map((m) => m.step)).toEqual([1]);
+  });
+});

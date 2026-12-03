@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { computeMarks } from "./marks.ts";
+import { computeMarks, marksFromSteps } from "./marks.ts";
 import { attachSpeech } from "./speech.ts";
 import {
   type Element,
@@ -126,7 +126,7 @@ export const createStore = (home: string) => {
     const raw = JSON.parse(await readFile(file, "utf8")) as Review;
     return {
       ...raw,
-      marks: raw.marks.map((m) => ({ ...m, speech: m.speech ?? [] })),
+      marks: raw.marks.map((m, i) => ({ ...m, step: m.step ?? i + 1, speech: m.speech ?? [] })),
       speech: raw.speech ?? [],
       unplacedSpeech: raw.unplacedSpeech ?? [],
     };
@@ -225,7 +225,12 @@ export const createStore = (home: string) => {
       const elementsFile = join(dir(id), "elements.json");
       const elements: Element[] = existsSync(elementsFile) ? JSON.parse(await readFile(elementsFile, "utf8")) : [];
       const speech = [...(body.speech ?? [])].sort((a, b) => Date.parse(a.start) - Date.parse(b.start));
-      const placed = attachSpeech(computeMarks(body.strokes, elements, body.imageSize), body.strokes, speech);
+      const placed = body.steps
+        ? {
+            marks: marksFromSteps(body.steps, body.strokes, elements, body.imageSize),
+            unplacedSpeech: body.notes ?? [],
+          }
+        : attachSpeech(computeMarks(body.strokes, elements, body.imageSize), body.strokes, speech);
       const review: Review = {
         itemId: id,
         reviewedAt: new Date().toISOString(),

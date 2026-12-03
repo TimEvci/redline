@@ -32,10 +32,11 @@ How to read the result:
 - Red means change this.
 - A cross means remove this.
 - An arrow means move this.
-- A circled number points to a note in the right margin with that number.
-- Each mark in the text groups strokes that belong together. A "margin" mark is a note written in the margin. A "mark" lists the page elements it covers, best match first, as selector, role, text and score. Elements only appear for url captures.
-- The reviewer may also speak while they draw. Spoken notes appear as "said:" lines under the mark they were drawing at that moment. Spoken words explain the marks.
-- The speech is transcribed on the device and may mishear code words, names and selectors. Check what was said against the image.
+- The text lists steps in the order the reviewer made them: "Step 1", "Step 2" and so on. Each step is one mark plus what the reviewer said. Work through them in that order.
+- A "mark" step lists the page elements it covers, best match first, as selector, role, text and score. Elements only appear for url captures.
+- The reviewer may speak while they draw. What they said appears as "said:" lines under the step. Spoken words explain the marks.
+- The speech was transcribed on the device. The reviewer may have corrected the text, but it can still mishear code words, names and selectors. Check what was said against the image.
+- Legacy: older app versions had a right margin for notes. A "margin" step is a note written there, and a circled number points to the margin note with that number.
 - The text also gives file paths for the annotated image and review.json, which has every stroke.`;
 
 const text = (value: string): CallToolResult => ({ content: [{ type: "text", text: value }] });
@@ -43,8 +44,8 @@ const toolError = (value: string): CallToolResult => ({ ...text(value), isError:
 
 const rect = (r: Mark["bbox"]) => `${r.x},${r.y} ${r.w}x${r.h}`;
 
-const describeMark = (mark: Mark, index: number) => {
-  const lines = [`Mark ${index + 1}: ${mark.kind}, bbox ${rect(mark.bbox)}, ${mark.strokeIds.length} stroke(s)`];
+const describeMark = (mark: Mark) => {
+  const lines = [`Step ${mark.step}: ${mark.kind}, bbox ${rect(mark.bbox)}, ${mark.strokeIds.length} stroke(s)`];
   for (const e of mark.elements.slice(0, TOP_ELEMENTS)) {
     lines.push(`  - ${e.selector} (${e.role}) "${e.text}" score ${e.score.toFixed(2)}`);
   }
@@ -104,7 +105,7 @@ export const startMcp = async (config: Config) => {
     const { marks, strokes, unplacedSpeech } = item.review;
     const lines = [
       `Review ${item.id} "${item.title}" is done: ${strokes.length} stroke(s), ${marks.length} mark(s).`,
-      ...marks.map(describeMark),
+      ...[...marks].sort((a, b) => a.step - b.step).map(describeMark),
       ...(unplacedSpeech.length > 0
         ? ["Spoken notes (not tied to a mark):", ...unplacedSpeech.map((t) => `  - "${t}"`)]
         : []),

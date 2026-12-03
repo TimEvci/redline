@@ -1,4 +1,4 @@
-import type { Element, Mark, MatchedElement, Rect, Size, Stroke } from "./types.ts";
+import type { Element, Mark, MatchedElement, Rect, Size, StepInput, Stroke } from "./types.ts";
 
 const MIN_SCORE = 0.05;
 const MAX_ELEMENTS = 3;
@@ -67,19 +67,39 @@ const matchElements = (bbox: Rect, imageSize: Size, elements: Element[]): Matche
     .map(({ el, score }) => ({ ...el, score: Math.round(score * 100) / 100 }));
 };
 
-export const computeMarks = (strokes: Stroke[], elements: Element[], imageSize: Size): Mark[] => {
+const buildMark = (group: Stroke[], elements: Element[], imageSize: Size, speech: string[], step: number): Mark => {
+  const bbox = union(group.map((s) => s.bbox));
+  const kind = bbox.x >= imageSize.w ? "margin" : "mark";
+  return {
+    step,
+    strokeIds: group.map((s) => s.id),
+    bbox,
+    kind,
+    elements: kind === "margin" ? [] : matchElements(bbox, imageSize, elements),
+    speech,
+  };
+};
+
+export const computeMarks = (strokes: Stroke[], elements: Element[], imageSize: Size, firstStep = 1): Mark[] => {
   const gap = Math.max(24, imageSize.w * 0.02);
   return groupStrokes(strokes, gap)
-    .map((group): Mark => {
-      const bbox = union(group.map((s) => s.bbox));
-      const kind = bbox.x >= imageSize.w ? "margin" : "mark";
-      return {
-        strokeIds: group.map((s) => s.id),
-        bbox,
-        kind,
-        elements: kind === "margin" ? [] : matchElements(bbox, imageSize, elements),
-        speech: [],
-      };
-    })
-    .sort((a, b) => a.bbox.y - b.bbox.y || a.bbox.x - b.bbox.x);
+    .map((group) => buildMark(group, elements, imageSize, [], 0))
+    .sort((a, b) => a.bbox.y - b.bbox.y || a.bbox.x - b.bbox.x)
+    .map((m, i) => ({ ...m, step: firstStep + i }));
+};
+
+export const marksFromSteps = (steps: StepInput[], strokes: Stroke[], elements: Element[], imageSize: Size): Mark[] => {
+  const byId = new Map(strokes.map((s) => [s.id, s]));
+  const used = new Set(steps.flatMap((s) => s.strokeIds));
+  const given = steps.map((step, i) =>
+    buildMark(
+      step.strokeIds.flatMap((id) => byId.get(id) ?? []),
+      elements,
+      imageSize,
+      step.speech,
+      i + 1,
+    ),
+  );
+  const leftover = strokes.filter((s) => !used.has(s.id));
+  return [...given, ...computeMarks(leftover, elements, imageSize, given.length + 1)];
 };

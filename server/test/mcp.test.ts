@@ -57,7 +57,12 @@ const waitForPending = async (title: string): Promise<Item> => {
   throw new Error(`no pending item titled ${title}`);
 };
 
-const postReview = async (item: Item, strokes: Record<string, unknown>[], speech: unknown[] = []) => {
+const postReview = async (
+  item: Item,
+  strokes: Record<string, unknown>[],
+  speech: unknown[] = [],
+  extra: Record<string, unknown> = {},
+) => {
   const res = await fetch(`${url}/api/items/${item.id}/review`, {
     method: "POST",
     body: JSON.stringify({
@@ -66,6 +71,7 @@ const postReview = async (item: Item, strokes: Record<string, unknown>[], speech
       canvasSize: { w: 200, h: 200 },
       strokes,
       speech,
+      ...extra,
     }),
   });
   expect(res.status).toBe(200);
@@ -161,11 +167,40 @@ test("request_review with a url maps marks to page elements", async () => {
   expect(item.source?.url).toBe(pageUrl);
   await postReview(item, [stroke("onSave", { x: 100, y: 100, w: 200, h: 100 })]);
   const text = textOf(await call);
-  expect(text).toContain("Mark 1: mark");
+  expect(text).toContain("Step 1: mark");
   expect(text).toContain("#save-btn");
   expect(text).toContain("(button)");
   expect(text).toContain('"Save"');
 }, 70_000);
+
+test("request_review lists steps in the order given", async () => {
+  const call = client.callTool({
+    name: "request_review",
+    arguments: { image_path: src, title: "Steps", timeout_s: 30 },
+  });
+  const item = await waitForPending("Steps");
+  await postReview(
+    item,
+    [stroke("low", { x: 20, y: 150, w: 40, h: 40 }), stroke("high", { x: 20, y: 20, w: 40, h: 40 })],
+    [],
+    {
+      steps: [
+        { strokeIds: ["low"], speech: ["first thing"] },
+        { strokeIds: ["high"], speech: ["second thing"] },
+      ],
+      notes: ["overall note"],
+    },
+  );
+  const text = textOf(await call);
+  const first = text.indexOf("Step 1: mark");
+  const second = text.indexOf("Step 2: mark");
+  expect(first).toBeGreaterThan(-1);
+  expect(second).toBeGreaterThan(first);
+  expect(text.indexOf('said: "first thing"')).toBeLessThan(second);
+  expect(text.indexOf('said: "second thing"')).toBeGreaterThan(second);
+  expect(text).toContain('"overall note"');
+  expect(text).not.toContain("Mark 1");
+}, 40_000);
 
 test.skipIf(!Bun.which("sips"))(
   "request_review downscales an annotated image with a side over 7000 px",

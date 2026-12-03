@@ -139,10 +139,12 @@ ln -s "$PWD/.agents/skills/redline" ~/.agents/skills/redline
 - Red means change this.
 - A cross means remove this.
 - An arrow means move this.
-- A circled number points to the margin note with that number.
-- Talk while you draw: what you say is attached to the mark you drew at that moment.
+- Write on the page when words help. The agent reads your handwriting.
+- Steps are numbered by themselves, in the order you draw them. The agent works through them in that order.
+- Talk while you draw: what you say belongs to the step you drew at that moment.
+- Legacy: older app versions had a right margin for notes with circled numbers. The server still reads those as "margin" marks.
 
-Voice notes: the app records your voice and turns it into text on the device. The text goes to the server with a start and end time. The server attaches each piece of text to the mark you were drawing around that time, within 3 seconds. Text with no mark nearby comes back as unplaced speech. Speech may mishear code words, so the agent checks it against the image.
+Voice notes: the app records your voice and turns it into text on the device. In the Steps panel you see each step with what you said. You can edit the text and delete steps. The app sends the steps in order, with the final text. The server uses that grouping as it is. Text that fits no step comes back as spoken notes. Old clients send raw speech with times instead. The server then groups strokes by distance and attaches each piece of text to the mark you were drawing around that time, within 3 seconds. Speech may mishear code words, so the agent checks it against the image.
 
 ![A review in the iPhone app](docs/images/iphone-review.png)
 
@@ -198,7 +200,7 @@ All paths work behind any prefix.
 | `DELETE /api/items/:id` | Delete an item. |
 | `GET /api/items/:id/image` | The original image. |
 | `GET /api/items/:id/elements` | The element map from the capture. |
-| `POST /api/items/:id/review` | Send strokes and the annotated PNG. Returns the marks. One review per item. |
+| `POST /api/items/:id/review` | Send strokes, the annotated PNG, and optionally ordered `steps` (`strokeIds`, `speech`) and loose `notes`. Returns the marks, each with a `step` number. One review per item. |
 | `GET /api/items/:id/annotated` | The annotated PNG. |
 | `POST /api/devices` | Register a device for push. |
 | `DELETE /api/devices/:token` | Remove a device. |

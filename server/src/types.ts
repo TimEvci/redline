@@ -43,15 +43,20 @@ export type Stroke = {
 
 export type SpeechSegment = { text: string; start: string; end: string };
 
+export type StepInput = { strokeIds: string[]; speech: string[] };
+
 export type ReviewBody = {
   annotatedPng: string;
   imageSize: Size;
   canvasSize: Size;
   strokes: Stroke[];
   speech?: SpeechSegment[];
+  steps?: StepInput[];
+  notes?: string[];
 };
 
 export type Mark = {
+  step: number;
   strokeIds: string[];
   bbox: Rect;
   kind: "mark" | "margin";
@@ -119,6 +124,41 @@ const parseSpeech = (v: unknown): SpeechSegment[] | null => {
   return out;
 };
 
+export const STEPS_MAX = 500;
+export const NOTES_MAX = 200;
+
+const parseLines = (v: unknown, max: number): string[] | null => {
+  if (!Array.isArray(v) || v.length > max) return null;
+  const out: string[] = [];
+  for (const line of v) {
+    if (typeof line !== "string") return null;
+    const text = line.trim();
+    if (text.length === 0 || text.length > SPEECH_TEXT_MAX) return null;
+    out.push(text);
+  }
+  return out;
+};
+
+const parseSteps = (v: unknown, strokes: Stroke[]): StepInput[] | null => {
+  if (!Array.isArray(v) || v.length > STEPS_MAX) return null;
+  const known = new Set(strokes.map((s) => s.id));
+  const seen = new Set<string>();
+  const out: StepInput[] = [];
+  for (const step of v) {
+    if (!isRecord(step) || !Array.isArray(step.strokeIds) || step.strokeIds.length === 0) return null;
+    const speech = parseLines(step.speech ?? [], SPEECH_MAX);
+    if (!speech) return null;
+    const strokeIds: string[] = [];
+    for (const id of step.strokeIds) {
+      if (typeof id !== "string" || !known.has(id) || seen.has(id)) return null;
+      seen.add(id);
+      strokeIds.push(id);
+    }
+    out.push({ strokeIds, speech });
+  }
+  return out;
+};
+
 export const parseReviewBody = (v: unknown): ReviewBody | null => {
   if (!isRecord(v)) return null;
   const { annotatedPng, imageSize, canvasSize, strokes } = v;
@@ -127,7 +167,19 @@ export const parseReviewBody = (v: unknown): ReviewBody | null => {
   if (typeof annotatedPng !== "string" || annotatedPng.length === 0) return null;
   if (!isSize(imageSize) || !isSize(canvasSize)) return null;
   if (!Array.isArray(strokes) || !strokes.every(isStroke)) return null;
-  return { annotatedPng, imageSize, canvasSize, strokes, ...(speech ? { speech } : {}) };
+  const steps = v.steps === undefined ? undefined : parseSteps(v.steps, strokes);
+  if (steps === null) return null;
+  const notes = v.notes === undefined ? undefined : parseLines(v.notes, NOTES_MAX);
+  if (notes === null) return null;
+  return {
+    annotatedPng,
+    imageSize,
+    canvasSize,
+    strokes,
+    ...(speech ? { speech } : {}),
+    ...(steps ? { steps } : {}),
+    ...(notes ? { notes } : {}),
+  };
 };
 
 export const TITLE_MAX = 200;
