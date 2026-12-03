@@ -165,7 +165,7 @@ test("request_review with a url maps marks to page elements", async () => {
   expect(text).toContain('"Save"');
 }, 70_000);
 
-test("request_review downscales an annotated image with a side over 7000 px", async () => {
+test.skipIf(!Bun.which("sips"))("request_review downscales an annotated image with a side over 7000 px", async () => {
   const wide = makePng(7001, 8);
   const widePath = join(home, "wide.png");
   writeFileSync(widePath, wide);
