@@ -3,12 +3,13 @@ import SwiftUI
 struct InboxView: View {
     @Environment(AppModel.self) private var model
     @State private var showSettings = false
-    @State private var visibility: NavigationSplitViewVisibility = .all
 
     var body: some View {
-        @Bindable var model = model
-        NavigationSplitView(columnVisibility: $visibility) {
-            sidebar
+        NavigationStack {
+            content
+                .frame(maxWidth: 720)
+                .frame(maxWidth: .infinity)
+                .background(Theme.surfaceSunken.ignoresSafeArea())
                 .navigationTitle("Redline")
                 .toolbar {
                     ToolbarItem(placement: .topBarTrailing) {
@@ -16,17 +17,17 @@ struct InboxView: View {
                             .accessibilityLabel("Settings")
                     }
                 }
-        } detail: {
-            if let item = model.selectedItem {
-                ReviewView(item: item).id(item.id)
-            } else {
-                DetailPlaceholder()
-            }
+                .navigationDestination(
+                    item: Binding(
+                        get: { model.selectedItem },
+                        set: { model.selection = $0?.id }
+                    )
+                ) { item in
+                    ReviewView(item: item).id(item.id)
+                }
         }
-        .navigationSplitViewStyle(.balanced)
         .onChange(of: model.selection) { _, new in
             if new != nil { Haptics.selection() }
-            visibility = new == nil ? .all : .detailOnly
         }
         .sheet(isPresented: $showSettings) {
             SetupView(
@@ -42,8 +43,7 @@ struct InboxView: View {
     }
 
     @ViewBuilder
-    private var sidebar: some View {
-        @Bindable var model = model
+    private var content: some View {
         let visible = model.sortedItems
         switch model.state {
         case .loading where model.items.isEmpty:
@@ -62,15 +62,15 @@ struct InboxView: View {
                 StateScroll { EmptyInbox(host: model.host) }
                     .refreshable { await model.refresh() }
             } else {
-                itemList(visible, selection: $model.selection)
+                itemList(visible)
             }
         }
     }
 
-    private func itemList(_ items: [Item], selection: Binding<Item.ID?>) -> some View {
+    private func itemList(_ items: [Item]) -> some View {
         let waiting = items.filter { !$0.isDone }
         let done = items.filter(\.isDone)
-        return List(selection: selection) {
+        return List {
             if !waiting.isEmpty {
                 Section {
                     rows(waiting)
@@ -94,8 +94,10 @@ struct InboxView: View {
 
     private func rows(_ items: [Item]) -> some View {
         ForEach(items) { item in
-            ItemRow(item: item, api: model.api)
-                .tag(item.id)
+            Button { model.selection = item.id } label: {
+                ItemRow(item: item, api: model.api)
+            }
+            .buttonStyle(.plain)
                 .listRowBackground(Theme.surfaceSunken)
                 .listRowSeparatorTint(Theme.separator)
                 .swipeActions(edge: .trailing) {
@@ -151,10 +153,11 @@ private struct ItemRow: View {
     var body: some View {
         HStack(alignment: .top, spacing: Space.s12) {
             Thumbnail(item: item, api: api)
+                .opacity(item.isDone ? 0.6 : 1)
             VStack(alignment: .leading, spacing: Space.s4) {
                 Text(item.title)
                     .font(.body.weight(.semibold))
-                    .foregroundStyle(Theme.text)
+                    .foregroundStyle(item.isDone ? Theme.textSecondary : Theme.text)
                     .lineLimit(2)
                 if !item.note.isEmpty {
                     Text(item.note)
@@ -179,10 +182,8 @@ private struct ItemRow: View {
             Spacer(minLength: 0)
         }
         .padding(.vertical, Space.s8)
-        .opacity(item.isDone ? 0.6 : 1)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(item.title), \(item.isDone ? "Sent" : "Waiting"), \(time)")
-        .accessibilityAddTraits(.isButton)
     }
 }
 
@@ -303,18 +304,5 @@ private struct EmptyInbox: View {
                 withAnimation(.easeInOut(duration: 0.9)) { progress = 1 }
             }
         }
-    }
-}
-
-private struct DetailPlaceholder: View {
-    var body: some View {
-        VStack(spacing: Space.s16) {
-            StrokeMark(width: 96, color: Theme.textTertiary.opacity(0.35))
-            Text("Pick a review to start")
-                .font(.body)
-                .foregroundStyle(Theme.textTertiary)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Theme.bg)
     }
 }

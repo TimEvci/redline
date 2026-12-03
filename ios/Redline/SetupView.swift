@@ -8,6 +8,7 @@ struct SetupView: View {
     @State private var url = ""
     @State private var test = TestState.idle
     @State private var testedURL = ""
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     private enum TestState: Equatable {
         case idle
@@ -38,6 +39,7 @@ struct SetupView: View {
                     Text("Start it on your Mac with `redline serve`.")
                         .font(.footnote)
                         .foregroundStyle(Theme.textTertiary)
+                    if onCancel == nil, typeSize.isAccessibilitySize { continueButton }
                 }
                 .frame(maxWidth: 520, alignment: .leading)
                 .frame(maxWidth: .infinity)
@@ -46,10 +48,8 @@ struct SetupView: View {
             }
             .scrollDismissesKeyboard(.interactively)
             .safeAreaInset(edge: .bottom) {
-                if onCancel == nil {
-                    Button { onSave(trimmed) } label: { Text("Continue") }
-                        .buttonStyle(PrimaryButtonStyle(fullWidth: true))
-                        .disabled(!canContinue)
+                if onCancel == nil, !typeSize.isAccessibilitySize {
+                    continueButton
                         .frame(maxWidth: 520)
                         .padding(.horizontal, Space.screen)
                         .padding(.vertical, Space.s12)
@@ -75,6 +75,12 @@ struct SetupView: View {
             url = initialURL
             if !initialURL.isEmpty { await runTest() }
         }
+    }
+
+    private var continueButton: some View {
+        Button { onSave(trimmed) } label: { Text("Continue") }
+            .buttonStyle(PrimaryButtonStyle(fullWidth: true))
+            .disabled(!canContinue)
     }
 
     private var header: some View {

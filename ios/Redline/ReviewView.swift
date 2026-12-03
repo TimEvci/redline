@@ -16,8 +16,8 @@ struct ReviewView: View {
         ZStack(alignment: .topLeading) {
             Theme.surfaceSunken.ignoresSafeArea()
             content
-            if !item.isDone, !item.note.isEmpty, image != nil {
-                AskCard(note: item.note)
+            if !item.isDone, image != nil {
+                AskCard(title: item.title, note: item.note)
                     .padding(Space.s16)
             }
         }
@@ -39,8 +39,19 @@ struct ReviewView: View {
         }
         .animation(.easeOut(duration: 0.2), value: canvas.zoom.isOffFit)
         .navigationBarTitleDisplayMode(.inline)
+        .navigationBarBackButtonHidden(true)
+        .background(SwipeBackEnabler())
         .toolbar {
-            ToolbarItem(placement: .principal) { header }
+            ToolbarItem(placement: .topBarLeading) {
+                Button { app.selection = nil } label: {
+                    HStack(spacing: Space.s4) {
+                        Image(systemName: "chevron.backward").fontWeight(.semibold)
+                        Text("Inbox")
+                    }
+                }
+                .accessibilityLabel("Inbox")
+            }
+            if item.isDone { ToolbarItem(placement: .principal) { header } }
             if !item.isDone { reviewToolbar }
         }
         .alert(
@@ -179,29 +190,49 @@ struct ReviewView: View {
 }
 
 private struct AskCard: View {
+    let title: String
     let note: String
     @State private var collapsed: Bool
 
-    init(note: String) {
+    init(title: String, note: String) {
+        self.title = title
         self.note = note
-        _collapsed = State(initialValue: note.count > 150 || note.filter(\.isNewline).count >= 3)
+        _collapsed = State(initialValue: note.count > 150 || note.filter(\.isNewline).count >= 3 || title.count > 60)
     }
+
+    private var expandable: Bool { !note.isEmpty || title.count > 30 }
 
     var body: some View {
         Button {
+            guard expandable else { return }
             withAnimation(.snappy(duration: 0.2)) { collapsed.toggle() }
         } label: {
             HStack(alignment: .top, spacing: Space.s12) {
-                Text(note)
-                    .font(.subheadline)
-                    .foregroundStyle(Theme.text)
-                    .lineLimit(collapsed ? 1 : nil)
+                ScrollView(.vertical) {
+                    VStack(alignment: .leading, spacing: Space.s4) {
+                        Text(title)
+                            .font(.display(.headline))
+                            .foregroundStyle(Theme.text)
+                            .lineLimit(collapsed ? 1 : nil)
+                        if !note.isEmpty {
+                            Text(note)
+                                .font(.subheadline)
+                                .foregroundStyle(Theme.textSecondary)
+                                .lineLimit(collapsed ? 1 : nil)
+                        }
+                    }
                     .multilineTextAlignment(.leading)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                Image(systemName: collapsed ? "chevron.down" : "chevron.up")
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(Theme.textTertiary)
-                    .frame(minWidth: 24, minHeight: 24)
+                }
+                .scrollDisabled(collapsed)
+                .frame(maxHeight: collapsed ? nil : 180)
+                .fixedSize(horizontal: false, vertical: true)
+                if expandable {
+                    Image(systemName: collapsed ? "chevron.down" : "chevron.up")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(Theme.textTertiary)
+                        .frame(minWidth: 24, minHeight: 24)
+                }
             }
             .padding(Space.s12)
             .padding(.leading, Space.s4)
@@ -211,8 +242,22 @@ private struct AskCard: View {
         }
         .buttonStyle(.plain)
         .frame(maxWidth: 420)
-        .accessibilityLabel("Request note")
-        .accessibilityValue(collapsed ? "Collapsed. \(note)" : note)
-        .accessibilityHint(collapsed ? "Expands the note" : "Collapses the note")
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(title)
+        .accessibilityValue(note.isEmpty ? "" : (collapsed ? "Collapsed. \(note)" : note))
+        .accessibilityHint(expandable ? (collapsed ? "Expands the request" : "Collapses the request") : "")
     }
+}
+
+private struct SwipeBackEnabler: UIViewControllerRepresentable {
+    final class Controller: UIViewController {
+        override func didMove(toParent parent: UIViewController?) {
+            super.didMove(toParent: parent)
+            navigationController?.interactivePopGestureRecognizer?.delegate = nil
+            navigationController?.interactivePopGestureRecognizer?.isEnabled = true
+        }
+    }
+
+    func makeUIViewController(context: Context) -> Controller { Controller() }
+    func updateUIViewController(_ controller: Controller, context: Context) {}
 }

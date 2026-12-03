@@ -229,6 +229,9 @@ struct LabeledField: View {
                 .keyboardType(.URL)
                 .textContentType(.URL)
                 .focused($focused)
+                #if DEBUG
+                .onAppear { focused = UserDefaults.standard.bool(forKey: "RedlineDebugFocus") }
+                #endif
                 .padding(Space.s12)
                 .frame(minHeight: 48)
                 .background(Theme.surface, in: RoundedRectangle.smooth(Radius.field))
