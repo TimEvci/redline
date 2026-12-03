@@ -32,27 +32,24 @@ const html = `<!doctype html>
   .p { color: #f2513f; } .d { color: #878991; } .k { color: #6db48f; } .s { color: #d6a24e; } .e { color: #9db7ff; }
 </style></head><body>
   <div class="brand"><img src="${fileUrl(icon)}"><span>Redline</span></div>
-  <div class="tag">Draw on your agent's work with Apple Pencil. Get <b>marks mapped to DOM elements</b> back.</div>
+  <div class="tag">Draw and talk on your agent's work. It gets back <b>ordered steps, mapped to the exact lines</b>.</div>
   <div class="ipad"><div class="screen"><img src="${fileUrl(shot)}"></div></div>
   <div class="term"><div class="bar"><i></i><i></i><i></i></div><pre>
-<span class="p">$</span> redline request \\
-    --url http://localhost:3000/pricing \\
-    --title "Pricing page: highlight the Team plan"
-<span class="d">id: 20261203-141546-24e6</span>
+<span class="p">$</span> redline request plan.md
+<span class="d">id: 20261203-231827-14ed</span>
 
-<span class="d"># you draw on the iPad, then tap Send</span>
+<span class="d"># you draw and talk on the iPad, then tap Send</span>
 
-{"id":"20261203-141546-24e6",
- "annotated":".../annotated.png",
- "review":".../review.json",
- "strokes":11,"marks":2}
-
-<span class="k">Mark 1</span>: mark, bbox 1073,838 21x40
-  - <span class="e">… &gt; ul &gt; li:nth-of-type(2)</span> (li)
-    "100 GB storage" <span class="s">0.51</span>
-<span class="k">Mark 2</span>: mark, bbox 1273,856 261x77
-  - <span class="e">… &gt; ul &gt; li:nth-of-type(3)</span> (li)
-    "Priority support" <span class="s">0.52</span>
+<span class="k">Step 1</span>: mark
+  - <span class="e">plan.md:13</span> (li)
+    "Ship behind a flag to 5% of visitors" <span class="s">0.56</span>
+  said: "Start at 20 percent, 5 is too small
+         to see anything in a week."
+<span class="k">Step 2</span>: mark
+  - <span class="e">plan.md:19</span> (li)
+    "Saved cards may not load on the new page" <span class="s">0.67</span>
+  said: "Add a fallback to the old page
+         if saved cards fail."
 </pre></div>
 </body></html>`;
 

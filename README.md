@@ -12,10 +12,16 @@ Your agent asks for a review. It lands on your iPad. You mark it up with Apple P
 
 ## What it does
 
+<p align="center">
+  <img src="docs/images/ipad-inbox.png" width="32%" alt="The inbox: reviews waiting from your agents">
+  <img src="docs/images/ipad-review.png" width="32%" alt="A review: numbered steps in the red margin">
+  <img src="docs/images/ipad-document.png" width="32%" alt="A Markdown plan, read like a PDF">
+</p>
+
 - **Any agent can ask.** Claude Code, Codex, Cursor or a shell script, through MCP, the CLI or the agent skill.
 - **Pencil and voice, nothing else.** Draw with Apple Pencil. Double-tap it to talk. Speech is transcribed on the iPad.
 - **Steps, in order.** Each mark and what you said becomes one step. The agent works through them in order.
-- **Marks map to elements.** Give a URL and every step lists the DOM elements under your mark.
+- **Marks map to the source.** Send a URL and each step lists the DOM elements under your mark. Send a Markdown plan and it reads like a PDF; each step points to the exact lines.
 - **Pair by scanning.** Scan one code. No typing an address.
 
 ## Setup
@@ -39,7 +45,6 @@ Your agent asks for a review. It lands on your iPad. You mark it up with Apple P
 
 3. Open the app and tap **Scan pairing code**. Point it at the code from step 1. Run `redline pair` to show it again.
 
-![The Redline inbox on iPad](docs/images/ipad-inbox.png)
 
 ## Or let your agent do it
 
