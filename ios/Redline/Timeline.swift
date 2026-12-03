@@ -54,72 +54,87 @@ struct TimelineView: View {
         .accessibilityLabel(replay.mode == .playing ? "Pause replay" : "Play replay")
     }
 
+    private var dense: Bool { steps.steps.count > 30 }
+
     private var track: some View {
         GeometryReader { geo in
             let inset: CGFloat = 8
             let width = max(1, geo.size.width - inset * 2)
             let total = max(replay.total, 0.01)
+            let marks = steps.steps.compactMap { step in
+                steps.timeline?.replayTime(ofStep: step.id).map { (step: step, time: $0) }
+            }
             ZStack(alignment: .leading) {
                 Capsule().fill(Theme.track).frame(width: width, height: 2).offset(x: inset)
                 Capsule().fill(Theme.accent).frame(width: width * progress, height: 2).offset(x: inset)
-                Color.clear
-                    .contentShape(Rectangle())
-                    .gesture(scrub(inset: inset, width: width, total: total))
-                    .accessibilityElement()
-                    .accessibilityLabel("Replay position")
-                    .accessibilityValue(ClockLabel.text(elapsed))
-                    .accessibilityAdjustableAction { direction in
-                        replay.seek(to: elapsed + (direction == .increment ? 1 : -1))
-                    }
-                ForEach(steps.steps) { step in
-                    if let time = steps.timeline?.replayTime(ofStep: step.id) {
-                        dot(step, selected: step.id == focusedID)
-                            .position(x: inset + width * min(1, max(0, time / total)), y: geo.size.height / 2)
-                    }
+                ForEach(marks, id: \.step.id) { mark in
+                    dot(mark.step, selected: mark.step.id == focusedID)
+                        .position(x: inset + width * min(1, max(0, mark.time / total)), y: geo.size.height / 2)
                 }
             }
-            .frame(height: geo.size.height)
+            .frame(width: geo.size.width, height: geo.size.height)
+            .contentShape(Rectangle())
+            .gesture(scrub(inset: inset, width: width, total: total, marks: marks.map { ($0.step.id, $0.time) }))
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel("Replay position")
+            .accessibilityValue(ClockLabel.text(elapsed))
+            .accessibilityAdjustableAction { direction in
+                replay.seek(to: elapsed + (direction == .increment ? 1 : -1))
+            }
         }
         .frame(height: 44)
         .animation(.easeOut(duration: 0.18), value: focusedID)
     }
 
+    @ViewBuilder
     private func dot(_ step: Step, selected: Bool) -> some View {
-        Button { onSelect(step.id) } label: {
-            ZStack {
-                if selected {
-                    Circle().fill(Theme.accent.opacity(0.2)).frame(width: 24, height: 24)
-                    Circle().fill(Theme.accent).frame(width: 16, height: 16)
-                } else if step.kind == .mark {
-                    Circle().fill(Theme.accent).frame(width: 10, height: 10)
-                } else {
-                    Circle().fill(Theme.bg).frame(width: 10, height: 10)
-                    Circle()
-                        .strokeBorder(Theme.voiceOutline, style: StrokeStyle(lineWidth: 1.5, dash: [2.5, 2]))
-                        .frame(width: 10, height: 10)
-                }
+        ZStack {
+            if selected {
+                Circle().fill(Theme.accent.opacity(0.2)).frame(width: 24, height: 24)
+                Circle().fill(Theme.accent).frame(width: 16, height: 16)
+            } else if dense {
+                Capsule()
+                    .fill(step.kind == .mark ? Theme.accent : Theme.voiceOutline)
+                    .frame(width: 1.5, height: 10)
+            } else if step.kind == .mark {
+                Circle().fill(Theme.accent).frame(width: 10, height: 10)
+            } else {
+                Circle().fill(Theme.bg).frame(width: 10, height: 10)
+                Circle()
+                    .strokeBorder(Theme.voiceOutline, style: StrokeStyle(lineWidth: 1.5, dash: [2.5, 2]))
+                    .frame(width: 10, height: 10)
             }
-            .frame(width: 44, height: 44)
-            .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .allowsHitTesting(false)
+        .accessibilityElement()
         .accessibilityLabel("Step \(step.number), \(step.kind == .mark ? "ink" : "voice")")
-        .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
+        .accessibilityAction { onSelect(step.id) }
     }
 
-    private func scrub(inset: CGFloat, width: CGFloat, total: Double) -> some Gesture {
-        DragGesture(minimumDistance: 0)
+    nonisolated static func nearest(_ marks: [(UUID, Double)], to time: Double) -> UUID? {
+        marks.min { abs($0.1 - time) < abs($1.1 - time) }?.0
+    }
+
+    private func scrub(inset: CGFloat, width: CGFloat, total: Double, marks: [(UUID, Double)]) -> some Gesture {
+        func time(_ x: CGFloat) -> Double { total * Double(min(1, max(0, (x - inset) / width))) }
+        return DragGesture(minimumDistance: 0)
             .onChanged { value in
-                guard replay.available else { return }
+                guard replay.available, scrubbing || abs(value.translation.width) > 6 else { return }
                 if !scrubbing {
                     scrubbing = true
                     replay.scrub(began: true)
                 }
-                replay.seek(to: total * Double(min(1, max(0, (value.location.x - inset) / width))))
+                replay.seek(to: time(value.location.x))
             }
-            .onEnded { _ in
-                guard scrubbing else { return }
+            .onEnded { value in
+                let target = Self.nearest(marks, to: time(value.location.x))
+                guard scrubbing else {
+                    if let target { onSelect(target) }
+                    return
+                }
                 scrubbing = false
+                if let target { replay.seek(toStep: target) }
                 replay.scrub(began: false)
             }
     }

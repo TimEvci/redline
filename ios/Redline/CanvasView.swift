@@ -27,6 +27,33 @@ final class ZoomModel {
         }
         scroll.zoom(to: target.intersection(content), animated: true)
     }
+
+    func spread(_ rect: CGRect, factor: CGFloat, animated: Bool) -> Bool {
+        guard let scroll, scroll.bounds.width > 0 else { return false }
+        let scale = min(scroll.maximumZoomScale, scroll.zoomScale * max(1, factor))
+        guard scale > scroll.zoomScale * 1.05 else { return false }
+        let size = CGSize(width: scroll.bounds.width / scale, height: scroll.bounds.height / scale)
+        let target = CGRect(x: rect.midX - size.width / 2, y: rect.midY - size.height / 2, width: size.width, height: size.height)
+        scroll.zoom(to: target, animated: animated)
+        return true
+    }
+
+    func follow(_ rect: CGRect, maxFactor: CGFloat, animated: Bool) {
+        guard let scroll, scroll.bounds.width > 0 else { return }
+        let padded = rect.insetBy(dx: -48, dy: -48)
+        let fit = scroll.minimumZoomScale
+        let scale = min(fit * maxFactor, scroll.maximumZoomScale, scroll.bounds.width / padded.width, scroll.bounds.height / padded.height)
+        let target = max(fit, scale)
+        let size = CGSize(width: scroll.bounds.width / target, height: scroll.bounds.height / target)
+        let frame = CGRect(x: rect.midX - size.width / 2, y: rect.midY - size.height / 2, width: size.width, height: size.height)
+        guard animated else {
+            scroll.zoom(to: frame, animated: false)
+            return
+        }
+        UIView.animate(withDuration: 0.35, delay: 0, options: [.curveEaseInOut, .beginFromCurrentState, .allowUserInteraction]) {
+            scroll.zoom(to: frame, animated: false)
+        }
+    }
 }
 
 enum OverlayMode {

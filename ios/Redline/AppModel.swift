@@ -81,6 +81,8 @@ final class AppModel {
     let debugTools = UserDefaults.standard.bool(forKey: "RedlineDebugTools")
     let debugPauseAt = UserDefaults.standard.double(forKey: "RedlineDebugPauseAt")
     let debugConnectHold = UserDefaults.standard.double(forKey: "RedlineDebugConnectHold")
+    let debugScrollBottom = UserDefaults.standard.bool(forKey: "RedlineDebugScrollBottom")
+    let debugStrokes = UserDefaults.standard.integer(forKey: "RedlineDebugStrokes")
     private var debugOpened = false
     private var autoOpened = false
     private var loadDelayed = false
@@ -201,7 +203,7 @@ final class AppModel {
             await refreshFacets(for: requested)
             #if DEBUG
             if !autoOpened {
-                if debugAutoSend, let first = loaded.first(where: { !$0.isDone }) {
+                if debugAutoSend || debugStrokes > 0, let first = loaded.first(where: { !$0.isDone }) {
                     autoOpened = true
                     selection = first.id
                 } else if debugOpenDone, let first = loaded.first(where: \.isDone) {

@@ -265,3 +265,14 @@ struct PairingConfirmSheet: View {
         .presentationBackground(Theme.bg)
     }
 }
+
+struct Wordmark: View {
+    var role: PadFont.Role = .wordmark
+
+    var body: some View {
+        (Text("Red").foregroundStyle(Theme.accent) + Text("line"))
+            .padFont(role)
+            .foregroundStyle(Theme.text)
+            .accessibilityLabel("Redline")
+    }
+}

@@ -175,9 +175,7 @@ private struct WelcomePage: View {
             VStack(spacing: Space.s16) {
                 StrokeMark(width: 200, progress: progress)
                     .padding(.bottom, Space.s16)
-                Text("Redline")
-                    .padFont(.display)
-                    .foregroundStyle(Theme.text)
+                Wordmark(role: .display)
                     .accessibilityAddTraits(.isHeader)
                 Text("Your agents send you their work. You mark it up with Apple Pencil. They get your marks back.")
                     .padFont(.body)

@@ -19,6 +19,7 @@ struct InboxView: View {
     @Environment(AppModel.self) private var model
     @State private var showSettings = false
     @State private var filterOpen = false
+    @State private var showAllReviewed = false
     @ScaledMetric(relativeTo: .largeTitle) private var capHalf: CGFloat = 10
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -31,6 +32,7 @@ struct InboxView: View {
                 let m = GalleryMetrics(size: full, safe: safe)
                 ZStack(alignment: .topLeading) {
                     Theme.bg
+                    ScrollViewReader { proxy in
                     ScrollView {
                         VStack(alignment: .leading, spacing: 0) {
                             header(m)
@@ -40,6 +42,9 @@ struct InboxView: View {
                                     .transition(.opacity)
                             }
                             content(m, height: full.height - safe.top - safe.bottom)
+                            #if DEBUG
+                            Color.clear.frame(height: 1).id(Self.bottomID)
+                            #endif
                         }
                         .padding(.leading, m.left)
                         .padding(.trailing, m.right)
@@ -48,13 +53,21 @@ struct InboxView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                     }
                     .refreshable { await model.refresh() }
+                    #if DEBUG
+                    .task {
+                        guard model.debugScrollBottom else { return }
+                        try? await Task.sleep(for: .seconds(3))
+                        withAnimation(.linear(duration: 4)) { proxy.scrollTo(Self.bottomID, anchor: .bottom) }
+                    }
+                    #endif
+                    }
                     MarginLines(x: m.marginX, double: !m.phone)
                     if filterOpen, showsFilter, let facets = model.facets {
                         Color.clear
                             .contentShape(Rectangle())
                             .onTapGesture { filterOpen = false }
                             .accessibilityHidden(true)
-                        FilterPanel(facets: facets, project: model.projectFilter, agent: model.agentFilter) {
+                        FilterPanel(facets: facets, project: model.projectFilter, agent: model.agentFilter, maxHeight: full.height - (30 + m.safe.top + 46) - m.safe.bottom - Space.s24) {
                             model.setFilter(project: $0, agent: $1)
                             filterOpen = false
                         }
@@ -115,6 +128,12 @@ struct InboxView: View {
         }
     }
 
+    #if DEBUG
+    private static let bottomID = "debugBottom"
+    #endif
+
+    private static let reviewedLimit = 12
+
     private var showsFilter: Bool {
         guard model.filterAvailable, let facets = model.facets else { return false }
         return facets.projects.count > 1 || facets.agents.count > 1
@@ -125,10 +144,8 @@ struct InboxView: View {
         let waiting = items.filter { !$0.isDone }.count
         let capHalf = capHalf
         return HStack(alignment: .firstTextBaseline, spacing: Space.s16) {
-            Text("Redline")
-                .padFont(.wordmark)
+            Wordmark()
                 .tracking(-0.6)
-                .foregroundStyle(Theme.text)
                 .accessibilityAddTraits(.isHeader)
             if !items.isEmpty || model.hasFilter {
                 ReviewCount(waiting: waiting)
@@ -187,6 +204,7 @@ struct InboxView: View {
     private func gallery(_ items: [Item], _ m: GalleryMetrics) -> some View {
         let waiting = items.filter { !$0.isDone }
         let done = items.filter(\.isDone)
+        let shown = showAllReviewed ? done : Array(done.prefix(Self.reviewedLimit))
         return VStack(alignment: .leading, spacing: 36) {
             if !waiting.isEmpty {
                 LazyVGrid(
@@ -196,7 +214,12 @@ struct InboxView: View {
                 ) {
                     ForEach(waiting) { item in
                         Button { model.selection = item.id } label: {
-                            WaitingCard(item: item, api: model.api, isNew: !model.openedIDs.contains(item.id), hasDraft: model.draftIDs.contains(item.id))
+                            WaitingCard(
+                                item: item,
+                                api: model.api,
+                                isNew: !model.openedIDs.contains(item.id),
+                                draft: model.draftIDs.contains(item.id) ? ReviewArchive.draftStamp(item.id) : nil
+                            )
                         }
                         .buttonStyle(CardPressStyle())
                         .contextMenu { deleteAction(item) }
@@ -217,13 +240,24 @@ struct InboxView: View {
                         alignment: .leading,
                         spacing: m.sentGap
                     ) {
-                        ForEach(done) { item in
+                        ForEach(shown) { item in
                             Button { model.selection = item.id } label: {
                                 SentThumb(item: item, api: model.api)
                             }
                             .buttonStyle(CardPressStyle())
                             .contextMenu { deleteAction(item) }
                         }
+                    }
+                    if done.count > Self.reviewedLimit {
+                        Button { showAllReviewed.toggle() } label: {
+                            Text(showAllReviewed ? "Show fewer" : "Show all \(done.count)")
+                                .padFont(.label)
+                                .foregroundStyle(Theme.textSecondary)
+                                .frame(minHeight: 44)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .frame(maxWidth: .infinity)
                     }
                 }
             }
@@ -253,7 +287,9 @@ private struct WaitingCard: View {
     let item: Item
     let api: Api
     let isNew: Bool
-    let hasDraft: Bool
+    let draft: Date?
+
+    private var hasDraft: Bool { draft != nil }
 
     private var time: String { item.displayDate?.relativeLabel ?? "" }
 
@@ -265,7 +301,7 @@ private struct WaitingCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Thumbnail(item: item, api: api, radius: Radius.thumb)
+            Thumbnail(item: item, api: api, radius: Radius.thumb, draft: draft)
                 .overlay(alignment: .topTrailing) {
                     Text(tag ?? "new")
                         .padFont(.scribble)
@@ -281,7 +317,7 @@ private struct WaitingCard: View {
                 Text(item.title)
                     .padFont(.cardTitle)
                     .foregroundStyle(Theme.text)
-                    .lineLimit(1)
+                    .lineLimit(2, reservesSpace: true)
                 if !meta.isEmpty {
                     Text(meta)
                         .padFont(.meta)
@@ -385,12 +421,12 @@ private struct ReviewCount: View {
                 Text("\(waiting) to review")
                     .padFont(.scribble)
                     .foregroundStyle(Theme.accent)
-                    .padding(.bottom, 6)
-                    .background(alignment: .bottom) {
+                    .overlay(alignment: Alignment(horizontal: .center, vertical: .firstTextBaseline)) {
                         WavyUnderline()
                             .stroke(Theme.accent, style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
                             .frame(height: 4)
                             .padding(.horizontal, 2)
+                            .alignmentGuide(.firstTextBaseline) { $0[.top] - 3 }
                     }
             } else {
                 Text("all clear")
@@ -466,9 +502,22 @@ private struct FilterPanel: View {
     let facets: Facets
     let project: String?
     let agent: String?
+    let maxHeight: CGFloat
     let apply: (String?, String?) -> Void
 
     var body: some View {
+        ViewThatFits(in: .vertical) {
+            rows
+            ScrollView { rows }.scrollIndicators(.visible)
+        }
+        .frame(maxHeight: max(200, maxHeight))
+        .frame(width: 280)
+        .floating(in: RoundedRectangle.smooth(Radius.card))
+        .accessibilityElement(children: .contain)
+        .accessibilityAddTraits(.isModal)
+    }
+
+    private var rows: some View {
         VStack(alignment: .leading, spacing: 0) {
             if !facets.projects.isEmpty {
                 section("Project")
@@ -489,10 +538,6 @@ private struct FilterPanel: View {
             }
         }
         .padding(.vertical, Space.s8)
-        .frame(width: 280)
-        .floating(in: RoundedRectangle.smooth(Radius.card))
-        .accessibilityElement(children: .contain)
-        .accessibilityAddTraits(.isModal)
     }
 
     private func section(_ title: String) -> some View {

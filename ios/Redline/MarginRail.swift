@@ -26,6 +26,7 @@ struct PadMetrics: Equatable {
     var cardWidth: CGFloat { 330 }
     var clipLeft: CGFloat { railX + railDiameter / 2 + 4 + safe.leading }
     var clipTop: CGFloat { pageInset.top - 6 }
+    var clipBottom: CGFloat { 66 + safe.bottom }
     var chromeRight: CGFloat { (landscape ? 22 : 16) + safe.trailing }
 
 }
@@ -36,60 +37,128 @@ struct RailStep: Equatable {
     let markY: CGFloat?
 }
 
-enum RailLayout {
-    static func pitch(count: Int, top: CGFloat, bottom: CGFloat) -> CGFloat {
-        min(38, (bottom - top) / CGFloat(max(1, count - 1)))
-    }
+struct RailEntry: Equatable, Identifiable {
+    let ids: [UUID]
+    let first: Int
+    let last: Int
+    let y: CGFloat
 
-    static func positions(steps: [RailStep], top: CGFloat, bottom: CGFloat) -> [UUID: CGFloat] {
+    var id: UUID { ids[0] }
+    var isCluster: Bool { ids.count > 1 }
+    var label: String { isCluster ? "\(first)\u{2013}\(last)" : "\(first)" }
+}
+
+struct RailPlan: Equatable {
+    let entries: [RailEntry]
+    let positions: [UUID: CGFloat]
+
+    static let empty = RailPlan(entries: [], positions: [:])
+}
+
+enum RailLayout {
+    static let pitch: CGFloat = 38
+
+    static func plan(steps: [RailStep], top: CGFloat, bottom: CGFloat) -> RailPlan {
         let ordered = steps.sorted { $0.number < $1.number }
-        guard !ordered.isEmpty else { return [:] }
+        guard !ordered.isEmpty, bottom >= top else { return .empty }
         let anyMark = ordered.contains { $0.markY != nil }
         var targets: [UUID: CGFloat] = [:]
         var index = 0
         var previous: CGFloat?
         while index < ordered.count {
             if let y = ordered[index].markY {
-                let clamped = min(max(y, top), bottom)
-                targets[ordered[index].id] = clamped
-                previous = clamped
+                targets[ordered[index].id] = y
+                previous = y
                 index += 1
                 continue
             }
             var end = index
             while end < ordered.count, ordered[end].markY == nil { end += 1 }
             let run = ordered[index..<end]
-            let next = end < ordered.count ? ordered[end].markY.map { min(max($0, top), bottom) } : nil
+            let next = end < ordered.count ? ordered[end].markY : nil
             let from = previous ?? top
             let to = next ?? bottom
             for (offset, step) in run.enumerated() {
-                targets[step.id] = anyMark ? from + (to - from) * CGFloat(offset + 1) / CGFloat(run.count + 1) : top
+                targets[step.id] = anyMark ? from + (to - from) * CGFloat(offset + 1) / CGFloat(run.count + 1) : top + CGFloat(offset) * pitch
             }
             index = end
         }
-        let sorted = ordered.sorted { (targets[$0.id] ?? 0, $0.number) < (targets[$1.id] ?? 0, $1.number) }
-        var ys = sorted.map { targets[$0.id] ?? top }
-        let p = pitch(count: ys.count, top: top, bottom: bottom)
-        for i in ys.indices.dropFirst() { ys[i] = max(ys[i], ys[i - 1] + p) }
-        if let last = ys.indices.last { ys[last] = min(ys[last], bottom) }
-        for i in ys.indices.dropLast().reversed() { ys[i] = min(ys[i], ys[i + 1] - p) }
-        return Dictionary(uniqueKeysWithValues: zip(sorted.map(\.id), ys))
+        let slack = pitch / 2
+        let visible = ordered
+            .compactMap { step in targets[step.id].map { (step: step, y: $0) } }
+            .filter { $0.y >= top - slack && ($0.y <= bottom + slack || !anyMark) }
+            .map { (step: $0.step, y: min(max($0.y, top), bottom)) }
+            .sorted { ($0.y, $0.step.number) < ($1.y, $1.step.number) }
+        guard !visible.isEmpty else { return .empty }
+
+        var groups: [[(step: RailStep, y: CGFloat)]] = []
+        for item in visible {
+            if let head = groups.last?.first, item.y - head.y < pitch {
+                groups[groups.count - 1].append(item)
+            } else {
+                groups.append([item])
+            }
+        }
+        func centre(_ group: [(step: RailStep, y: CGFloat)]) -> CGFloat {
+            ((group.first?.y ?? top) + (group.last?.y ?? top)) / 2
+        }
+        var ys = groups.map(centre)
+        while true {
+            for i in ys.indices.dropFirst() { ys[i] = max(ys[i], ys[i - 1] + pitch) }
+            if let last = ys.indices.last { ys[last] = min(ys[last], bottom) }
+            for i in ys.indices.dropLast().reversed() { ys[i] = min(ys[i], ys[i + 1] - pitch) }
+            guard groups.count > 1, let firstY = ys.first, firstY < top - 0.01 else { break }
+            var closest = 0
+            for i in 0..<(groups.count - 1) where centre(groups[i + 1]) - centre(groups[i]) < centre(groups[closest + 1]) - centre(groups[closest]) {
+                closest = i
+            }
+            groups[closest] += groups.remove(at: closest + 1)
+            ys = groups.map(centre)
+        }
+        ys = ys.map { min(max($0, top), bottom) }
+
+        var entries: [RailEntry] = []
+        var positions: [UUID: CGFloat] = [:]
+        for (group, y) in zip(groups, ys) {
+            let members = group.map(\.step).sorted { $0.number < $1.number }
+            entries.append(RailEntry(ids: members.map(\.id), first: members[0].number, last: members[members.count - 1].number, y: y))
+            for member in members { positions[member.id] = y }
+        }
+        return RailPlan(entries: entries, positions: positions)
     }
 
     #if DEBUG
     static func verify() {
         func mark(_ n: Int, _ y: CGFloat) -> RailStep { RailStep(id: UUID(), number: n, markY: y) }
+        func spaced(_ plan: RailPlan) -> Bool {
+            zip(plan.entries, plan.entries.dropFirst()).allSatisfy { $1.y - $0.y >= pitch - 0.01 }
+        }
+        let apart = [mark(1, 300), mark(2, 340)]
+        let a = plan(steps: apart, top: 79, bottom: 650)
+        assert(a.entries.count == 2 && abs(a.entries[1].y - a.entries[0].y - 40) < 0.01, "Marks 40 pt apart stay single")
         let close = [mark(1, 300), mark(2, 310)]
-        let a = positions(steps: close, top: 79, bottom: 650)
-        assert(abs((a[close[1].id] ?? 0) - (a[close[0].id] ?? 0) - 38) < 0.01, "Marks 10 pt apart must end 38 pt apart")
+        let c = plan(steps: close, top: 79, bottom: 650)
+        assert(c.entries.count == 1 && c.entries[0].label == "1\u{2013}2", "Marks 10 pt apart form one cluster")
         let first = mark(1, 200)
         let voice = RailStep(id: UUID(), number: 2, markY: nil)
         let last = mark(3, 400)
-        let b = positions(steps: [first, voice, last], top: 79, bottom: 650)
-        assert(abs((b[voice.id] ?? 0) - 300) < 0.01, "A voice step sits between its marks")
-        let many = (1...20).map { mark($0, CGFloat($0 % 3) * 20 + 100) }
-        let c = positions(steps: many, top: 79, bottom: 650)
-        assert(c.values.allSatisfy { $0 >= 79 - 0.01 && $0 <= 650 + 0.01 }, "20 steps stay inside the bounds")
+        let b = plan(steps: [first, voice, last], top: 79, bottom: 650)
+        assert(abs((b.positions[voice.id] ?? 0) - 300) < 0.01, "A voice step sits between its marks")
+        let off = plan(steps: [mark(1, -400), mark(2, 300), mark(3, 1400)], top: 79, bottom: 650)
+        assert(off.entries.count == 1 && off.entries[0].first == 2, "Marks off screen do not render")
+        let hundred = (1...100).map { mark($0, 100 + CGFloat(($0 - 1) / 10) * 60 + CGFloat(($0 - 1) % 10) * 3) }
+        let h = plan(steps: hundred, top: 79, bottom: 1050)
+        assert(h.entries.count == 10 && h.entries.allSatisfy { $0.ids.count == 10 }, "100 marks in 10 rows form 10 clusters")
+        assert(h.entries[1].label == "11\u{2013}20" && spaced(h), "Clusters keep the 38 pt pitch")
+        assert(h.positions.count == 100, "Every visible step has a position")
+        let crowd = (1...100).map { mark($0, 79 + CGFloat($0) * 5.7) }
+        let k = plan(steps: crowd, top: 79, bottom: 650)
+        assert(spaced(k) && k.entries.allSatisfy { $0.y >= 79 - 0.01 && $0.y <= 650 + 0.01 }, "100 crowded marks stay spaced and in bounds")
+        let voices = (1...100).map { RailStep(id: UUID(), number: $0, markY: nil) }
+        let v = plan(steps: voices, top: 79, bottom: 650)
+        assert(spaced(v) && v.positions.count == 100 && v.entries.last?.last == 100, "100 voice steps fit the rail")
+        let big = (1...300).map { mark($0, 79 + CGFloat(($0 * 37) % 971)) }
+        _ = Perf.measure("rail verify", count: big.count) { plan(steps: big, top: 79, bottom: 1050) }
     }
     #endif
 }
@@ -111,63 +180,66 @@ struct MarginLines: View {
 
 struct MarginRail: View {
     let steps: [Step]
-    let positions: [UUID: CGFloat]
+    let plan: RailPlan
     let metrics: PadMetrics
     let selectedID: UUID?
     let onSelect: (UUID) -> Void
+    let onCluster: (RailEntry) -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private var compact: Bool {
-        RailLayout.pitch(count: positions.count, top: metrics.railTop, bottom: metrics.railBottom) < 32
+    private var diameter: CGFloat { metrics.railDiameter }
+
+    private var numberSize: CGFloat { metrics.landscape ? 20 : 18 }
+
+    private var kinds: [UUID: Step.Kind] {
+        Dictionary(uniqueKeysWithValues: steps.map { ($0.id, $0.kind) })
     }
 
-    private var diameter: CGFloat { compact ? 24 : metrics.railDiameter }
-
-    private var numberSize: CGFloat { compact ? 16 : (metrics.landscape ? 20 : 18) }
-
     var body: some View {
+        let kinds = kinds
         ZStack(alignment: .topLeading) {
-            ForEach(steps) { step in
-                if let y = positions[step.id] {
-                    number(step)
-                        .position(x: metrics.railX, y: y)
-                        .transition(reduceMotion ? .opacity : .scale(scale: 0.6).combined(with: .opacity))
-                }
+            ForEach(plan.entries) { entry in
+                badge(entry, kinds: kinds)
+                    .position(x: metrics.railX, y: entry.y)
+                    .transition(reduceMotion ? .opacity : .scale(scale: 0.6).combined(with: .opacity))
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .animation(.easeOut(duration: 0.2), value: positions)
-        .animation(.easeOut(duration: 0.18), value: Set(positions.keys))
+        .animation(.easeOut(duration: 0.2), value: plan)
     }
 
-    private func number(_ step: Step) -> some View {
-        let selected = step.id == selectedID
-        let isMark = step.kind == .mark
-        return Button { onSelect(step.id) } label: {
-            ZStack {
-                if selected {
-                    Circle().fill(Theme.accent.opacity(0.15)).frame(width: diameter + 10, height: diameter + 10)
-                    Circle().fill(Theme.accentFill).frame(width: diameter, height: diameter)
-                } else {
-                    Circle().fill(Theme.bg).frame(width: diameter, height: diameter)
-                    Circle()
-                        .strokeBorder(
+    private func badge(_ entry: RailEntry, kinds: [UUID: Step.Kind]) -> some View {
+        let selected = selectedID.map(entry.ids.contains) ?? false
+        let isMark = entry.ids.contains { kinds[$0] == .mark }
+        let shape = Capsule()
+        return Button {
+            if entry.isCluster { onCluster(entry) } else { onSelect(entry.id) }
+        } label: {
+            Text(entry.label)
+                .padFont(.stepNumber, points: entry.isCluster ? (metrics.landscape ? 14 : 12) : (entry.label.count > 2 ? numberSize - 4 : numberSize))
+                .fixedSize()
+                .foregroundStyle(selected ? Theme.onAccent : (isMark ? Theme.accent : Theme.voiceInk))
+                .padding(.horizontal, entry.isCluster ? (metrics.landscape ? 7 : 5) : 2)
+                .frame(minWidth: diameter, minHeight: diameter)
+                .background {
+                    if selected {
+                        shape.fill(Theme.accent.opacity(0.15)).padding(-5)
+                        shape.fill(Theme.accentFill)
+                    } else {
+                        shape.fill(Theme.bg)
+                        shape.strokeBorder(
                             isMark ? Theme.accent : Theme.voiceOutline,
                             style: StrokeStyle(lineWidth: 2, dash: isMark ? [] : [4, 3])
                         )
-                        .frame(width: diameter, height: diameter)
+                    }
                 }
-                Text("\(step.number)")
-                    .padFont(.stepNumber, points: numberSize)
-                    .foregroundStyle(selected ? Theme.onAccent : (isMark ? Theme.accent : Theme.voiceInk))
-            }
-            .frame(width: 44, height: 44)
-            .contentShape(Rectangle())
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("Step \(step.number)")
-        .accessibilityHint(isMark ? "Shows this mark" : "Shows this spoken note")
+        .accessibilityLabel(entry.isCluster ? "Steps \(entry.first) to \(entry.last)" : "Step \(entry.first)")
+        .accessibilityHint(entry.isCluster ? "Zooms in to spread these steps out" : (isMark ? "Shows this mark" : "Shows this spoken note"))
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
@@ -177,6 +249,7 @@ struct StepCard: View {
     let time: Double
     let editable: Bool
     let width: CGFloat
+    let maxHeight: CGFloat
     let resay: ResayControl?
     let onDelete: () -> Void
 
@@ -191,11 +264,12 @@ struct StepCard: View {
             Text("Step \(step.number)")
                 .padFont(.stepLabel)
                 .foregroundStyle(step.kind == .mark ? Theme.accent : Theme.voiceInk)
-            Text(headline)
-                .padFont(.note)
-                .foregroundStyle(step.words.isEmpty ? Theme.textSecondary : Theme.text)
-                .lineLimit(4)
-                .fixedSize(horizontal: false, vertical: true)
+            ViewThatFits(in: .vertical) {
+                words.fixedSize(horizontal: false, vertical: true)
+                ScrollView { words.frame(maxWidth: .infinity, alignment: .leading) }
+                    .scrollIndicators(.visible)
+            }
+            .frame(maxHeight: max(60, maxHeight - 96))
             HStack(spacing: 14) {
                 if editable {
                     if let resay {
@@ -223,6 +297,12 @@ struct StepCard: View {
         .frame(width: width, alignment: .leading)
         .floating(in: RoundedRectangle.smooth(Radius.card))
         .accessibilityElement(children: .contain)
+    }
+
+    private var words: some View {
+        Text(headline)
+            .padFont(.note)
+            .foregroundStyle(step.words.isEmpty ? Theme.textSecondary : Theme.text)
     }
 
     private func action(_ title: String, color: Color, run: @escaping () -> Void) -> some View {

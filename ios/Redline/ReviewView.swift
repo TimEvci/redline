@@ -62,14 +62,18 @@ struct ReviewView: View {
 
     private var headerLink: URL? { item.link.flatMap(Self.openableLink) }
 
-    private func railPositions(_ m: PadMetrics) -> [UUID: CGFloat] {
+    private func railPlan(_ m: PadMetrics) -> RailPlan {
         let railSteps: [RailStep] = steps.steps.compactMap { step in
             switch step.kind {
             case .mark: canvas.railY[step.id].map { RailStep(id: step.id, number: step.number, markY: $0) }
             case .voice: RailStep(id: step.id, number: step.number, markY: nil)
             }
         }
-        return RailLayout.positions(steps: railSteps, top: m.railTop, bottom: m.railBottom)
+        #if DEBUG
+        return Perf.measure("rail", count: railSteps.count) { RailLayout.plan(steps: railSteps, top: m.railTop, bottom: m.railBottom) }
+        #else
+        return RailLayout.plan(steps: railSteps, top: m.railTop, bottom: m.railBottom)
+        #endif
     }
 
     private var layout: some View {
@@ -77,23 +81,24 @@ struct ReviewView: View {
             let safe = WindowInsets.merged(with: geo.safeAreaInsets)
             let full = CGSize(width: geo.size.width + safe.leading + safe.trailing, height: geo.size.height + safe.top + safe.bottom)
             let m = PadMetrics(size: full, safe: safe)
-            let positions = railPositions(m)
+            let plan = railPlan(m)
             ZStack(alignment: .topLeading) {
                 Theme.bg
                 content(m)
                 MarginLines(x: m.marginX, double: true)
                 MarginRail(
                     steps: steps.steps,
-                    positions: positions,
+                    plan: plan,
                     metrics: m,
                     selectedID: steps.selectedID,
-                    onSelect: select
+                    onSelect: select,
+                    onCluster: spread
                 )
                 .opacity(canvas.railHidden ? 0 : 1)
                 .allowsHitTesting(!canvas.railHidden)
                 chrome(m)
                 bottomLayer(m)
-                stepCard(m, positions: positions)
+                stepCard(m, positions: plan.positions)
                 toastLayer(m)
                 guideLayer(m)
             }
@@ -119,6 +124,10 @@ struct ReviewView: View {
             }
             .onChange(of: steps.revision) { syncMarks() }
             .onChange(of: steps.selectedID) { applyHighlight() }
+            .onChange(of: replay.currentStepID) { _, id in
+                guard replay.mode == .playing, let id, let rect = steps.steps.first(where: { $0.id == id })?.rect else { return }
+                canvas.zoom.follow(rect, maxFactor: 2.5, animated: !reduceMotion)
+            }
             .onChange(of: replay.mode) { _, mode in
                 if mode != .off {
                     steps.selectedID = nil
@@ -396,6 +405,7 @@ struct ReviewView: View {
                 time: time,
                 editable: !item.isDone,
                 width: m.phone ? max(200, m.size.width - m.contentLeft - 16 - m.safe.trailing) : m.cardWidth,
+                maxHeight: m.size.height * 0.4,
                 resay: resayControl,
                 onDelete: { deleteStep(id) }
             )
@@ -489,10 +499,10 @@ struct ReviewView: View {
                 image: image,
                 model: canvas,
                 interactive: !item.isDone,
-                fit: UIEdgeInsets(top: inset.top - m.clipTop, left: m.contentLeft - m.clipLeft, bottom: inset.bottom, right: inset.right),
+                fit: UIEdgeInsets(top: inset.top - m.clipTop, left: m.contentLeft - m.clipLeft, bottom: inset.bottom - m.clipBottom, right: inset.right),
                 top: m.clipTop
             )
-            .frame(width: m.size.width - m.clipLeft, height: m.size.height - m.clipTop)
+            .frame(width: m.size.width - m.clipLeft, height: m.size.height - m.clipTop - m.clipBottom)
             .offset(x: m.clipLeft, y: m.clipTop)
         } else if let loadError {
             VStack(spacing: Space.s12) {
@@ -614,6 +624,20 @@ struct ReviewView: View {
             Haptics.selection()
             steps.selectedID = steps.selectedID == id ? nil : id
         }
+    }
+
+    private func spread(_ entry: RailEntry) {
+        let members = steps.steps.filter { entry.ids.contains($0.id) }
+        let rects = members.compactMap(\.rect)
+        let ys = members.compactMap { canvas.railY[$0.id] }
+        if let rect = rects.dropFirst().reduce(rects.first, { $0?.union($1) }),
+           let low = ys.min(), let high = ys.max(),
+           canvas.zoom.spread(rect, factor: RailLayout.pitch * CGFloat(entry.ids.count) / max(1, high - low), animated: !reduceMotion) {
+            return
+        }
+        let ordered = entry.ids
+        let next = steps.selectedID.flatMap(ordered.firstIndex).map { ordered[($0 + 1) % ordered.count] } ?? ordered[0]
+        select(next)
     }
 
     private func applyHighlight() {
@@ -798,7 +822,7 @@ struct ReviewView: View {
     }
 
     private func autoSend() async {
-        guard app.debugAutoSend, !item.isDone, let image else { return }
+        guard app.debugAutoSend || app.debugStrokes > 0, !item.isDone, let image else { return }
         let size = CanvasLayout.imageSize(pixels: image.size)
         func stroke(_ points: [CGPoint], at created: Date) -> PKStroke {
             let controls = points.enumerated().map { i, point in
@@ -832,14 +856,18 @@ struct ReviewView: View {
         func say(_ text: String, at start: Date, for length: TimeInterval = 1.5) -> SpokenSegment {
             SpokenSegment(text: text, start: start, end: start.addingTimeInterval(length))
         }
-        voice.inject([
+        if app.debugStrokes == 0 { voice.inject([
             say("Start with the header, it feels heavy", at: first.addingTimeInterval(-10)),
             say("Make this line much thicker", at: first.addingTimeInterval(-0.5), for: 2),
             say("And move this note to the left", at: now.addingTimeInterval(-0.5), for: 2),
             say("Then check the spacing on mobile", at: last.addingTimeInterval(5)),
             say("and keep the footer as it is", at: last.addingTimeInterval(8.5)),
-        ])
-        if app.debugVoiceOnly {
+        ]) }
+        if app.debugStrokes > 0 {
+            let stress = StressFixture.make(count: app.debugStrokes, size: size, end: now) { stroke($0, at: $1) }
+            voice.inject(stress.speech)
+            canvas.canvas.drawing = PKDrawing(strokes: stress.strokes)
+        } else if app.debugVoiceOnly {
             canvas.canvas.drawing = PKDrawing()
         } else if demo != nil {
             canvas.canvas.drawing = PKDrawing(strokes: [
@@ -873,6 +901,7 @@ struct ReviewView: View {
                 if app.debugHighlight <= steps.steps.count { steps.selectedID = steps.steps[app.debugHighlight - 1].id }
             }
         }
+        if !app.debugAutoSend { return }
         try? await Task.sleep(for: .seconds(app.debugAutoSendDelay > 0 ? app.debugAutoSendDelay : 2))
         if app.debugDrawOnly {
             refreshSteps()

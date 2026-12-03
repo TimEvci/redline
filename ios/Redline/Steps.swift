@@ -54,6 +54,11 @@ struct StrokeLedger {
 enum StepGrouping {
     static let window: TimeInterval = 3
 
+    private struct Cell: Hashable {
+        let x: Int
+        let y: Int
+    }
+
     static func groups(boxes: [CGRect], gap: CGFloat) -> [[Int]] {
         var parent = Array(boxes.indices)
         func find(_ i: Int) -> Int {
@@ -62,16 +67,60 @@ enum StepGrouping {
             parent[i] = root
             return root
         }
+        func join(_ i: Int, _ j: Int) {
+            let a = find(i), b = find(j)
+            if a != b { parent[b] = a }
+        }
         let inflated = boxes.map { $0.insetBy(dx: -gap, dy: -gap) }
-        for i in boxes.indices {
-            for j in boxes.indices where j > i && inflated[i].intersects(inflated[j]) {
-                parent[find(j)] = find(i)
+        let size = max(gap * 4, 1)
+        var buckets: [Cell: [Int]] = [:]
+        var loose: [Int] = []
+        for (i, box) in inflated.enumerated() {
+            for j in loose where box.intersects(inflated[j]) { join(i, j) }
+            guard !box.isNull, box.width.isFinite, box.height.isFinite,
+                  box.width / size < 4096, box.height / size < 4096
+            else {
+                for j in 0..<i where box.intersects(inflated[j]) { join(i, j) }
+                loose.append(i)
+                continue
+            }
+            let x0 = Int((box.minX / size).rounded(.down)), x1 = Int((box.maxX / size).rounded(.down))
+            let y0 = Int((box.minY / size).rounded(.down)), y1 = Int((box.maxY / size).rounded(.down))
+            for x in x0...x1 {
+                for y in y0...y1 {
+                    let cell = Cell(x: x, y: y)
+                    for j in buckets[cell, default: []] where box.intersects(inflated[j]) { join(i, j) }
+                    buckets[cell, default: []].append(i)
+                }
             }
         }
         var grouped: [Int: [Int]] = [:]
         for i in boxes.indices { grouped[find(i), default: []].append(i) }
         return Array(grouped.values)
     }
+
+    #if DEBUG
+    static func verify() {
+        func brute(_ boxes: [CGRect], gap: CGFloat) -> Set<Set<Int>> {
+            var parent = Array(boxes.indices)
+            func find(_ i: Int) -> Int { parent[i] == i ? i : find(parent[i]) }
+            let inflated = boxes.map { $0.insetBy(dx: -gap, dy: -gap) }
+            for i in boxes.indices {
+                for j in boxes.indices where j > i && inflated[i].intersects(inflated[j]) { parent[find(j)] = find(i) }
+            }
+            return Set(Dictionary(grouping: boxes.indices, by: find).values.map(Set.init))
+        }
+        var boxes: [CGRect] = []
+        for i in 0..<300 {
+            let x = CGFloat((i * 37) % 1500), y = CGFloat((i * 53) % 2200)
+            boxes.append(CGRect(x: x, y: y, width: CGFloat(10 + (i * 7) % 90), height: CGFloat(4 + (i * 11) % 40)))
+        }
+        boxes.append(CGRect(x: 0, y: 1000, width: 1500, height: 6))
+        boxes.append(.null)
+        let fast = Set(groups(boxes: boxes, gap: 24).map(Set.init))
+        assert(fast == brute(boxes, gap: 24), "Bucketed grouping matches the pairwise result")
+    }
+    #endif
 
     static func assign(segments: [SpokenSegment], times: [[Date]]) -> (placed: [[Int]], unplaced: [Int]) {
         var placed = times.map { _ in [Int]() }
@@ -284,6 +333,14 @@ final class StepsModel {
     }
 
     private func rebuild() {
+        #if DEBUG
+        Perf.measure("rebuild", count: drawing.strokes.count) { rebuildNow() }
+        #else
+        rebuildNow()
+        #endif
+    }
+
+    private func rebuildNow() {
         revision += 1
         let strokes = drawing.strokes
         ids = ledger.ids(for: strokes)
@@ -302,7 +359,12 @@ final class StepsModel {
         let boxes = infos.map {
             CGRect(x: $0.rect.minX * k, y: $0.rect.minY * k, width: $0.rect.width * k, height: $0.rect.height * k)
         }
-        let groups = StepGrouping.groups(boxes: boxes, gap: max(24, pixelWidth * 0.02))
+        #if DEBUG
+        let raw = Perf.measure("grouping", count: boxes.count) { StepGrouping.groups(boxes: boxes, gap: max(24, pixelWidth * 0.02)) }
+        #else
+        let raw = StepGrouping.groups(boxes: boxes, gap: max(24, pixelWidth * 0.02))
+        #endif
+        let groups = raw
             .map { $0.sorted { (infos[$0].start, $0) < (infos[$1].start, $1) } }
             .sorted { (infos[$0[0]].start, $0[0]) < (infos[$1[0]].start, $1[0]) }
 

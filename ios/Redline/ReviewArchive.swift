@@ -99,6 +99,18 @@ enum ReviewArchive {
         return true
     }
 
+    static func draftStamp(_ id: String) -> Date? {
+        guard isValid(id), let draftsRoot else { return nil }
+        let file = draftsRoot.appending(path: id, directoryHint: .isDirectory).appending(path: drawingName)
+        return (try? FileManager.default.attributesOfItem(atPath: file.path(percentEncoded: false)))?[.modificationDate] as? Date
+    }
+
+    static func draftDrawing(_ id: String) -> PKDrawing? {
+        guard isValid(id), let draftsRoot else { return nil }
+        let file = draftsRoot.appending(path: id, directoryHint: .isDirectory).appending(path: drawingName)
+        return (try? Data(contentsOf: file)).flatMap { try? PKDrawing(data: $0) }
+    }
+
     static func removeDraft(_ id: String) {
         guard isValid(id), let draftsRoot else { return }
         try? FileManager.default.removeItem(at: draftsRoot.appending(path: id, directoryHint: .isDirectory))

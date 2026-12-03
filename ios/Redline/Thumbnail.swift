@@ -1,24 +1,31 @@
 import ImageIO
+import PencilKit
 import SwiftUI
 import UIKit
 
 @MainActor
 enum ThumbnailStore {
-    private static let cache = NSCache<NSString, UIImage>()
+    private static let cache: NSCache<NSString, UIImage> = {
+        let cache = NSCache<NSString, UIImage>()
+        cache.totalCostLimit = 48 * 1024 * 1024
+        return cache
+    }()
 
-    static func cached(_ key: String) -> UIImage? { cache.object(forKey: key as NSString) }
-
-    static func load(_ item: Item, api: Api) async -> UIImage? {
-        let key = "\(api.base)\(item.imageUrl)"
-        if let hit = cached(key) { return hit }
+    static func load(_ item: Item, api: Api, pixels: Int, draft: Date?) async -> UIImage? {
+        let key = "\(api.base)\(item.imageUrl)#\(pixels)#\(draft?.timeIntervalSinceReferenceDate ?? 0)" as NSString
+        if let hit = cache.object(forKey: key) { return hit }
         guard let data = try? await api.image(item) else { return nil }
-        let decoded = await Task.detached(priority: .utility) { downsample(data, maxPixels: 640) }.value
-        guard let decoded else { return nil }
-        cache.setObject(decoded, forKey: key as NSString)
+        let ink = draft == nil ? nil : ReviewArchive.draftDrawing(item.id)
+        let decoded = await Task.detached(priority: .utility) { render(data, maxPixels: pixels, ink: ink) }.value
+        guard let decoded, !Task.isCancelled else { return decoded }
+        #if DEBUG
+        Perf.count("thumbnail decode")
+        #endif
+        cache.setObject(decoded, forKey: key, cost: decoded.cgImage.map { $0.bytesPerRow * $0.height } ?? 0)
         return decoded
     }
 
-    nonisolated private static func downsample(_ data: Data, maxPixels: Int) -> UIImage? {
+    nonisolated private static func render(_ data: Data, maxPixels: Int, ink: PKDrawing?) -> UIImage? {
         guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
         let options: [CFString: Any] = [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
@@ -27,7 +34,25 @@ enum ThumbnailStore {
             kCGImageSourceThumbnailMaxPixelSize: maxPixels,
         ]
         guard let cg = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
-        return UIImage(cgImage: cg)
+        let thumb = UIImage(cgImage: cg)
+        guard let ink, !ink.strokes.isEmpty,
+              let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              let width = properties[kCGImagePropertyPixelWidth] as? CGFloat,
+              let height = properties[kCGImagePropertyPixelHeight] as? CGFloat
+        else { return thumb }
+        let canvas = CanvasLayout.imageSize(pixels: CGSize(width: width, height: height))
+        let size = CGSize(width: cg.width, height: cg.height)
+        let scale = size.width / max(1, canvas.width)
+        let light = UITraitCollection(userInterfaceStyle: .light)
+        var strokes: UIImage?
+        light.performAsCurrent { strokes = ink.image(from: CGRect(origin: .zero, size: canvas), scale: scale) }
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = true
+        return UIGraphicsImageRenderer(size: size, format: format).image { _ in
+            thumb.draw(in: CGRect(origin: .zero, size: size))
+            strokes?.draw(in: CGRect(origin: .zero, size: size))
+        }
     }
 }
 
@@ -35,11 +60,22 @@ struct Thumbnail: View {
     let item: Item
     let api: Api
     var radius: CGFloat = Radius.thumb
+    var draft: Date?
     @State private var image: UIImage?
+    @State private var width: CGFloat = 0
+    @Environment(\.displayScale) private var displayScale
+
+    private var pixels: Int {
+        let target = Int((width * displayScale).rounded(.up))
+        return max(128, (target + 127) / 128 * 128)
+    }
+
+    private var key: String { "\(item.imageUrl)#\(width > 0 ? pixels : 0)#\(draft?.timeIntervalSinceReferenceDate ?? 0)" }
 
     var body: some View {
         Theme.paper
             .aspectRatio(16 / 10, contentMode: .fit)
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
             .overlay {
                 if let image {
                     Image(uiImage: image)
@@ -52,8 +88,9 @@ struct Thumbnail: View {
             }
             .clipShape(RoundedRectangle.smooth(radius))
             .accessibilityHidden(true)
-            .task(id: item.imageUrl) {
-                image = await ThumbnailStore.load(item, api: api)
+            .task(id: key) {
+                guard width > 0 else { return }
+                if let loaded = await ThumbnailStore.load(item, api: api, pixels: pixels, draft: draft) { image = loaded }
             }
     }
 }
