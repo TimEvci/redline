@@ -105,7 +105,7 @@ test("request_review blocks until a review and returns text and image", async ()
 
   const text = textOf(result);
   expect(text).toContain(item.id);
-  expect(text).toContain("2 mark(s)");
+  expect(text).toContain("2 step(s)");
   expect(text).toContain("margin");
   const outDir = join(home, "items", item.id);
   expect(text).toContain(join(outDir, "annotated.png"));
@@ -153,7 +153,7 @@ test("request_review on timeout returns text, then get_review picks up the revie
   const waiting = client.callTool({ name: "get_review", arguments: { id: item.id, wait_s: 30 } });
   await postReview(item, [stroke("a", { x: 20, y: 20, w: 60, h: 60 })]);
   const done = await waiting;
-  expect(textOf(done)).toContain("1 mark(s)");
+  expect(textOf(done)).toContain("1 step(s)");
   expect(contentOf(done).some((c) => c.type === "image")).toBe(true);
 
   const doneList = await client.callTool({ name: "list_reviews", arguments: { status: "done" } });
@@ -200,6 +200,27 @@ test("request_review lists steps in the order given", async () => {
   expect(text.indexOf('said: "second thing"')).toBeGreaterThan(second);
   expect(text).toContain('"overall note"');
   expect(text).not.toContain("Mark 1");
+}, 40_000);
+
+test("a voice step prints as Step N: voice with its said lines", async () => {
+  const call = client.callTool({
+    name: "request_review",
+    arguments: { image_path: src, title: "Voice", timeout_s: 30 },
+  });
+  const item = await waitForPending("Voice");
+  await postReview(item, [stroke("a", { x: 20, y: 20, w: 40, h: 40 })], [], {
+    steps: [
+      { strokeIds: ["a"], speech: ["this one"] },
+      { strokeIds: [], speech: ["and make the page calmer"] },
+    ],
+  });
+  const text = textOf(await call);
+  expect(text).toContain("1 stroke(s), 2 step(s)");
+  const voice = text.indexOf("Step 2: voice\n");
+  expect(voice).toBeGreaterThan(text.indexOf("Step 1: mark"));
+  expect(text.indexOf('said: "and make the page calmer"')).toBeGreaterThan(voice);
+  expect(text).not.toContain("Step 2: voice,");
+  expect(text).not.toContain("Spoken notes");
 }, 40_000);
 
 test.skipIf(!Bun.which("sips"))(

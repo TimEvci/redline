@@ -7,7 +7,7 @@ enum SampleReview {
     static let item = Item(
         id: "sample",
         title: "Review the Marlow homepage",
-        note: "This is a sample. Circle something or cross it out, and talk while you draw. Then tap Send.",
+        note: "This is a sample. Circle something and say what you want changed. Then tap Send.",
         createdAt: IsoDate.string(Date(timeIntervalSince1970: 0)),
         status: "pending",
         imageSize: Size(w: 1600, h: 1000),
@@ -22,7 +22,7 @@ enum SampleReview {
 struct SampleStep: Identifiable {
     let id: Int
     let strokes: Int
-    let box: Rect
+    let box: Rect?
     let words: [String]
 }
 
@@ -30,13 +30,13 @@ struct SampleResult: Identifiable {
     let id = UUID()
     let image: UIImage?
     let steps: [SampleStep]
-    let notes: [String]
 
     init(body: ReviewBody) {
         image = Data(base64Encoded: body.annotatedPng).flatMap(UIImage.init(data:))
         let byID = Dictionary(body.strokes.map { ($0.id, $0.bbox) }, uniquingKeysWith: { first, _ in first })
         steps = (body.steps ?? []).enumerated().map { index, step in
             let boxes = step.strokeIds.compactMap { byID[$0] }
+            guard !boxes.isEmpty else { return SampleStep(id: index + 1, strokes: 0, box: nil, words: step.speech) }
             let x = boxes.map(\.x).min() ?? 0
             let y = boxes.map(\.y).min() ?? 0
             let right = boxes.map { $0.x + $0.w }.max() ?? 0
@@ -48,7 +48,6 @@ struct SampleResult: Identifiable {
                 words: step.speech
             )
         }
-        notes = body.notes ?? []
     }
 }
 
@@ -58,6 +57,7 @@ enum SampleExit {
 }
 
 struct SampleFlow: View {
+    var connected = false
     let onExit: (SampleExit) -> Void
     @State private var result: SampleResult?
 
@@ -69,14 +69,18 @@ struct SampleFlow: View {
             )
         }
         .sheet(item: $result) { result in
-            SampleResultSheet(result: result, onExit: onExit)
+            SampleResultSheet(result: result, connected: connected, onExit: onExit) { self.result = nil }
         }
     }
 }
 
 private struct SampleResultSheet: View {
     let result: SampleResult
+    let connected: Bool
     let onExit: (SampleExit) -> Void
+    let keepDrawing: () -> Void
+
+    private static var deviceName: String { UIDevice.current.userInterfaceIdiom == .pad ? "iPad" : "iPhone" }
 
     var body: some View {
         ScrollViewReader { proxy in
@@ -94,10 +98,15 @@ private struct SampleResultSheet: View {
     private var scroll: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Space.s24) {
-                Text("This is what your agent gets")
-                    .font(.display(.title))
-                    .foregroundStyle(Theme.text)
-                    .accessibilityAddTraits(.isHeader)
+                VStack(alignment: .leading, spacing: Space.s8) {
+                    Text("Nothing left this \(Self.deviceName)")
+                        .font(.display(.title))
+                        .foregroundStyle(Theme.text)
+                        .accessibilityAddTraits(.isHeader)
+                    Text("This is a sample. Here is what your agent would get.")
+                        .font(.body)
+                        .foregroundStyle(Theme.textSecondary)
+                }
                 if let image = result.image {
                     Image(uiImage: image)
                         .resizable()
@@ -109,8 +118,7 @@ private struct SampleResultSheet: View {
                         .accessibilityLabel("Your page with your marks drawn on it")
                 }
                 steps.id("steps")
-                if !result.notes.isEmpty { notes }
-                Text("Agents also get the page elements under each mark.")
+                Text("With a real page, each mark also lists the page elements under it.")
                     .font(.footnote)
                     .foregroundStyle(Theme.textTertiary)
             }
@@ -122,9 +130,9 @@ private struct SampleResultSheet: View {
         .background(Theme.bg.ignoresSafeArea())
         .safeAreaInset(edge: .bottom) {
             VStack(spacing: Space.s12) {
-                Button { onExit(.connect) } label: { Text("Connect your Mac") }
+                Button { onExit(connected ? .done : .connect) } label: { Text(connected ? "Done" : "Connect your Mac") }
                     .buttonStyle(PrimaryButtonStyle(fullWidth: true))
-                Button { onExit(.done) } label: { Text("Done") }
+                Button(action: keepDrawing) { Text("Keep drawing") }
                     .buttonStyle(SecondaryButtonStyle(fullWidth: true))
             }
             .frame(maxWidth: 560)
@@ -149,8 +157,9 @@ private struct SampleResultSheet: View {
 
     private func stepRow(_ step: SampleStep) -> some View {
         let strokes = step.strokes == 1 ? "1 stroke" : "\(step.strokes) strokes"
-        let box = step.box
-        let detail = "\(strokes) \u{00B7} x \(Int(box.x)) y \(Int(box.y)) \u{00B7} \(Int(box.w)) \u{00D7} \(Int(box.h)) px"
+        let detail = step.box.map { box in
+            "\(strokes) \u{00B7} x \(Int(box.x)) y \(Int(box.y)) \u{00B7} \(Int(box.w)) \u{00D7} \(Int(box.h)) px"
+        } ?? "voice"
         return VStack(alignment: .leading, spacing: Space.s4) {
             Text("Step \(step.id)")
                 .font(.body.weight(.semibold))
@@ -168,22 +177,6 @@ private struct SampleResultSheet: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(Space.s12)
         .accessibilityElement(children: .combine)
-    }
-
-    private var notes: some View {
-        VStack(alignment: .leading, spacing: Space.s8) {
-            sectionTitle("General notes", count: result.notes.count)
-            card {
-                ForEach(Array(result.notes.enumerated()), id: \.offset) { index, line in
-                    if index > 0 { Divider().overlay(Theme.separator) }
-                    Text("\u{201C}\(line)\u{201D}")
-                        .font(.subheadline)
-                        .foregroundStyle(Theme.text)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(Space.s12)
-                }
-            }
-        }
     }
 
     private func sectionTitle(_ title: String, count: Int) -> some View {

@@ -22,7 +22,7 @@ struct OnboardingView: View {
                 case .welcome:
                     WelcomePage(connectMac: { go(to: .connect) }, trySample: { showSample = true })
                 case .connect:
-                    ConnectPage(connect: connect, advancing: advancing) { Task { await advance() } }
+                    ConnectPage(connect: connect, advancing: advancing)
                 case .permissions:
                     PermissionsPage { model.finishOnboarding() }
                 }
@@ -40,13 +40,16 @@ struct OnboardingView: View {
         }
         .onChange(of: model.pairingURL, initial: true) { _, link in
             guard let link else { return }
-            Task { await connect.load(link) }
+            wire()
             go(to: .connect)
+            connect.connect(to: link, fromLink: true)
         }
         .task {
+            wire()
             #if DEBUG
-            if let url = model.debugSetupURL, !url.isEmpty { await connect.load(url) }
+            connect.debugHold = model.debugConnectHold
             if let debug = OnboardingStep(rawValue: model.debugOnboardingPage - 1) { step = debug }
+            if let url = model.debugSetupURL, !url.isEmpty { model.pairingURL = url }
             if model.debugSample { showSample = true }
             #endif
         }
@@ -54,6 +57,10 @@ struct OnboardingView: View {
 
     private func go(to next: OnboardingStep) {
         step = next
+    }
+
+    private func wire() {
+        connect.onConnected = { _ in await advance() }
     }
 
     private func advance() async {
@@ -185,7 +192,6 @@ private struct WelcomePage: View {
 private struct ConnectPage: View {
     let connect: ConnectModel
     let advancing: Bool
-    let next: () -> Void
     @Environment(AppModel.self) private var model
     @State private var expanded = false
 
@@ -197,6 +203,8 @@ private struct ConnectPage: View {
     ]
 
     private static let guide = URL(string: "https://github.com/TimEvci/redline#readme")
+
+    private static var camera: Bool { ScannerSupport.showButton }
 
     var body: some View {
         PageLayout {
@@ -210,13 +218,21 @@ private struct ConnectPage: View {
                         .font(.body)
                         .foregroundStyle(Theme.textSecondary)
                 }
-                ConnectForm(model: connect)
+                ConnectForm(model: connect, inlineConnect: Self.camera)
                 setupGuide
             }
         } footer: {
-            Button(action: next) { Text("Continue") }
+            if Self.camera {
+                Button { connect.showScanner = true } label: {
+                    Label("Scan pairing code", systemImage: "qrcode.viewfinder")
+                }
                 .buttonStyle(PrimaryButtonStyle(isLoading: advancing, fullWidth: true))
-                .disabled(!connect.canContinue || advancing)
+                .disabled(advancing)
+            } else {
+                Button { connect.connect() } label: { Text("Connect") }
+                    .buttonStyle(PrimaryButtonStyle(isLoading: advancing || connect.connecting, fullWidth: true))
+                    .disabled(connect.trimmed.isEmpty || connect.connecting || advancing)
+            }
         }
         .onAppear {
             #if DEBUG

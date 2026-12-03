@@ -54,8 +54,7 @@ enum Composer {
             canvasSize: Size(w: content.width * k, h: content.height * k),
             strokes: strokes,
             speech: speech?.isEmpty == false ? speech : nil,
-            steps: planned.flatMap { $0.steps.isEmpty ? nil : $0.steps },
-            notes: planned.flatMap { $0.notes.isEmpty ? nil : $0.notes }
+            steps: planned.flatMap { $0.steps.isEmpty ? nil : $0.steps }
         )
     }
 

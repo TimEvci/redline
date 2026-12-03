@@ -86,7 +86,7 @@ struct ScannerSheet: View {
             message = "That code isn\u{2019}t a Redline pairing code."
             return false
         }
-        Haptics.success()
+        Haptics.light()
         onCode(target)
         dismiss()
         return true

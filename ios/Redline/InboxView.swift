@@ -50,6 +50,7 @@ struct InboxView: View {
         .sheet(isPresented: $showSettings) {
             SetupView(
                 initialURL: model.pairingURL ?? model.serverURL,
+                fromLink: model.pairingURL != nil,
                 onCancel: { showSettings = false },
                 onSave: {
                     if $0 != model.serverURL { model.serverURL = $0 }

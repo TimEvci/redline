@@ -64,6 +64,11 @@ final class AppModel {
     let debugHighlight = UserDefaults.standard.integer(forKey: "RedlineDebugHighlight")
     let debugAllPermissions = UserDefaults.standard.bool(forKey: "RedlineDebugAllPermissions")
     let debugDisclosure = UserDefaults.standard.bool(forKey: "RedlineDebugDisclosure")
+    let debugVoice = UserDefaults.standard.string(forKey: "RedlineDebugVoice")
+    let debugVoiceOnly = UserDefaults.standard.bool(forKey: "RedlineDebugVoiceOnly")
+    let debugTools = UserDefaults.standard.bool(forKey: "RedlineDebugTools")
+    let debugPauseAt = UserDefaults.standard.double(forKey: "RedlineDebugPauseAt")
+    let debugConnectHold = UserDefaults.standard.double(forKey: "RedlineDebugConnectHold")
     private var debugOpened = false
     private var autoOpened = false
     private var loadDelayed = false

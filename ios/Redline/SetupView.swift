@@ -2,6 +2,7 @@ import SwiftUI
 
 struct SetupView: View {
     let initialURL: String
+    var fromLink = false
     let onCancel: () -> Void
     let onSave: (String) -> Void
 
@@ -13,6 +14,12 @@ struct SetupView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: Space.s24) {
                     header
+                    if ScannerSupport.showButton {
+                        Button { connect.showScanner = true } label: {
+                            Label("Scan pairing code", systemImage: "qrcode.viewfinder")
+                        }
+                        .buttonStyle(SecondaryButtonStyle(fullWidth: true))
+                    }
                     ConnectForm(model: connect)
                     NotificationsRow()
                     sampleButton
@@ -30,17 +37,19 @@ struct SetupView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel", action: onCancel) }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") { onSave(connect.trimmed) }
-                        .fontWeight(.semibold)
-                        .disabled(!connect.canContinue)
-                }
             }
         }
         .fullScreenCover(isPresented: $showSample) {
-            SampleFlow { _ in showSample = false }
+            SampleFlow(connected: true) { _ in showSample = false }
         }
-        .task { await connect.load(initialURL) }
+        .task {
+            connect.onConnected = { onSave($0) }
+            if fromLink {
+                connect.connect(to: initialURL, fromLink: true)
+            } else {
+                await connect.load(initialURL)
+            }
+        }
     }
 
     private var sampleButton: some View {

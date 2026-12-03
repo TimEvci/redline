@@ -9,7 +9,7 @@ import { createClient, RedlineError, type ReviewedItem } from "./client.ts";
 import type { Config } from "./config.ts";
 import { agentFromClientName, resolveOrigin } from "./origin.ts";
 import { readImageInfo } from "./store.ts";
-import type { Mark } from "./types.ts";
+import type { Mark, Rect } from "./types.ts";
 
 const MAX_IMAGE_BYTES = 3.5 * 1024 * 1024;
 const MAX_IMAGE_SIDE = 7000;
@@ -32,7 +32,8 @@ How to read the result:
 - Red means change this.
 - A cross means remove this.
 - An arrow means move this.
-- The text lists steps in the order the reviewer made them: "Step 1", "Step 2" and so on. Each step is one mark plus what the reviewer said. Work through them in that order.
+- The text lists steps in the order the reviewer made them: "Step 1", "Step 2" and so on. A step is one mark plus what the reviewer said, or only what they said. Work through them in that order.
+- A "voice" step has no mark. It is what the reviewer said between marks. Treat it as an instruction at that point in the order.
 - A "mark" step lists the page elements it covers, best match first, as selector, role, text and score. Elements only appear for url captures.
 - The reviewer may speak while they draw. What they said appears as "said:" lines under the step. Spoken words explain the marks.
 - The speech was transcribed on the device. The reviewer may have corrected the text, but it can still mishear code words, names and selectors. Check what was said against the image.
@@ -42,10 +43,14 @@ How to read the result:
 const text = (value: string): CallToolResult => ({ content: [{ type: "text", text: value }] });
 const toolError = (value: string): CallToolResult => ({ ...text(value), isError: true });
 
-const rect = (r: Mark["bbox"]) => `${r.x},${r.y} ${r.w}x${r.h}`;
+const rect = (r: Rect) => `${r.x},${r.y} ${r.w}x${r.h}`;
 
 const describeMark = (mark: Mark) => {
-  const lines = [`Step ${mark.step}: ${mark.kind}, bbox ${rect(mark.bbox)}, ${mark.strokeIds.length} stroke(s)`];
+  const lines = [
+    mark.bbox === null
+      ? `Step ${mark.step}: voice`
+      : `Step ${mark.step}: ${mark.kind}, bbox ${rect(mark.bbox)}, ${mark.strokeIds.length} stroke(s)`,
+  ];
   for (const e of mark.elements.slice(0, TOP_ELEMENTS)) {
     lines.push(`  - ${e.selector} (${e.role}) "${e.text}" score ${e.score.toFixed(2)}`);
   }
@@ -104,7 +109,7 @@ export const startMcp = async (config: Config) => {
     const image = await imageFor(files.annotated, outDir);
     const { marks, strokes, unplacedSpeech } = item.review;
     const lines = [
-      `Review ${item.id} "${item.title}" is done: ${strokes.length} stroke(s), ${marks.length} mark(s).`,
+      `Review ${item.id} "${item.title}" is done: ${strokes.length} stroke(s), ${marks.length} step(s).`,
       ...[...marks].sort((a, b) => a.step - b.step).map(describeMark),
       ...(unplacedSpeech.length > 0
         ? ["Spoken notes (not tied to a mark):", ...unplacedSpeech.map((t) => `  - "${t}"`)]

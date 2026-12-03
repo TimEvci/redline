@@ -67,7 +67,15 @@ const matchElements = (bbox: Rect, imageSize: Size, elements: Element[]): Matche
     .map(({ el, score }) => ({ ...el, score: Math.round(score * 100) / 100 }));
 };
 
-const buildMark = (group: Stroke[], elements: Element[], imageSize: Size, speech: string[], step: number): Mark => {
+type PlacedMark = Mark & { bbox: Rect };
+
+const buildMark = (
+  group: Stroke[],
+  elements: Element[],
+  imageSize: Size,
+  speech: string[],
+  step: number,
+): PlacedMark => {
   const bbox = union(group.map((s) => s.bbox));
   const kind = bbox.x >= imageSize.w ? "margin" : "mark";
   return {
@@ -91,14 +99,17 @@ export const computeMarks = (strokes: Stroke[], elements: Element[], imageSize: 
 export const marksFromSteps = (steps: StepInput[], strokes: Stroke[], elements: Element[], imageSize: Size): Mark[] => {
   const byId = new Map(strokes.map((s) => [s.id, s]));
   const used = new Set(steps.flatMap((s) => s.strokeIds));
-  const given = steps.map((step, i) =>
-    buildMark(
-      step.strokeIds.flatMap((id) => byId.get(id) ?? []),
-      elements,
-      imageSize,
-      step.speech,
-      i + 1,
-    ),
+  const given = steps.map(
+    (step, i): Mark =>
+      step.strokeIds.length === 0
+        ? { step: i + 1, strokeIds: [], bbox: null, kind: "voice", elements: [], speech: step.speech }
+        : buildMark(
+            step.strokeIds.flatMap((id) => byId.get(id) ?? []),
+            elements,
+            imageSize,
+            step.speech,
+            i + 1,
+          ),
   );
   const leftover = strokes.filter((s) => !used.has(s.id));
   return [...given, ...computeMarks(leftover, elements, imageSize, given.length + 1)];

@@ -58,12 +58,11 @@ struct ReviewBody: Codable, Sendable {
     let strokes: [Stroke]
     let speech: [SpeechSegment]?
     let steps: [StepBody]?
-    let notes: [String]?
 }
 
 struct Mark: Codable, Sendable {
     let strokeIds: [String]
-    let bbox: Rect
+    let bbox: Rect?
     let kind: String
 }
 

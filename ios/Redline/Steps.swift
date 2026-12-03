@@ -86,11 +86,14 @@ enum StepGrouping {
 }
 
 struct Step: Identifiable {
+    enum Kind { case mark, voice }
+
     let id: UUID
-    let number: Int
+    let kind: Kind
+    var number: Int
     let strokeIDs: [UUID]
     let strokeIndexes: [Int]
-    let rect: CGRect
+    let rect: CGRect?
     let start: Date
     let end: Date
     let spoken: [SpokenSegment]
@@ -98,14 +101,11 @@ struct Step: Identifiable {
     let edited: Bool
     var time: TimeInterval = 0
 
-    var summary: String { strokeIDs.count == 1 ? "1 stroke" : "\(strokeIDs.count) strokes" }
-}
+    var strokeSummary: String { strokeIDs.count == 1 ? "1 stroke" : "\(strokeIDs.count) strokes" }
 
-struct GeneralNote: Identifiable {
-    let segment: SpokenSegment
-    let text: String
-
-    var id: SpokenSegment { segment }
+    var words: [String] {
+        lines.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+    }
 }
 
 struct StepBody: Codable, Sendable {
@@ -116,14 +116,30 @@ struct StepBody: Codable, Sendable {
 struct SendPlan {
     let strokeIDs: [UUID]
     let steps: [StepBody]
-    let notes: [String]
+}
+
+enum VoiceGrouping {
+    static let joinGap: TimeInterval = 4
+
+    static func groups(_ segments: [SpokenSegment], markStarts: [Date]) -> [[SpokenSegment]] {
+        var out: [[SpokenSegment]] = []
+        for segment in segments.sorted(by: { ($0.start, $0.end) < ($1.start, $1.end) }) {
+            if let previous = out.last?.last,
+               segment.start.timeIntervalSince(previous.end) <= joinGap,
+               !markStarts.contains(where: { $0 > previous.end && $0 < segment.start }) {
+                out[out.count - 1].append(segment)
+            } else {
+                out.append([segment])
+            }
+        }
+        return out
+    }
 }
 
 @MainActor
 @Observable
 final class StepsModel {
     private(set) var steps: [Step] = []
-    private(set) var general: [GeneralNote] = []
     private(set) var drawing = PKDrawing()
     private(set) var timeline: ReplayTimeline?
     private(set) var revision = 0
@@ -134,8 +150,9 @@ final class StepsModel {
     @ObservationIgnored private var ledger = StrokeLedger()
     @ObservationIgnored private var ids: [UUID] = []
     @ObservationIgnored private var overrides: [UUID: [String]] = [:]
-    @ObservationIgnored private var generalEdits: [SpokenSegment: String] = [:]
     @ObservationIgnored private var dismissed: [UUID: Set<SpokenSegment>] = [:]
+    @ObservationIgnored private var dismissedVoice: Set<SpokenSegment> = []
+    @ObservationIgnored private var voiceIDs: [SpokenSegment: UUID] = [:]
 
     func configure(pixelWidth: CGFloat) {
         self.pixelWidth = pixelWidth
@@ -157,13 +174,19 @@ final class StepsModel {
         rebuild()
     }
 
-    func setGeneral(_ text: String, for note: GeneralNote) {
-        generalEdits[note.segment] = text
-        rebuild()
+    func dismiss(_ step: Step) {
+        switch step.kind {
+        case .mark:
+            dismissed[step.id] = Set(step.spoken)
+        case .voice:
+            dismissedVoice.formUnion(step.spoken)
+            rebuild()
+        }
     }
 
-    func dismiss(_ step: Step) {
-        dismissed[step.id] = Set(step.spoken)
+    func restore(_ step: Step) {
+        dismissedVoice.subtract(step.spoken)
+        rebuild()
     }
 
     func drawing(without step: Step) -> PKDrawing {
@@ -173,13 +196,13 @@ final class StepsModel {
     }
 
     func plan() -> SendPlan {
-        func clean(_ lines: [String]) -> [String] {
-            lines.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
-        }
-        return SendPlan(
+        SendPlan(
             strokeIDs: ids,
-            steps: steps.map { StepBody(strokeIds: $0.strokeIDs.map(\.uuidString), speech: clean($0.lines)) },
-            notes: clean(general.map(\.text))
+            steps: steps.compactMap { step in
+                let words = step.words
+                if step.kind == .voice, words.isEmpty { return nil }
+                return StepBody(strokeIds: step.strokeIDs.map(\.uuidString), speech: words)
+            }
         )
     }
 
@@ -195,13 +218,6 @@ final class StepsModel {
         revision += 1
         let strokes = drawing.strokes
         ids = ledger.ids(for: strokes)
-        guard !strokes.isEmpty else {
-            steps = []
-            general = []
-            timeline = nil
-            selectedID = nil
-            return
-        }
 
         let k = CanvasLayout.scale(forPixelWidth: pixelWidth)
         let infos = strokes.enumerated().map { index, stroke in
@@ -222,34 +238,60 @@ final class StepsModel {
             .sorted { (infos[$0[0]].start, $0[0]) < (infos[$1[0]].start, $1[0]) }
 
         let alive = Set(ids)
-        let hidden = Set(dismissed.filter { !alive.contains($0.key) }.flatMap(\.value))
+        let hidden = Set(dismissed.filter { !alive.contains($0.key) }.flatMap(\.value)).union(dismissedVoice)
         let usable = segments.filter { !hidden.contains($0) }
         let attached = StepGrouping.assign(segments: usable, times: groups.map { group in group.map { infos[$0].start } })
 
-        var built: [Step] = groups.enumerated().map { number, group in
+        let marks: [Step] = groups.enumerated().map { number, group in
             let members = group.map { infos[$0] }
             let spoken = attached.placed[number].map { usable[$0] }
-            let detected = spoken.map(\.text)
             let rect = members.dropFirst().reduce(members[0].rect) { $0.union($1.rect) }
             let override = overrides[members[0].id]
             return Step(
                 id: members[0].id,
-                number: number + 1,
+                kind: .mark,
+                number: 0,
                 strokeIDs: members.map(\.id),
                 strokeIndexes: members.map(\.index),
                 rect: rect,
                 start: members.map(\.start).min() ?? members[0].start,
                 end: members.map(\.end).max() ?? members[0].end,
                 spoken: spoken,
-                lines: override ?? detected,
+                lines: override ?? spoken.map(\.text),
                 edited: override != nil
             )
         }
-        general = attached.unplaced.map { usable[$0] }.map { GeneralNote(segment: $0, text: generalEdits[$0] ?? $0.text) }
 
-        let replay = ReplayTimeline(strokes: strokes, infos: infos.map { ($0.start, $0.end) }, steps: built, general: general)
+        let voices: [Step] = VoiceGrouping.groups(attached.unplaced.map { usable[$0] }, markStarts: marks.map(\.start))
+            .map { spoken in
+                let first = spoken[0]
+                let id = voiceIDs[first] ?? UUID()
+                voiceIDs[first] = id
+                let override = overrides[id]
+                return Step(
+                    id: id,
+                    kind: .voice,
+                    number: 0,
+                    strokeIDs: [],
+                    strokeIndexes: [],
+                    rect: nil,
+                    start: first.start,
+                    end: spoken.map(\.end).max() ?? first.end,
+                    spoken: spoken,
+                    lines: override ?? spoken.map(\.text),
+                    edited: override != nil
+                )
+            }
+
+        var built = (marks + voices).sorted { a, b in
+            if a.start != b.start { return a.start < b.start }
+            return a.kind == .mark && b.kind == .voice
+        }
+        for i in built.indices { built[i].number = i + 1 }
+
+        let replay = built.isEmpty ? nil : ReplayTimeline(strokes: strokes, infos: infos.map { ($0.start, $0.end) }, steps: built)
         timeline = replay
-        if let origin = replay.origin {
+        if let replay, let origin = replay.origin {
             for i in built.indices {
                 built[i].time = replay.clock.replay(forReal: max(0, built[i].start.timeIntervalSince(origin)))
             }

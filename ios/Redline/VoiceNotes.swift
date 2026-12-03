@@ -154,6 +154,13 @@ final class VoiceNotes {
     func inject(_ segments: [SpokenSegment]) {
         spoken.append(contentsOf: segments)
     }
+
+    func debugShow(_ phase: VoicePhase, settled: String = "", volatile: String = "", level: Double = 0) {
+        self.phase = phase
+        settledText = settled
+        volatileText = volatile
+        self.level = level
+    }
     #endif
 
     private func start() async {

@@ -58,8 +58,8 @@ export type ReviewBody = {
 export type Mark = {
   step: number;
   strokeIds: string[];
-  bbox: Rect;
-  kind: "mark" | "margin";
+  bbox: Rect | null;
+  kind: "mark" | "margin" | "voice";
   elements: MatchedElement[];
   speech: string[];
 };
@@ -145,9 +145,10 @@ const parseSteps = (v: unknown, strokes: Stroke[]): StepInput[] | null => {
   const seen = new Set<string>();
   const out: StepInput[] = [];
   for (const step of v) {
-    if (!isRecord(step) || !Array.isArray(step.strokeIds) || step.strokeIds.length === 0) return null;
+    if (!isRecord(step) || !Array.isArray(step.strokeIds)) return null;
     const speech = parseLines(step.speech ?? [], SPEECH_MAX);
     if (!speech) return null;
+    if (step.strokeIds.length === 0 && speech.length === 0) return null;
     const strokeIds: string[] = [];
     for (const id of step.strokeIds) {
       if (typeof id !== "string" || !known.has(id) || seen.has(id)) return null;

@@ -24,7 +24,7 @@ Send an image or a URL to the user's iPad. They draw on it with Apple Pencil in 
    - arrow: move this
    - handwriting on the page: read it from the image
    - legacy: an older app may send a circled number that points to a note in the right margin
-5. The user may also talk while they draw. Marks come back as numbered steps ("Step 1", "Step 2") in the order the user drew them. Spoken text appears as `said:` lines under its step, and in `review.json` as `speech` and `step` on each mark. Text that fits no step is in `unplacedSpeech`. The words explain the marks. The device transcribes them and the user may have edited them. They can still hold mishearings of code words, so check them against the image.
+5. The user may also talk while they draw. Marks come back as numbered steps ("Step 1", "Step 2") in the order the user drew and spoke. A `voice` step (`bbox: null`, no strokes) is what the user said between marks. Treat it as an instruction at that point in the order. Spoken text appears as `said:` lines under its step, and in `review.json` as `speech` and `step` on each mark. Text that fits no step is in `unplacedSpeech`. The words explain the marks. The device transcribes them and the user may have edited them. They can still hold mishearings of code words, so check them against the image.
 6. List each step and what you will do about it. Then act. If a step is unclear, ask the user.
 
 MCP clients can call `request_review` from `redline mcp` instead of running the command. Pass `link` when you have a URL back to the conversation.

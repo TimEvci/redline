@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { computeMarks } from "../src/marks.ts";
+import { computeMarks, marksFromSteps } from "../src/marks.ts";
 import type { Element, Rect, Stroke } from "../src/types.ts";
 
 const size = { w: 1000, h: 1000 };
@@ -90,5 +90,26 @@ describe("matching", () => {
     const [mark] = computeMarks([stroke("s", { x: 950, y: 100, w: 400, h: 50 })], [edge], size);
     expect(mark?.elements[0]?.selector).toBe("#edge");
     expect(mark?.elements[0]?.score).toBe(1);
+  });
+});
+
+describe("steps", () => {
+  test("a step with no strokes is a voice mark in the given order", () => {
+    const strokes = [stroke("a", { x: 0, y: 0, w: 10, h: 10 }), stroke("b", { x: 500, y: 500, w: 10, h: 10 })];
+    const marks = marksFromSteps(
+      [
+        { strokeIds: [], speech: ["first"] },
+        { strokeIds: ["a"], speech: [] },
+      ],
+      strokes,
+      [],
+      { w: 1000, h: 1000 },
+    );
+    expect(marks.map((m) => [m.step, m.kind, m.bbox, m.strokeIds])).toEqual([
+      [1, "voice", null, []],
+      [2, "mark", { x: 0, y: 0, w: 10, h: 10 }, ["a"]],
+      [3, "mark", { x: 500, y: 500, w: 10, h: 10 }, ["b"]],
+    ]);
+    expect(marks[0]?.speech).toEqual(["first"]);
   });
 });

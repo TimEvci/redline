@@ -289,6 +289,46 @@ describe("steps", () => {
     expect(review.speech.map((s) => s.text)).toEqual(["raw"]);
   });
 
+  test("a step with speech and no strokes is a voice mark", async () => {
+    const id = await newItem();
+    const res = await post(`${base}/api/items/${id}/review`, {
+      ...big({}),
+      steps: [
+        { strokeIds: [], speech: ["start with the header"] },
+        { strokeIds: ["a"], speech: [] },
+        { strokeIds: [], speech: ["then the footer", "and the spacing"] },
+      ],
+      notes: ["an old note"],
+    });
+    expect(res.status).toBe(200);
+    const review = (await res.json()) as Review;
+    expect(review.marks.slice(0, 3).map((m) => [m.step, m.kind, m.bbox])).toEqual([
+      [1, "voice", null],
+      [2, "mark", { x: 10, y: 10, w: 5, h: 5 }],
+      [3, "voice", null],
+    ]);
+    expect(review.marks[2]).toMatchObject({
+      strokeIds: [],
+      elements: [],
+      speech: ["then the footer", "and the spacing"],
+    });
+    expect(review.marks.map((m) => m.step)).toEqual([1, 2, 3, 4, 5, 6]);
+    expect(review.unplacedSpeech).toEqual(["an old note"]);
+  });
+
+  test("a voice-only review is accepted", async () => {
+    const id = await newItem();
+    const res = await post(`${base}/api/items/${id}/review`, {
+      ...reviewBody([]),
+      steps: [{ strokeIds: [], speech: ["looks good, ship it"] }],
+    });
+    expect(res.status).toBe(200);
+    const review = (await res.json()) as Review;
+    expect(review.marks).toEqual([
+      { step: 1, strokeIds: [], bbox: null, kind: "voice", elements: [], speech: ["looks good, ship it"] },
+    ]);
+  });
+
   test("bad steps return 400", async () => {
     const id = await newItem();
     const bad: unknown[] = [

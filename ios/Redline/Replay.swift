@@ -91,16 +91,18 @@ struct ReplayTimeline {
     private let items: [Item]
     private let captions: [Caption]
     private let stepStarts: [(id: UUID, offset: Double)]
+    private let starts: [Double]
 
     var total: Double { clock.total }
 
-    init(strokes: [PKStroke], infos: [(start: Date, end: Date)], steps: [Step], general: [GeneralNote]) {
-        let origin = infos.map(\.start).min()
+    init(strokes: [PKStroke], infos: [(start: Date, end: Date)], steps: [Step]) {
+        let origin = (infos.map(\.start) + steps.map(\.start) + steps.flatMap { $0.spoken.map(\.start) }).min()
         self.origin = origin
         guard let origin else {
             items = []
             captions = []
             stepStarts = []
+            starts = []
             clock = ReplayClock(intervals: [])
             return
         }
@@ -129,15 +131,15 @@ struct ReplayTimeline {
                 }
             }
         }
-        for note in general where !clean(note.text).isEmpty {
-            found.append(Caption(text: clean(note.text), start: offset(note.segment.start), end: offset(note.segment.end) + tail))
-        }
         captions = found.sorted { $0.start < $1.start }
         stepStarts = steps.map { (id: $0.id, offset: offset($0.start)) }
+        starts = stepStarts.map(\.offset)
 
         let intervals = items.map { (start: $0.start, end: $0.end) } + captions.map { (start: $0.start, end: $0.end) }
         clock = ReplayClock(intervals: intervals)
     }
+
+    var stepTimes: [Double] { starts.map { clock.replay(forReal: $0) } }
 
     func strokes(at indexes: [Int]) -> [PKStroke] { indexes.map { items[$0].stroke } }
 
@@ -190,6 +192,7 @@ final class ReplayModel {
     private(set) var available = false
     private(set) var caption: String?
     private(set) var currentStepID: UUID?
+    private(set) var ticks: [Double] = []
 
     @ObservationIgnored weak var canvas: CanvasModel?
     @ObservationIgnored private var timeline: ReplayTimeline?
@@ -201,13 +204,20 @@ final class ReplayModel {
     func load(_ timeline: ReplayTimeline?) {
         self.timeline = timeline
         total = timeline?.total ?? 0
+        ticks = timeline?.stepTimes ?? []
         available = timeline != nil
         playhead = min(playhead, total)
         if timeline == nil { stop() } else if mode != .off { render() }
     }
 
     func toggle() {
-        if mode == .playing { stop() } else { play() }
+        if mode == .playing { pause() } else { play() }
+    }
+
+    func pause() {
+        stopLink()
+        guard mode == .playing else { return }
+        mode = .held
     }
 
     func play() {
@@ -278,7 +288,10 @@ final class ReplayModel {
         lastTick = link.timestamp
         playhead = min(total, playhead + delta)
         render()
-        if playhead >= total { stop() }
+        if playhead >= total {
+            stop()
+            playhead = 0
+        }
     }
 
     private func render() {

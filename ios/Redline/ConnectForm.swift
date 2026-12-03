@@ -11,81 +11,110 @@ final class ConnectModel {
         case failure(String)
     }
 
+    private static let timeout: Duration = .seconds(8)
+    private static let hold: Duration = .milliseconds(600)
+
     var url = "" {
-        didSet {
-            test = .idle
-            if autoTest == url {
-                autoTest = nil
-                Task { await runTest() }
-            }
-        }
+        didSet { if url != oldValue { test = .idle } }
     }
     var showScanner = false
     var scanned: String?
     private(set) var test = TestState.idle
-    @ObservationIgnored private var testedURL = ""
-    @ObservationIgnored private var autoTest: String?
+    private(set) var connecting = false
+    @ObservationIgnored var onConnected: ((String) async -> Void)?
+    #if DEBUG
+    @ObservationIgnored var debugHold: Double = 0
+    #endif
 
     var trimmed: String { url.trimmingCharacters(in: .whitespacesAndNewlines) }
 
-    var canContinue: Bool {
-        if case .success = test { return testedURL == trimmed }
+    var isConnected: Bool {
+        if case .success = test { return true }
         return false
     }
 
     func load(_ initial: String) async {
         url = initial
-        if !initial.isEmpty { await runTest() }
+        guard !trimmed.isEmpty else { return }
+        _ = await check(trimmed, quiet: true)
     }
 
     func applyScan() {
         guard let target = scanned else { return }
         scanned = nil
-        if target == url {
-            Task { await runTest() }
-        } else {
-            autoTest = target
-            url = target
+        connect(to: target, fromLink: true)
+    }
+
+    func connect(to target: String? = nil, fromLink: Bool = false) {
+        if let target { url = target }
+        Task { await submit(fromLink: fromLink) }
+    }
+
+    func submit(fromLink: Bool = false) async {
+        let candidate = trimmed
+        guard !candidate.isEmpty, !connecting else { return }
+        connecting = true
+        defer { connecting = false }
+        guard await check(candidate, quiet: false, fromLink: fromLink) else { return }
+        var hold = Self.hold
+        #if DEBUG
+        if debugHold > 0 { hold = .seconds(debugHold) }
+        #endif
+        try? await Task.sleep(for: hold)
+        guard candidate == trimmed, isConnected else { return }
+        await onConnected?(candidate)
+    }
+
+    private func check(_ candidate: String, quiet: Bool, fromLink: Bool = false) async -> Bool {
+        test = .testing
+        do {
+            let health = try await Self.health(candidate)
+            guard candidate == trimmed else { return false }
+            test = .success("Connected \u{00B7} \(health.name) \(health.version)")
+            if !quiet { Haptics.success() }
+            return true
+        } catch {
+            guard candidate == trimmed else { return false }
+            let host = URL(string: candidate)?.host() ?? candidate
+            let message = fromLink
+                ? "Couldn\u{2019}t reach \(host). Check that Redline is running on your Mac, then try again."
+                : Plain.message(error)
+            test = .failure(message)
+            if !quiet { Haptics.error() }
+            return false
         }
     }
 
-    func runTest() async {
-        let candidate = trimmed
-        guard !candidate.isEmpty else { return }
-        test = .testing
-        do {
-            let health = try await Api(base: candidate).health()
-            guard candidate == trimmed else { return }
-            testedURL = candidate
-            test = .success("Connected \u{00B7} \(health.name) \(health.version)")
-        } catch {
-            guard candidate == trimmed else { return }
-            test = .failure(Plain.message(error))
+    private static func health(_ base: String) async throws -> Health {
+        try await withThrowingTaskGroup(of: Health.self) { group in
+            group.addTask { try await Api(base: base).health() }
+            group.addTask {
+                try await Task.sleep(for: timeout)
+                throw URLError(.timedOut)
+            }
+            defer { group.cancelAll() }
+            guard let first = try await group.next() else { throw URLError(.timedOut) }
+            return first
         }
     }
 }
 
 struct ConnectForm: View {
     @Bindable var model: ConnectModel
+    var inlineConnect = true
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Space.s24) {
-            if ScannerSupport.showButton {
-                VStack(alignment: .leading, spacing: Space.s16) {
-                    Button { model.showScanner = true } label: {
-                        Label("Scan pairing code", systemImage: "qrcode.viewfinder")
-                    }
-                    .buttonStyle(SecondaryButtonStyle(fullWidth: true))
-                    field
-                }
-            } else {
-                field
-            }
+        VStack(alignment: .leading, spacing: Space.s16) {
             VStack(alignment: .leading, spacing: Space.s12) {
-                Button { Task { await model.runTest() } } label: { Text("Test connection") }
-                    .buttonStyle(SecondaryButtonStyle(fullWidth: true))
-                    .disabled(model.trimmed.isEmpty || model.test == .testing)
-                result
+                LabeledField(label: "Server address", placeholder: "https://mac.example.ts.net/redline", text: $model.url)
+                    .onSubmit { model.connect() }
+                status
+                    .animation(.easeOut(duration: 0.2), value: model.test)
+            }
+            if inlineConnect {
+                Button { model.connect() } label: { Text("Connect") }
+                    .buttonStyle(SecondaryButtonStyle(isLoading: model.test == .testing, fullWidth: true))
+                    .disabled(model.trimmed.isEmpty || model.connecting)
             }
         }
         .sheet(isPresented: $model.showScanner, onDismiss: model.applyScan) {
@@ -93,17 +122,13 @@ struct ConnectForm: View {
         }
     }
 
-    private var field: some View {
-        LabeledField(label: "Server address", placeholder: "https://mac.example.ts.net/redline", text: $model.url)
-    }
-
     @ViewBuilder
-    private var result: some View {
+    private var status: some View {
         switch model.test {
         case .idle:
             EmptyView()
         case .testing:
-            line("Testing\u{2026}", Theme.textTertiary)
+            line("Connecting\u{2026}", Theme.textTertiary)
         case .success(let text):
             line(text, Theme.success)
         case .failure(let text):
@@ -116,9 +141,10 @@ struct ConnectForm: View {
             Circle().fill(color).frame(width: 6, height: 6)
             Text(text)
                 .font(.subheadline)
-                .foregroundStyle(Theme.textSecondary)
+                .foregroundStyle(color)
                 .fixedSize(horizontal: false, vertical: true)
         }
+        .transition(.opacity)
         .accessibilityElement(children: .combine)
     }
 }

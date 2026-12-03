@@ -55,7 +55,7 @@ A status always shows a dot and a word, never color alone.
 
 ## Motion and haptics
 
-- Motion shows a state change only, in 150 to 250 ms, with `.snappy` or `.easeOut`. There are no idle animations, except the one-time draw-on of the empty-state stroke.
+- Motion shows a state change only, in 150 to 250 ms, with `.snappy` or `.easeOut`. There are no idle animations, except the one-time draw-on of the empty-state stroke. The mic never pulses or blinks: the voice pill moves only with the real input level.
 - Zoom uses UIScrollView physics. Double-tap toggles between fit and 2x around the tap point.
 - Haptics: `.selection` when you open a review, `.success` when Send works, `.error` when it fails, and a light impact on undo and redo.
 - Respect Reduce Motion. Swap motion for a cross-fade.
@@ -67,6 +67,9 @@ A status always shows a dot and a word, never color alone.
 - **Ask card:** the review title (serif) and note on `surface` at 14 radius. It sits above the canvas and collapses to one line when the note is long.
 - **Item row:** a 56 pt thumbnail, the title, the note (2 lines), and a meta line with the status and relative time.
 - **Empty state:** the Redline stroke drawn once (trim animation), a serif headline, one sentence, and one next action.
+- **Voice pill:** a 48 pt `surface` circle with a `mic` at the bottom of the canvas. While listening it opens into a capsule: a `text` circle with three level bars, the live transcript, and a stop symbol. No red.
+- **Step row:** the words first (`.subheadline`, `text`), then a meta line ("2 strokes · 0:04" or "Voice · 0:12"). A mark step has a filled `text` number circle; a voice step has a hollow one. A selected row shows mic, keyboard and delete actions. The same graphite numbers sit on the page at the top right of each mark.
+- **Tool palette:** hidden by default. The red pen draws from the first touch. The nav toggle shows the system palette, and closing it arms the red pen again.
 - **Skeleton:** rows with a `surface` fill and a gentle opacity pulse. Never a centred spinner.
 
 ## Icon

@@ -38,8 +38,9 @@ final class CanvasModel {
     private(set) var canUndo = false
     private(set) var canRedo = false
     private(set) var revision = 0
+    private(set) var toolsVisible = false
     @ObservationIgnored weak var badgeHost: UIView?
-    @ObservationIgnored private var badges: [UIView] = []
+    @ObservationIgnored private var badges: [UUID: StepBadge] = [:]
     @ObservationIgnored private var badgesHidden = false
     @ObservationIgnored var overlay: OverlayLayer?
     @ObservationIgnored var catcher: PencilCatcher?
@@ -47,8 +48,11 @@ final class CanvasModel {
     @ObservationIgnored var editable = true
     @ObservationIgnored var onBeginDrawing: (() -> Void)?
     @ObservationIgnored var onReplayTouch: (() -> Void)?
-    @ObservationIgnored var speech: [SpokenSegment] = [] {
-        didSet { layoutBadges() }
+    @ObservationIgnored var picker: PKToolPicker?
+    @ObservationIgnored var pen: PKToolPickerItem?
+    @ObservationIgnored var reduceMotion = false
+    @ObservationIgnored var zoomScale: CGFloat = 1 {
+        didSet { badges.values.forEach { $0.zoom = zoomScale } }
     }
 
     func refresh() {
@@ -56,44 +60,44 @@ final class CanvasModel {
         hasDrawing = !canvas.drawing.strokes.isEmpty
         canUndo = canvas.undoManager?.canUndo ?? false
         canRedo = canvas.undoManager?.canRedo ?? false
-        layoutBadges()
     }
 
-    private func layoutBadges() {
-        badges.forEach { $0.removeFromSuperview() }
-        badges = []
-        guard let host = badgeHost, !speech.isEmpty else { return }
-        let strokes = canvas.drawing.strokes
-        var perAnchor: [Int: Int] = [:]
-        for segment in speech {
-            let anchor = strokes.enumerated()
-                .filter { $0.element.path.creationDate <= segment.end }
-                .max { $0.element.path.creationDate < $1.element.path.creationDate }
-            guard let anchor else { continue }
-            let n = perAnchor[anchor.offset, default: 0]
-            perAnchor[anchor.offset] = n + 1
-            let size: CGFloat = 24
-            let bounds = anchor.element.renderBounds
-            let x = min(max(4, bounds.maxX + 4 + CGFloat(n) * (size + 4)), host.bounds.width - size - 4)
-            let y = min(max(4, bounds.minY - size - 4), host.bounds.height - size - 4)
-            let badge = UIView(frame: CGRect(x: x, y: y, width: size, height: size))
-            badge.backgroundColor = Theme.surfaceUI
-            badge.layer.cornerRadius = size / 2
-            badge.layer.borderWidth = 1
-            badge.layer.borderColor = Theme.separatorUI.resolvedColor(with: host.traitCollection).cgColor
-            badge.isUserInteractionEnabled = false
-            badge.isHidden = badgesHidden
-            badge.isAccessibilityElement = false
-            let icon = UIImageView(image: UIImage(
-                systemName: "bubble.left.fill",
-                withConfiguration: UIImage.SymbolConfiguration(pointSize: 11, weight: .semibold)
-            ))
-            icon.tintColor = Theme.textSecondaryUI
-            icon.contentMode = .center
-            icon.frame = badge.bounds
-            badge.addSubview(icon)
-            host.addSubview(badge)
-            badges.append(badge)
+    func setTools(_ visible: Bool) {
+        guard let picker else { return }
+        if visible { canvas.becomeFirstResponder() }
+        picker.setVisible(visible, forFirstResponder: canvas)
+        toolsDidChange(visible)
+    }
+
+    func toolsDidChange(_ visible: Bool) {
+        if !visible, let pen { picker?.selectedToolItem = pen }
+        if toolsVisible != visible { toolsVisible = visible }
+    }
+
+    func showBadges(_ marks: [(id: UUID, number: Int, rect: CGRect)]) {
+        guard let host = badgeHost else { return }
+        let live = Set(marks.map(\.id))
+        for (id, badge) in badges where !live.contains(id) {
+            badge.removeFromSuperview()
+            badges[id] = nil
+        }
+        for mark in marks {
+            let point = CGPoint(
+                x: min(max(mark.rect.maxX, 12), host.bounds.width - 12),
+                y: min(max(mark.rect.minY, 12), host.bounds.height - 12)
+            )
+            if let badge = badges[mark.id] {
+                badge.number = mark.number
+                badge.center = point
+            } else {
+                let badge = StepBadge(number: mark.number)
+                badge.center = point
+                badge.zoom = zoomScale
+                badge.isHidden = badgesHidden
+                host.addSubview(badge)
+                badges[mark.id] = badge
+                badge.pop(reduceMotion: reduceMotion)
+            }
         }
     }
 
@@ -133,6 +137,7 @@ final class CanvasModel {
     }
 
     func beginReplay() {
+        setTools(false)
         overlay?.hide()
         overlayMode = .replay
         canvas.isUserInteractionEnabled = false
@@ -156,7 +161,58 @@ final class CanvasModel {
 
     private func setBadgesHidden(_ hidden: Bool) {
         badgesHidden = hidden
-        badges.forEach { $0.isHidden = hidden }
+        badges.values.forEach { $0.isHidden = hidden }
+    }
+}
+
+@MainActor
+final class StepBadge: UIView {
+    private static let size: CGFloat = 20
+    private let label = UILabel()
+    private var popped = false
+
+    var number: Int {
+        didSet { label.text = "\(number)" }
+    }
+
+    var zoom: CGFloat = 1 {
+        didSet { applyScale(1) }
+    }
+
+    init(number: Int) {
+        self.number = number
+        super.init(frame: CGRect(x: 0, y: 0, width: Self.size, height: Self.size))
+        backgroundColor = Theme.light(Theme.textUI)
+        layer.cornerRadius = Self.size / 2
+        isUserInteractionEnabled = false
+        isAccessibilityElement = false
+        label.text = "\(number)"
+        label.textColor = .white
+        label.textAlignment = .center
+        let base = UIFont.preferredFont(forTextStyle: .caption2)
+        label.font = UIFont.monospacedDigitSystemFont(ofSize: base.pointSize, weight: .bold)
+        label.adjustsFontSizeToFitWidth = true
+        label.minimumScaleFactor = 0.6
+        label.frame = bounds.insetBy(dx: 2, dy: 0)
+        addSubview(label)
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    private func applyScale(_ factor: CGFloat) {
+        let s = factor / max(zoom, 0.01)
+        transform = CGAffineTransform(scaleX: s, y: s)
+    }
+
+    func pop(reduceMotion: Bool) {
+        guard !popped else { return }
+        popped = true
+        alpha = 0
+        if !reduceMotion { applyScale(0.6) }
+        UIView.animate(withDuration: 0.18, delay: 0, options: [.curveEaseOut, .allowUserInteraction]) {
+            self.alpha = 1
+            self.applyScale(1)
+        }
     }
 }
 
@@ -328,11 +384,9 @@ struct CanvasView: UIViewRepresentable {
             picker.selectedToolItem = pen
             picker.colorUserInterfaceStyle = .light
             picker.addObserver(canvas)
-            context.coordinator.picker = picker
-            DispatchQueue.main.async {
-                canvas.becomeFirstResponder()
-                picker.setVisible(true, forFirstResponder: canvas)
-            }
+            picker.addObserver(context.coordinator)
+            model.picker = picker
+            model.pen = pen
         }
 
         scroll.addSubview(container)
@@ -358,15 +412,14 @@ struct CanvasView: UIViewRepresentable {
     }
 
     static func dismantleUIView(_ uiView: ZoomScrollView, coordinator: Coordinator) {
-        coordinator.picker?.setVisible(false, forFirstResponder: coordinator.model.canvas)
+        coordinator.model.picker?.setVisible(false, forFirstResponder: coordinator.model.canvas)
     }
 
     @MainActor
-    final class Coordinator: NSObject, UIScrollViewDelegate, UIGestureRecognizerDelegate, PKCanvasViewDelegate {
+    final class Coordinator: NSObject, UIScrollViewDelegate, UIGestureRecognizerDelegate, PKCanvasViewDelegate, PKToolPickerObserver {
         let model: CanvasModel
         var container: UIView?
         var scroll: UIScrollView?
-        var picker: PKToolPicker?
         private var lastBounds: CGSize = .zero
         private var fitted = false
 
@@ -378,10 +431,13 @@ struct CanvasView: UIViewRepresentable {
 
         func canvasViewDidBeginUsingTool(_ canvasView: PKCanvasView) { model.onBeginDrawing?() }
 
+        func toolPickerVisibilityDidChange(_ toolPicker: PKToolPicker) { model.toolsDidChange(toolPicker.isVisible) }
+
         func scrollViewDidZoom(_ scrollView: UIScrollView) {
             center()
             publishFit()
             model.overlay?.zoom = scrollView.zoomScale
+            model.zoomScale = scrollView.zoomScale
         }
 
         func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
@@ -413,6 +469,7 @@ struct CanvasView: UIViewRepresentable {
             scroll.minimumZoomScale = fit
             scroll.maximumZoomScale = fit * 4
             if wasAtFit { scroll.zoomScale = fit }
+            model.zoomScale = scroll.zoomScale
             fitted = true
             center()
             publishFit()

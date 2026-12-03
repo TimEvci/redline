@@ -15,10 +15,11 @@ struct StepsPanel: View {
     var toast: Toast?
     let onSelect: (UUID) -> Void
     let onDelete: (UUID) -> Void
-
-    private var isEmpty: Bool { steps.steps.isEmpty && steps.general.isEmpty }
+    let onPlay: () -> Void
 
     private var current: UUID? { replay.currentStepID ?? steps.selectedID ?? steps.steps.last?.id }
+
+    private var focused: UUID? { replay.mode != .off ? replay.currentStepID : steps.selectedID }
 
     private var shown: [Step] {
         compact ? steps.steps.filter { $0.id == current } : steps.steps
@@ -28,12 +29,11 @@ struct StepsPanel: View {
         VStack(spacing: 0) {
             header
             if replay.available {
-                ReplayBar(replay: replay)
+                ReplayBar(replay: replay, onPlay: onPlay)
                     .padding(.horizontal, Space.s8)
-                    .padding(.bottom, Space.s4)
             }
             Divider().overlay(Theme.separator)
-            if isEmpty { empty } else { list }
+            if steps.steps.isEmpty { empty } else { list }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(Theme.surface.ignoresSafeArea(edges: .bottom))
@@ -61,13 +61,13 @@ struct StepsPanel: View {
         }
         .padding(.horizontal, Space.s16)
         .padding(.top, Space.s12)
-        .padding(.bottom, Space.s8)
+        .padding(.bottom, Space.s4)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isHeader)
     }
 
     private var empty: some View {
-        Text("Draw or talk. Steps appear here as you go.")
+        Text("Draw or talk. Each mark and each thing you say becomes a step.")
             .font(.subheadline)
             .foregroundStyle(Theme.textSecondary)
             .multilineTextAlignment(.center)
@@ -79,16 +79,19 @@ struct StepsPanel: View {
         ScrollViewReader { proxy in
             List {
                 ForEach(shown) { step in
+                    let selected = step.id == focused
                     StepRow(
                         step: step,
                         steps: steps,
+                        selected: selected,
                         editable: editable,
                         resay: editable ? resay : nil,
-                        onSelect: { onSelect(step.id) }
+                        onSelect: { onSelect(step.id) },
+                        onDelete: { onDelete(step.id) }
                     )
                     .id(step.id)
                     .listRowInsets(EdgeInsets())
-                    .listRowBackground(step.id == (replay.currentStepID ?? steps.selectedID) ? Theme.surfaceSunken : Theme.surface)
+                    .listRowBackground(selected ? Theme.surfaceSunken : Theme.surface)
                     .listRowSeparatorTint(Theme.separator)
                     .swipeActions(edge: .trailing, allowsFullSwipe: true) {
                         if editable {
@@ -101,23 +104,6 @@ struct StepsPanel: View {
                             Button(role: .destructive) { onDelete(step.id) } label: { Label("Delete step", systemImage: "trash") }
                         }
                     }
-                }
-                if !compact, !steps.general.isEmpty {
-                    Section {
-                        ForEach(steps.general) { note in
-                            GeneralRow(note: note, steps: steps, editable: editable)
-                                .listRowInsets(EdgeInsets())
-                                .listRowBackground(Theme.surface)
-                                .listRowSeparatorTint(Theme.separator)
-                        }
-                    } header: {
-                        Text("General notes")
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(Theme.textSecondary)
-                            .textCase(nil)
-                            .padding(.horizontal, Space.s16)
-                    }
-                    .listSectionSeparator(.hidden)
                 }
             }
             .listStyle(.plain)
@@ -133,127 +119,163 @@ struct StepsPanel: View {
 private struct StepRow: View {
     let step: Step
     let steps: StepsModel
+    let selected: Bool
     let editable: Bool
     let resay: ResayControl?
     let onSelect: () -> Void
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let onDelete: () -> Void
+    @State private var editing = false
+    @FocusState private var focus: Int?
 
-    private var lines: [String] { step.lines.isEmpty ? [""] : step.lines }
+    private var words: String { step.words.joined(separator: "\n") }
+
+    private var meta: String {
+        switch step.kind {
+        case .mark: "\(step.strokeSummary) \u{00B7} \(ClockLabel.text(step.time))"
+        case .voice: "Voice \u{00B7} \(ClockLabel.text(step.time))"
+        }
+    }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Space.s4) {
-            HStack(spacing: Space.s8) {
-                Button(action: onSelect) {
-                    HStack(spacing: Space.s12) {
-                        Text("\(step.number)")
-                            .font(.footnote.weight(.bold))
-                            .monospacedDigit()
-                            .foregroundStyle(Theme.onAccent)
-                            .frame(minWidth: 24, minHeight: 24)
-                            .background(Theme.accent, in: Circle())
-                        Text(step.summary)
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(Theme.text)
-                        Spacer(minLength: Space.s8)
-                        Text(ClockLabel.text(step.time))
-                            .font(.footnote)
-                            .monospacedDigit()
-                            .foregroundStyle(Theme.textTertiary)
-                    }
-                    .frame(minHeight: 44)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Step \(step.number), \(step.summary), at \(ClockLabel.text(step.time))")
-                .accessibilityHint("Highlights this step on the page")
-                if let resay { micButton(resay) }
-            }
+        HStack(alignment: .top, spacing: Space.s12) {
+            number
             VStack(alignment: .leading, spacing: Space.s4) {
-                ForEach(Array(lines.enumerated()), id: \.offset) { index, line in
-                    if editable {
-                        TextField(
-                            "",
-                            text: binding(index),
-                            prompt: Text("Say it or write it").foregroundStyle(Theme.textTertiary),
-                            axis: .vertical
-                        )
-                        .font(.subheadline)
-                        .foregroundStyle(Theme.textSecondary)
-                        .submitLabel(.done)
-                        .frame(minHeight: 28, alignment: .topLeading)
-                    } else if !line.isEmpty {
-                        Text(line)
-                            .font(.subheadline)
-                            .foregroundStyle(Theme.textSecondary)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                }
+                if editing { editor } else { said }
+                metaLine
+                if selected, editable { actions.transition(.opacity) }
             }
-            .padding(.leading, 36)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(.horizontal, Space.s16)
-        .padding(.bottom, Space.s8)
+        .padding(.vertical, Space.s12)
+        .frame(minHeight: 56, alignment: .topLeading)
+        .contentShape(Rectangle())
+        .onTapGesture { if !editing { onSelect() } }
+        .animation(.easeOut(duration: 0.2), value: selected)
+        .onChange(of: selected) { _, now in if !now { editing = false } }
+        .onChange(of: focus) { _, now in if now == nil { editing = false } }
+        .accessibilityElement(children: .contain)
+    }
+
+    private var number: some View {
+        Text("\(step.number)")
+            .font(.footnote.weight(.bold))
+            .monospacedDigit()
+            .foregroundStyle(step.kind == .mark ? Theme.surface : Theme.text)
+            .frame(minWidth: 24, minHeight: 24)
+            .background {
+                if step.kind == .mark {
+                    Circle().fill(Theme.text)
+                } else {
+                    Circle().fill(Theme.surface).overlay(Circle().strokeBorder(Theme.textSecondary, lineWidth: 1.5))
+                }
+            }
+            .accessibilityHidden(true)
+    }
+
+    private var said: some View {
+        Group {
+            if words.isEmpty {
+                Text("No words yet").foregroundStyle(Theme.textTertiary)
+            } else {
+                Text(words).foregroundStyle(Theme.text)
+            }
+        }
+        .font(.subheadline)
+        .lineLimit(selected ? nil : 3)
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Step \(step.number), \(words.isEmpty ? "no words yet" : words), \(meta)")
+        .accessibilityAddTraits(.isButton)
+        .accessibilityHint(step.kind == .mark ? "Highlights this step on the page" : "Selects this step")
+        .accessibilityAction { onSelect() }
+    }
+
+    private var editor: some View {
+        let lines = step.lines.isEmpty ? [""] : step.lines
+        return VStack(alignment: .leading, spacing: Space.s4) {
+            ForEach(Array(lines.enumerated()), id: \.offset) { index, _ in
+                TextField(
+                    "",
+                    text: binding(index),
+                    prompt: Text("Write what you want changed").foregroundStyle(Theme.textTertiary),
+                    axis: .vertical
+                )
+                .font(.subheadline)
+                .foregroundStyle(Theme.text)
+                .submitLabel(.done)
+                .focused($focus, equals: index)
+                .onSubmit { editing = false }
+            }
+        }
+    }
+
+    private var metaLine: some View {
+        HStack(spacing: Space.s4) {
+            if step.kind == .voice { Image(systemName: "waveform") }
+            Text(meta)
+        }
+        .font(.footnote)
+        .monospacedDigit()
+        .foregroundStyle(Theme.textTertiary)
+        .accessibilityHidden(true)
+    }
+
+    private var actions: some View {
+        HStack(spacing: 0) {
+            if let resay {
+                let active = resay.active == step.id
+                actionButton(active ? "stop.fill" : "mic", label: active ? "Stop and keep the new words" : "Say this step again", active: active) {
+                    resay.start(step.id)
+                }
+                .disabled(resay.busy && !active)
+            }
+            actionButton("keyboard", label: "Edit the words") {
+                editing = true
+                focus = 0
+            }
+            actionButton("trash", label: "Delete step \(step.number)", action: onDelete)
+        }
+        .padding(.leading, -Space.s12)
+    }
+
+    private func actionButton(_ symbol: String, label: String, active: Bool = false, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.body)
+                .foregroundStyle(active ? Theme.text : Theme.textSecondary)
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.borderless)
+        .accessibilityLabel(label)
     }
 
     private func binding(_ index: Int) -> Binding<String> {
         Binding(
             get: { index < step.lines.count ? step.lines[index] : "" },
             set: { text in
+                if text.contains("\n") {
+                    focus = nil
+                    editing = false
+                }
+                let clean = text.replacingOccurrences(of: "\n", with: "")
                 var next = steps.lines(for: step.id)
-                if index < next.count { next[index] = text } else { next = [text] }
+                if index < next.count { next[index] = clean } else { next = [clean] }
                 steps.setLines(next, for: step.id)
             }
         )
-    }
-
-    private func micButton(_ control: ResayControl) -> some View {
-        let active = control.active == step.id
-        return Button { control.start(step.id) } label: {
-            Image(systemName: active ? "mic.fill" : "mic")
-                .font(.body)
-                .foregroundStyle(active ? Theme.accent : Theme.textSecondary)
-                .symbolEffect(.pulse, isActive: active && !reduceMotion)
-                .frame(width: 44, height: 44)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .disabled(control.busy && !active)
-        .accessibilityLabel(active ? "Stop and keep the new words" : "Say this step again")
-    }
-}
-
-private struct GeneralRow: View {
-    let note: GeneralNote
-    let steps: StepsModel
-    let editable: Bool
-
-    var body: some View {
-        Group {
-            if editable {
-                TextField(
-                    "",
-                    text: Binding(get: { note.text }, set: { steps.setGeneral($0, for: note) }),
-                    prompt: Text("Say it or write it").foregroundStyle(Theme.textTertiary),
-                    axis: .vertical
-                )
-                .submitLabel(.done)
-            } else {
-                Text(note.text).frame(maxWidth: .infinity, alignment: .leading)
-            }
-        }
-        .font(.subheadline)
-        .foregroundStyle(Theme.textSecondary)
-        .padding(.horizontal, Space.s16)
-        .padding(.vertical, Space.s12)
     }
 }
 
 struct ReplayBar: View {
     let replay: ReplayModel
+    let onPlay: () -> Void
 
     var body: some View {
         HStack(spacing: Space.s4) {
-            Button { replay.toggle() } label: {
+            Button(action: onPlay) {
                 Image(systemName: replay.mode == .playing ? "pause.fill" : "play.fill")
                     .font(.body)
                     .foregroundStyle(Theme.text)
@@ -267,6 +289,8 @@ struct ReplayBar: View {
                 in: 0...max(replay.total, 0.01),
                 onEditingChanged: { replay.scrub(began: $0) }
             )
+            .tint(Theme.text)
+            .background { ticks }
             .accessibilityLabel("Replay position")
             .accessibilityValue(ClockLabel.text(replay.playhead))
             Text(ClockLabel.text(replay.playhead))
@@ -274,7 +298,37 @@ struct ReplayBar: View {
                 .monospacedDigit()
                 .foregroundStyle(Theme.textTertiary)
                 .frame(minWidth: 36, alignment: .trailing)
-                .padding(.trailing, Space.s8)
+            if replay.mode != .off {
+                Button { replay.stop() } label: {
+                    Image(systemName: "xmark")
+                        .font(.body)
+                        .foregroundStyle(Theme.textSecondary)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Close replay")
+                .transition(.opacity)
+            } else {
+                Color.clear.frame(width: Space.s4, height: 44)
+            }
         }
+        .frame(height: 44)
+        .animation(.easeOut(duration: 0.2), value: replay.mode == .off)
+    }
+
+    private var ticks: some View {
+        GeometryReader { geo in
+            let inset: CGFloat = 14
+            let track = max(0, geo.size.width - inset * 2)
+            let total = max(replay.total, 0.01)
+            ForEach(Array(replay.ticks.enumerated()), id: \.offset) { _, time in
+                Capsule()
+                    .fill(Theme.separator)
+                    .frame(width: 2, height: 6)
+                    .position(x: inset + track * min(1, max(0, time / total)), y: geo.size.height / 2 + 7)
+            }
+        }
+        .accessibilityHidden(true)
     }
 }
