@@ -35,6 +35,7 @@ struct ReviewView: View {
     @State private var pencilAnnounce = false
     @State private var cardHeight: CGFloat = 0
     @State private var phoneLayout = false
+    @State private var hintShown = false
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -99,12 +100,14 @@ struct ReviewView: View {
                 chrome(m)
                 bottomLayer(m)
                 stepCard(m, positions: plan.positions)
+                pageLayer(m)
                 toastLayer(m)
                 guideLayer(m)
             }
             .frame(width: full.width, height: full.height, alignment: .topLeading)
             .ignoresSafeArea()
             .onGeometryChange(for: Bool.self) { $0.size.width < 500 } action: { phoneLayout = $0 }
+            .onGeometryChange(for: Bool.self) { $0.size.width > $0.size.height } action: { orientationHint(landscape: $0) }
         }
         .animation(reduceMotion ? .easeOut(duration: 0.15) : .easeOut(duration: 0.2), value: showTimeline)
         .animation(.easeOut(duration: 0.2), value: canvas.zoom.isOffFit)
@@ -458,6 +461,27 @@ struct ReviewView: View {
         }
     }
 
+    private func pageLayer(_ m: PadMetrics) -> some View {
+        ZStack {
+            if let page = canvas.visiblePage, let pages = item.pages {
+                Text("\(page) / \(pages)")
+                    .padFont(.meta)
+                    .monospacedDigit()
+                    .foregroundStyle(Theme.textSecondary)
+                    .padding(.horizontal, Space.s12)
+                    .padding(.vertical, Space.s4)
+                    .background(Theme.surface, in: Capsule())
+                    .overlay(Capsule().strokeBorder(Theme.separator, lineWidth: Line.border))
+                    .transition(.opacity)
+                    .accessibilityLabel("Page \(page) of \(pages)")
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .padding(.top, m.clipTop + Space.s8)
+        .allowsHitTesting(false)
+        .animation(.easeOut(duration: 0.2), value: canvas.visiblePage == nil)
+    }
+
     private func toastLayer(_ m: PadMetrics) -> some View {
         ZStack {
             if let toast = stepToast {
@@ -500,7 +524,9 @@ struct ReviewView: View {
                 model: canvas,
                 interactive: !item.isDone,
                 fit: UIEdgeInsets(top: inset.top - m.clipTop, left: m.contentLeft - m.clipLeft, bottom: inset.bottom - m.clipBottom, right: inset.right),
-                top: m.clipTop
+                top: m.clipTop,
+                document: item.isDocument,
+                pages: item.pages
             )
             .frame(width: m.size.width - m.clipLeft, height: m.size.height - m.clipTop - m.clipBottom)
             .offset(x: m.clipLeft, y: m.clipTop)
@@ -676,14 +702,28 @@ struct ReviewView: View {
     }
 
     private func showStepToast(_ message: String, undo: @escaping @MainActor () -> Void) {
-        toastTask?.cancel()
-        stepToast = Toast(message: message, actionTitle: "Undo") {
+        present(Toast(message: message, actionTitle: "Undo") {
             undo()
             stepToast = nil
             Haptics.light()
-        }
+        }, for: 4)
+    }
+
+    private func orientationHint(landscape: Bool) {
+        guard !hintShown, demo == nil, UIDevice.current.userInterfaceIdiom == .pad, landscape == item.isDocument else { return }
+        let key = item.isDocument ? "orientationHintDocument" : "orientationHintImage"
+        let count = UserDefaults.standard.integer(forKey: key)
+        guard count < 3 else { return }
+        hintShown = true
+        UserDefaults.standard.set(count + 1, forKey: key)
+        present(Toast(message: item.isDocument ? "Documents read best in portrait" : "Pages read best in landscape"), for: 3)
+    }
+
+    private func present(_ toast: Toast, for seconds: Double) {
+        toastTask?.cancel()
+        stepToast = toast
         toastTask = Task {
-            try? await Task.sleep(for: .seconds(4))
+            try? await Task.sleep(for: .seconds(seconds))
             guard !Task.isCancelled else { return }
             stepToast = nil
         }

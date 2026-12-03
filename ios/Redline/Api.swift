@@ -26,8 +26,12 @@ struct Item: Codable, Identifiable, Hashable, Sendable {
     var agent: String? = nil
     var branch: String? = nil
     var link: String? = nil
+    var kind: String? = nil
+    var pages: Int? = nil
 
     var isDone: Bool { status == "done" }
+
+    var isDocument: Bool { kind == "document" || imageSize.h / max(1, imageSize.w) > 1.6 }
 
     var date: Date? { IsoDate.parse(createdAt) }
 

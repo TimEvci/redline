@@ -15,7 +15,7 @@ final class ZoomModel {
 
     func zoom(to rect: CGRect, leadingObstruction: CGFloat = 0) {
         guard let scroll, let content = scroll.delegate?.viewForZooming?(in: scroll)?.bounds else { return }
-        let minimum = CGSize(width: content.width * 0.3, height: content.height * 0.3)
+        let minimum = CGSize(width: content.width * 0.3, height: min(content.width, content.height) * 0.3)
         var target = rect.insetBy(dx: -48, dy: -48)
         if target.width < minimum.width { target = target.insetBy(dx: (target.width - minimum.width) / 2, dy: 0) }
         if target.height < minimum.height { target = target.insetBy(dx: 0, dy: (target.height - minimum.height) / 2) }
@@ -99,6 +99,27 @@ final class CanvasModel {
     @ObservationIgnored var reduceMotion = false
     @ObservationIgnored var zoomScale: CGFloat = 1
     @ObservationIgnored var viewportTop: CGFloat = 0
+    private(set) var visiblePage: Int?
+    @ObservationIgnored private var pageShownAt = Date.distantPast
+    @ObservationIgnored private var pageHideTask: Task<Void, Never>?
+
+    func showPage(_ page: Int) {
+        if visiblePage != page { visiblePage = page }
+        pageShownAt = .now
+        guard pageHideTask == nil else { return }
+        pageHideTask = Task { [weak self] in
+            while true {
+                guard let self, !Task.isCancelled else { return }
+                let wait = 1.5 - Date.now.timeIntervalSince(pageShownAt)
+                if wait <= 0 {
+                    visiblePage = nil
+                    pageHideTask = nil
+                    return
+                }
+                try? await Task.sleep(for: .seconds(wait))
+            }
+        }
+    }
 
     func refresh() {
         revision += 1
@@ -423,6 +444,24 @@ enum CanvasLayout {
     }
 }
 
+enum DocumentSheet {
+    static let captureWidth: CGFloat = 880
+    static let width: CGFloat = 816
+    static let height: CGFloat = 1056
+    static let gap: CGFloat = 32
+
+    static func firstSheet(width imageWidth: CGFloat) -> CGRect {
+        let unit = imageWidth / captureWidth
+        return CGRect(x: (captureWidth - width) / 2 * unit, y: gap * unit, width: width * unit, height: height * unit)
+    }
+
+    static func page(at y: CGFloat, width imageWidth: CGFloat, pages: Int) -> Int {
+        let unit = imageWidth / captureWidth
+        let index = Int(((y - gap * unit) / ((height + gap) * unit)).rounded(.down)) + 1
+        return min(max(index, 1), pages)
+    }
+}
+
 final class ZoomScrollView: UIScrollView {
     var onLayout: (() -> Void)?
 
@@ -438,6 +477,8 @@ struct CanvasView: UIViewRepresentable {
     let interactive: Bool
     let fit: UIEdgeInsets
     var top: CGFloat = 0
+    var document = false
+    var pages: Int?
     @Environment(\.colorScheme) private var colorScheme
 
     func makeCoordinator() -> Coordinator { Coordinator(model: model) }
@@ -523,6 +564,8 @@ struct CanvasView: UIViewRepresentable {
         scroll.contentSize = content
         context.coordinator.container = container
         context.coordinator.scroll = scroll
+        context.coordinator.document = document
+        context.coordinator.pages = pages
         model.zoom.scroll = scroll
         scroll.onLayout = { [weak coordinator = context.coordinator] in
             coordinator?.updateFit()
@@ -574,6 +617,8 @@ struct CanvasView: UIViewRepresentable {
         var fit = UIEdgeInsets.zero
         var container: UIView?
         var scroll: UIScrollView?
+        var document = false
+        var pages: Int?
         private var lastBounds: CGSize = .zero
         private var fitted = false
 
@@ -609,6 +654,13 @@ struct CanvasView: UIViewRepresentable {
         func scrollViewDidScroll(_ scrollView: UIScrollView) {
             followInk()
             model.publishRail()
+            publishPage()
+        }
+
+        private func publishPage() {
+            guard document, let pages, let scroll, let container, scroll.isTracking || scroll.isDecelerating else { return }
+            let y = scroll.convert(CGPoint(x: 0, y: scroll.bounds.midY), to: container).y
+            model.showPage(DocumentSheet.page(at: y, width: container.bounds.width, pages: pages))
         }
 
         func scrollViewDidZoom(_ scrollView: UIScrollView) {
@@ -644,18 +696,25 @@ struct CanvasView: UIViewRepresentable {
             let bounds = scroll.bounds.size
             guard bounds.width > 0, bounds.height > 0, bounds != lastBounds || fit != lastFit else { return }
             let wasAtFit = !fitted || abs(scroll.zoomScale - scroll.minimumZoomScale) < 0.001
+            let anchor = document && fitted ? scroll.convert(CGPoint(x: 0, y: scroll.bounds.minY + lastFit.top), to: container).y : nil
             lastBounds = bounds
             lastFit = fit
             let content = container.bounds.size
             let area = CGSize(width: bounds.width - fit.left - fit.right, height: bounds.height - fit.top - fit.bottom)
-            let scale = min(area.width / content.width, area.height / content.height)
+            let scale = document ? area.width / content.width : min(area.width / content.width, area.height / content.height)
             scroll.minimumZoomScale = scale
             scroll.maximumZoomScale = scale * 4
             if wasAtFit { scroll.zoomScale = scale }
             model.zoomScale = scroll.zoomScale
             fitted = true
             center()
-            if wasAtFit { scroll.contentOffset = CGPoint(x: -scroll.contentInset.left, y: -scroll.contentInset.top) }
+            if let anchor {
+                let maxY = scroll.contentSize.height + scroll.contentInset.bottom - scroll.bounds.height
+                let y = min(max(anchor * scroll.zoomScale - fit.top, -scroll.contentInset.top), max(-scroll.contentInset.top, maxY))
+                scroll.contentOffset = CGPoint(x: wasAtFit ? -scroll.contentInset.left : scroll.contentOffset.x, y: y)
+            } else if wasAtFit {
+                scroll.contentOffset = CGPoint(x: -scroll.contentInset.left, y: -scroll.contentInset.top)
+            }
             publishFit()
             model.publishRail()
         }
@@ -671,14 +730,14 @@ struct CanvasView: UIViewRepresentable {
         private func center() {
             guard let scroll, let container else { return }
             let frame = container.frame
-            func inset(_ length: CGFloat, _ available: CGFloat, _ lead: CGFloat, _ trail: CGFloat) -> (CGFloat, CGFloat) {
-                guard length < available else { return (0, 0) }
+            func inset(_ length: CGFloat, _ available: CGFloat, _ lead: CGFloat, _ trail: CGFloat, keep: Bool = false) -> (CGFloat, CGFloat) {
+                guard length < available - (keep ? lead + trail : 0) else { return keep ? (lead, trail) : (0, 0) }
                 let area = available - lead - trail
                 let start = min(max(lead + (area - length) / 2, 0), available - length)
                 return (start, available - length - start)
             }
             let h = inset(frame.width, scroll.bounds.width, fit.left, fit.right)
-            let v = inset(frame.height, scroll.bounds.height, fit.top, fit.bottom)
+            let v = inset(frame.height, scroll.bounds.height, fit.top, fit.bottom, keep: document)
             scroll.contentInset = UIEdgeInsets(top: v.0, left: h.0, bottom: v.1, right: h.1)
             followInk()
         }

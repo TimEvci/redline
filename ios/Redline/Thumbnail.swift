@@ -16,7 +16,9 @@ enum ThumbnailStore {
         if let hit = cache.object(forKey: key) { return hit }
         guard let data = try? await api.image(item) else { return nil }
         let ink = draft == nil ? nil : ReviewArchive.draftDrawing(item.id)
-        let decoded = await Task.detached(priority: .utility) { render(data, maxPixels: pixels, ink: ink) }.value
+        let document = item.isDocument
+        let longSide = document ? min(16384, Int(Double(pixels) * DocumentSheet.captureWidth / DocumentSheet.width * item.imageSize.h / max(1, item.imageSize.w))) : pixels
+        let decoded = await Task.detached(priority: .utility) { render(data, maxPixels: longSide, ink: ink, document: document) }.value
         guard let decoded, !Task.isCancelled else { return decoded }
         #if DEBUG
         Perf.count("thumbnail decode")
@@ -25,7 +27,15 @@ enum ThumbnailStore {
         return decoded
     }
 
-    nonisolated private static func render(_ data: Data, maxPixels: Int, ink: PKDrawing?) -> UIImage? {
+    nonisolated private static func render(_ data: Data, maxPixels: Int, ink: PKDrawing?, document: Bool) -> UIImage? {
+        guard let full = compose(data, maxPixels: maxPixels, ink: ink) else { return nil }
+        guard document, let cg = full.cgImage else { return full }
+        let sheet = DocumentSheet.firstSheet(width: CGFloat(cg.width))
+        let top = CGRect(x: sheet.minX, y: sheet.minY, width: sheet.width, height: sheet.width * 10 / 16).integral
+        return cg.cropping(to: top).map { UIImage(cgImage: $0) } ?? full
+    }
+
+    nonisolated private static func compose(_ data: Data, maxPixels: Int, ink: PKDrawing?) -> UIImage? {
         guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
         let options: [CFString: Any] = [
             kCGImageSourceCreateThumbnailFromImageAlways: true,

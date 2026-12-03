@@ -294,7 +294,12 @@ private struct WaitingCard: View {
     private var time: String { item.displayDate?.relativeLabel ?? "" }
 
     private var meta: String {
-        ([item.project, item.agent].compactMap { $0 } + [time]).filter { !$0.isEmpty }.joined(separator: " \u{00B7} ")
+        ([item.project, item.agent, pagesLabel].compactMap { $0 } + [time]).filter { !$0.isEmpty }.joined(separator: " \u{00B7} ")
+    }
+
+    private var pagesLabel: String? {
+        guard item.isDocument, let pages = item.pages else { return nil }
+        return pages == 1 ? "1 page" : "\(pages) pages"
     }
 
     private var tag: String? { hasDraft ? "draft" : (isNew ? "new" : nil) }
