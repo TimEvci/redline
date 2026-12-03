@@ -124,7 +124,6 @@ private struct StepRow: View {
     let resay: ResayControl?
     let onSelect: () -> Void
     let onDelete: () -> Void
-    @State private var editing = false
 
     private var words: String { step.words.joined(separator: "\n") }
 
@@ -139,7 +138,7 @@ private struct StepRow: View {
         HStack(alignment: .top, spacing: Space.s12) {
             number
             VStack(alignment: .leading, spacing: Space.s4) {
-                if editing { editor } else { said }
+                said
                 metaLine
                 if selected, editable { actions.transition(.opacity) }
             }
@@ -149,9 +148,8 @@ private struct StepRow: View {
         .padding(.vertical, Space.s12)
         .frame(minHeight: 56, alignment: .topLeading)
         .contentShape(Rectangle())
-        .onTapGesture { if !editing { onSelect() } }
+        .onTapGesture { onSelect() }
         .animation(.easeOut(duration: 0.2), value: selected)
-        .onChange(of: selected) { _, now in if !now { editing = false } }
         .accessibilityElement(children: .contain)
     }
 
@@ -190,20 +188,6 @@ private struct StepRow: View {
         .accessibilityAction { onSelect() }
     }
 
-    private var editor: some View {
-        let lines = step.lines.isEmpty ? [""] : step.lines
-        return VStack(alignment: .leading, spacing: Space.s4) {
-            ForEach(Array(lines.enumerated()), id: \.offset) { index, _ in
-                ScribbleField(
-                    text: binding(index),
-                    placeholder: "Write with Apple Pencil",
-                    onDone: { editing = false }
-                )
-                .frame(minHeight: 32)
-            }
-        }
-    }
-
     private var metaLine: some View {
         HStack(spacing: Space.s4) {
             if step.kind == .voice { Image(systemName: "waveform") }
@@ -224,9 +208,6 @@ private struct StepRow: View {
                 }
                 .disabled(resay.busy && !active)
             }
-            actionButton(editing ? "checkmark" : "pencil.line", label: editing ? "Done editing" : "Write over the words with Apple Pencil") {
-                editing.toggle()
-            }
             actionButton("trash", label: "Delete step \(step.number)", action: onDelete)
         }
         .padding(.leading, -Space.s12)
@@ -242,19 +223,6 @@ private struct StepRow: View {
         }
         .buttonStyle(.borderless)
         .accessibilityLabel(label)
-    }
-
-    private func binding(_ index: Int) -> Binding<String> {
-        Binding(
-            get: { index < step.lines.count ? step.lines[index] : "" },
-            set: { text in
-                if text.contains("\n") { editing = false }
-                let clean = text.replacingOccurrences(of: "\n", with: "")
-                var next = steps.lines(for: step.id)
-                if index < next.count { next[index] = clean } else { next = [clean] }
-                steps.setLines(next, for: step.id)
-            }
-        )
     }
 }
 
