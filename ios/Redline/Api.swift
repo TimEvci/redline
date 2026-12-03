@@ -1,0 +1,145 @@
+import Foundation
+
+struct Size: Codable, Hashable, Sendable {
+    let w: Double
+    let h: Double
+}
+
+struct Rect: Codable, Hashable, Sendable {
+    let x: Double
+    let y: Double
+    let w: Double
+    let h: Double
+}
+
+struct Item: Codable, Identifiable, Hashable, Sendable {
+    let id: String
+    let title: String
+    let note: String
+    let createdAt: String
+    let status: String
+    let imageSize: Size
+    let imageUrl: String
+    let annotatedUrl: String?
+    let reviewedAt: String?
+
+    var isDone: Bool { status == "done" }
+
+    var date: Date? { IsoDate.parse(createdAt) }
+}
+
+struct Stroke: Codable, Sendable {
+    let id: String
+    let tool: String
+    let color: String
+    let width: Double
+    let bbox: Rect
+    let createdAt: String?
+}
+
+struct ReviewBody: Codable, Sendable {
+    let annotatedPng: String
+    let imageSize: Size
+    let canvasSize: Size
+    let strokes: [Stroke]
+}
+
+struct Mark: Codable, Sendable {
+    let strokeIds: [String]
+    let bbox: Rect
+    let kind: String
+}
+
+struct Review: Codable, Sendable {
+    let itemId: String
+    let reviewedAt: String
+    let imageSize: Size
+    let canvasSize: Size
+    let strokes: [Stroke]
+    let marks: [Mark]
+}
+
+struct Health: Codable, Sendable {
+    let ok: Bool
+    let name: String
+    let version: String
+}
+
+enum IsoDate {
+    static func parse(_ s: String) -> Date? {
+        let fractional = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
+        if let d = try? fractional.parse(s) { return d }
+        return try? Date.ISO8601FormatStyle().parse(s)
+    }
+
+    static func string(_ d: Date) -> String {
+        d.formatted(Date.ISO8601FormatStyle(includingFractionalSeconds: true))
+    }
+}
+
+struct ApiError: LocalizedError {
+    let message: String
+    var errorDescription: String? { message }
+}
+
+struct Api: Sendable {
+    let base: String
+
+    func url(_ path: String) throws -> URL {
+        var trimmed = base.trimmingCharacters(in: .whitespacesAndNewlines)
+        while trimmed.hasSuffix("/") { trimmed.removeLast() }
+        guard !trimmed.isEmpty, let u = URL(string: trimmed + path), u.host() != nil else {
+            throw ApiError(message: "That is not a valid server URL.")
+        }
+        return u
+    }
+
+    private func perform(_ req: URLRequest, timeout: TimeInterval = 20) async throws -> Data {
+        var r = req
+        r.timeoutInterval = timeout
+        let (data, response) = try await URLSession.shared.data(for: r)
+        guard let http = response as? HTTPURLResponse else { throw ApiError(message: "No response from server.") }
+        guard (200..<300).contains(http.statusCode) else {
+            throw ApiError(message: "Server returned \(http.statusCode).")
+        }
+        return data
+    }
+
+    private func get(_ path: String) async throws -> Data {
+        try await perform(URLRequest(url: try url(path)))
+    }
+
+    func health() async throws -> Health {
+        let health = try JSONDecoder().decode(Health.self, from: try await get("/api/health"))
+        guard health.ok else { throw ApiError(message: "Server is not healthy.") }
+        return health
+    }
+
+    func items() async throws -> [Item] {
+        try JSONDecoder().decode([Item].self, from: try await get("/api/items"))
+    }
+
+    func image(_ item: Item) async throws -> Data {
+        try await get(item.imageUrl)
+    }
+
+    func annotated(_ item: Item) async throws -> Data {
+        guard let path = item.annotatedUrl else { throw ApiError(message: "No annotated image yet.") }
+        return try await get(path)
+    }
+
+    @discardableResult
+    func send(_ id: String, body: ReviewBody) async throws -> Review {
+        var req = URLRequest(url: try url("/api/items/\(id)/review"))
+        req.httpMethod = "POST"
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.httpBody = try JSONEncoder().encode(body)
+        return try JSONDecoder().decode(Review.self, from: try await perform(req, timeout: 60))
+    }
+
+    func delete(_ id: String) async throws {
+        var req = URLRequest(url: try url("/api/items/\(id)"))
+        req.httpMethod = "DELETE"
+        _ = try await perform(req)
+    }
+}

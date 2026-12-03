@@ -1,0 +1,58 @@
+import PencilKit
+import UIKit
+
+enum Composer {
+    static func normalized(_ image: UIImage) -> UIImage {
+        let pixels = CGSize(width: image.size.width * image.scale, height: image.size.height * image.scale)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = false
+        return UIGraphicsImageRenderer(size: pixels, format: format).image { _ in
+            image.draw(in: CGRect(origin: .zero, size: pixels))
+        }
+    }
+
+    static func body(image: UIImage, drawing: PKDrawing) throws -> ReviewBody {
+        let pixels = image.size
+        let k = CanvasLayout.scale(forPixelWidth: pixels.width)
+        let content = CanvasLayout.contentSize(pixels: pixels)
+        let rect = CGRect(origin: .zero, size: content)
+
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = k
+        format.opaque = true
+        let rendered = UIGraphicsImageRenderer(size: content, format: format).image { ctx in
+            UIColor.white.setFill()
+            ctx.fill(rect)
+            image.draw(in: CGRect(origin: .zero, size: CanvasLayout.imageSize(pixels: pixels)))
+            drawing.image(from: rect, scale: k).draw(in: rect)
+        }
+        guard let png = rendered.pngData() else { throw ApiError(message: "Could not encode the image.") }
+
+        let strokes = drawing.strokes.map { stroke -> Stroke in
+            let widths = stroke.path.map { Double($0.size.width) }
+            let average = widths.isEmpty ? 0 : widths.reduce(0, +) / Double(widths.count)
+            let b = stroke.renderBounds
+            return Stroke(
+                id: UUID().uuidString,
+                tool: stroke.ink.inkType.rawValue,
+                color: hex(stroke.ink.color),
+                width: average * Double(k),
+                bbox: Rect(x: b.minX * k, y: b.minY * k, w: b.width * k, h: b.height * k),
+                createdAt: IsoDate.string(stroke.path.creationDate)
+            )
+        }
+        return ReviewBody(
+            annotatedPng: png.base64EncodedString(),
+            imageSize: Size(w: pixels.width, h: pixels.height),
+            canvasSize: Size(w: content.width * k, h: content.height * k),
+            strokes: strokes
+        )
+    }
+
+    private static func hex(_ color: UIColor) -> String {
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        color.resolvedColor(with: UITraitCollection(userInterfaceStyle: .light)).getRed(&r, green: &g, blue: &b, alpha: &a)
+        return String(format: "#%02X%02X%02X", Int((r * 255).rounded()), Int((g * 255).rounded()), Int((b * 255).rounded()))
+    }
+}

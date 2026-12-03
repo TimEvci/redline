@@ -4,3 +4,6 @@ ios/build
 .DS_Store
 *.p8
 .env*
+ios/Local.xcconfig
+ios/Redline/Info.plist
+.claude/worktrees/

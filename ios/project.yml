@@ -1,0 +1,47 @@
+name: Redline
+options:
+  bundleIdPrefix: dev.tevci
+  deploymentTarget:
+    iOS: "18.0"
+configFiles:
+  Debug: Local.xcconfig
+  Release: Local.xcconfig
+targets:
+  Redline:
+    type: application
+    platform: iOS
+    sources: [Redline]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.tevci.redline
+        CODE_SIGN_STYLE: Automatic
+        TARGETED_DEVICE_FAMILY: "1,2"
+        SWIFT_VERSION: "6.0"
+        GENERATE_INFOPLIST_FILE: NO
+        INFOPLIST_FILE: Redline/Info.plist
+        PRODUCT_NAME: Redline
+    info:
+      path: Redline/Info.plist
+      properties:
+        CFBundleDisplayName: Redline
+        UILaunchScreen: {}
+        UIRequiresFullScreen: false
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoads: true
+        NSLocalNetworkUsageDescription: Redline talks to the review server on your network.
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+schemes:
+  Redline:
+    build:
+      targets:
+        Redline: all
+    run:
+      config: Debug
