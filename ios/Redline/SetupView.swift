@@ -25,60 +25,94 @@ struct SetupView: View {
 
     var body: some View {
         NavigationStack {
-            Form {
-                Section {
-                    TextField("https://mac.example.ts.net/redline", text: $url)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .keyboardType(.URL)
-                        .textContentType(.URL)
-                        .onSubmit { Task { await runTest() } }
-                } header: {
-                    Text("Server URL")
-                } footer: {
-                    Text("The address of your Redline server. It can include a path prefix.")
-                }
-
-                Section {
-                    Button {
-                        Task { await runTest() }
-                    } label: {
-                        HStack {
-                            Text("Test connection")
-                            Spacer()
-                            if test == .testing { ProgressView() }
-                        }
+            ScrollView {
+                VStack(alignment: .leading, spacing: Space.s24) {
+                    header
+                    LabeledField(label: "Server address", placeholder: "https://mac.example.ts.net/redline", text: $url)
+                    VStack(alignment: .leading, spacing: Space.s12) {
+                        Button { Task { await runTest() } } label: { Text("Test connection") }
+                            .buttonStyle(SecondaryButtonStyle(fullWidth: true))
+                            .disabled(trimmed.isEmpty || test == .testing)
+                        result
                     }
-                    .disabled(trimmed.isEmpty || test == .testing)
-                    result
+                    Text("Start it on your Mac with `redline serve`.")
+                        .font(.footnote)
+                        .foregroundStyle(Theme.textTertiary)
+                }
+                .frame(maxWidth: 520, alignment: .leading)
+                .frame(maxWidth: .infinity)
+                .padding(.horizontal, Space.screen)
+                .padding(.vertical, Space.s32)
+            }
+            .scrollDismissesKeyboard(.interactively)
+            .safeAreaInset(edge: .bottom) {
+                if onCancel == nil {
+                    Button { onSave(trimmed) } label: { Text("Continue") }
+                        .buttonStyle(PrimaryButtonStyle(fullWidth: true))
+                        .disabled(!canContinue)
+                        .frame(maxWidth: 520)
+                        .padding(.horizontal, Space.screen)
+                        .padding(.vertical, Space.s12)
+                        .frame(maxWidth: .infinity)
+                        .background(Theme.bg.ignoresSafeArea())
                 }
             }
-            .navigationTitle("Connect to Redline")
+            .background(Theme.bg.ignoresSafeArea())
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 if let onCancel {
                     ToolbarItem(placement: .cancellationAction) { Button("Cancel", action: onCancel) }
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Continue") { onSave(trimmed) }
-                        .disabled(!canContinue)
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Save") { onSave(trimmed) }
+                            .fontWeight(.semibold)
+                            .disabled(!canContinue)
+                    }
                 }
             }
             .onChange(of: url) { test = .idle }
         }
-        .onAppear { url = initialURL }
+        .task {
+            url = initialURL
+            if !initialURL.isEmpty { await runTest() }
+        }
+    }
+
+    private var header: some View {
+        VStack(alignment: .leading, spacing: Space.s12) {
+            StrokeMark(width: 64)
+            Text("Connect to your Mac")
+                .font(.display(.largeTitle))
+                .foregroundStyle(Theme.text)
+                .accessibilityAddTraits(.isHeader)
+            Text("Redline talks to the small server that runs next to your agents.")
+                .font(.body)
+                .foregroundStyle(Theme.textSecondary)
+        }
     }
 
     @ViewBuilder
     private var result: some View {
         switch test {
-        case .success(let text):
-            Label(text, systemImage: "checkmark.circle.fill").foregroundStyle(.green)
-        case .failure(let text):
-            Label(text, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red)
-        case .idle, .testing:
+        case .idle:
             EmptyView()
+        case .testing:
+            line("Testing\u{2026}", Theme.textTertiary)
+        case .success(let text):
+            line(text, Theme.success)
+        case .failure(let text):
+            line(text, Theme.danger)
         }
+    }
+
+    private func line(_ text: String, _ color: Color) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Circle().fill(color).frame(width: 6, height: 6)
+            Text(text)
+                .font(.subheadline)
+                .foregroundStyle(Theme.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .accessibilityElement(children: .combine)
     }
 
     private func runTest() async {
@@ -87,10 +121,12 @@ struct SetupView: View {
         test = .testing
         do {
             let health = try await Api(base: candidate).health()
+            guard candidate == trimmed else { return }
             testedURL = candidate
-            test = .success("Connected to \(health.name) \(health.version)")
+            test = .success("Connected \u{00B7} \(health.name) \(health.version)")
         } catch {
-            test = .failure("Could not connect. \(error.localizedDescription)")
+            guard candidate == trimmed else { return }
+            test = .failure(Plain.message(error))
         }
     }
 }

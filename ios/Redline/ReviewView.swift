@@ -13,26 +13,42 @@ struct ReviewView: View {
     @State private var sendError: String?
 
     var body: some View {
-        VStack(spacing: 0) {
-            if !item.note.isEmpty {
-                Text(item.note)
-                    .font(.footnote)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 8)
-                    .background(.bar)
-            }
-            ZStack {
-                Color(.systemGray5)
-                content
+        ZStack(alignment: .topLeading) {
+            Theme.surfaceSunken.ignoresSafeArea()
+            content
+            if !item.isDone, !item.note.isEmpty, image != nil {
+                AskCard(note: item.note)
+                    .padding(Space.s16)
             }
         }
-        .navigationTitle(item.title)
+        .overlay(alignment: .bottomLeading) {
+            if image != nil, canvas.zoom.isOffFit {
+                Button { canvas.zoom.fit() } label: {
+                    Label("Fit", systemImage: "arrow.down.right.and.arrow.up.left")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(Theme.textSecondary)
+                        .padding(.horizontal, Space.s12)
+                        .frame(minHeight: 36)
+                        .background(Theme.surface, in: Capsule())
+                        .overlay(Capsule().stroke(Theme.separator, lineWidth: 1))
+                }
+                .accessibilityLabel("Fit to screen")
+                .padding(Space.s16)
+                .transition(.opacity)
+            }
+        }
+        .animation(.easeOut(duration: 0.2), value: canvas.zoom.isOffFit)
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar { if !item.isDone { reviewToolbar } }
-        .alert("Send failed", isPresented: Binding(get: { sendError != nil }, set: { if !$0 { sendError = nil } })) {
-            Button("Retry") { Task { await send() } }
-            Button("Cancel", role: .cancel) {}
+        .toolbar {
+            ToolbarItem(placement: .principal) { header }
+            if !item.isDone { reviewToolbar }
+        }
+        .alert(
+            "Couldn\u{2019}t send",
+            isPresented: Binding(get: { sendError != nil }, set: { if !$0 { sendError = nil } })
+        ) {
+            Button("Try again") { Task { await send() } }
+            Button("Keep editing", role: .cancel) {}
         } message: {
             Text(sendError ?? "")
         }
@@ -44,43 +60,67 @@ struct ReviewView: View {
         }
     }
 
+    private var header: some View {
+        VStack(spacing: 2) {
+            Text(item.title)
+                .font(.display(.title3))
+                .foregroundStyle(Theme.text)
+                .lineLimit(1)
+            if item.isDone {
+                HStack(spacing: 6) {
+                    item.statusLabel
+                    if let date = item.displayDate { Text("\u{00B7} \(date.relativeLabel)") }
+                }
+                .font(.footnote)
+                .foregroundStyle(Theme.textTertiary)
+            }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isHeader)
+    }
+
     @ViewBuilder
     private var content: some View {
         if let image {
-            if item.isDone {
-                ScrollView([.horizontal, .vertical]) {
-                    Image(uiImage: image).resizable().scaledToFit()
-                }
-            } else {
-                CanvasView(image: image, model: canvas)
-            }
+            CanvasView(image: image, model: canvas, interactive: !item.isDone)
         } else if let loadError {
-            ContentUnavailableView {
-                Label("Could not load image", systemImage: "photo")
-            } description: {
+            VStack(spacing: Space.s12) {
+                Text("Couldn\u{2019}t load the image")
+                    .font(.display(.title3))
+                    .foregroundStyle(Theme.text)
                 Text(loadError)
-            } actions: {
-                Button("Retry") { Task { await loadImage() } }
+                    .font(.subheadline)
+                    .foregroundStyle(Theme.textSecondary)
+                    .multilineTextAlignment(.center)
+                Button("Try again") { Task { await loadImage() } }
+                    .buttonStyle(SecondaryButtonStyle())
+                    .padding(.top, Space.s8)
             }
+            .padding(Space.s32)
+            .frame(maxWidth: 420)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
-            ProgressView()
+            SkeletonBlock(radius: 2, fill: Theme.paper)
+                .aspectRatio(max(0.2, 1.4 * item.imageSize.w / max(1, item.imageSize.h)), contentMode: .fit)
+                .shadow(color: .black.opacity(Double(Theme.shadowOpacity(dark: false))), radius: 24, y: 8)
+                .padding(Space.s24)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
 
     @ToolbarContentBuilder
     private var reviewToolbar: some ToolbarContent {
         ToolbarItemGroup(placement: .topBarTrailing) {
-            Button { canvas.undo() } label: { Label("Undo", systemImage: "arrow.uturn.backward") }
+            Button { Haptics.light(); canvas.undo() } label: { Image(systemName: "arrow.uturn.backward") }
+                .accessibilityLabel("Undo")
                 .disabled(!canvas.canUndo || sending)
-            Button { canvas.redo() } label: { Label("Redo", systemImage: "arrow.uturn.forward") }
+            Button { Haptics.light(); canvas.redo() } label: { Image(systemName: "arrow.uturn.forward") }
+                .accessibilityLabel("Redo")
                 .disabled(!canvas.canRedo || sending)
-            if sending {
-                ProgressView()
-            } else {
-                Button("Send") { Task { await send() } }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(!canvas.hasDrawing || image == nil)
-            }
+            Button { Task { await send() } } label: { Text("Send") }
+                .buttonStyle(PrimaryButtonStyle(isLoading: sending))
+                .disabled(!canvas.hasDrawing || image == nil)
+                .accessibilityLabel(sending ? "Sending" : "Send")
         }
     }
 
@@ -91,7 +131,7 @@ struct ReviewView: View {
             guard let decoded = UIImage(data: data) else { throw ApiError(message: "The image is unreadable.") }
             image = Composer.normalized(decoded)
         } catch {
-            loadError = error.localizedDescription
+            loadError = Plain.message(error)
         }
     }
 
@@ -102,11 +142,10 @@ struct ReviewView: View {
         do {
             let body = try Composer.body(image: image, drawing: canvas.canvas.drawing)
             try await app.api.send(item.id, body: body)
-            UINotificationFeedbackGenerator().notificationOccurred(.success)
-            app.selection = nil
-            await app.refresh()
+            await app.sendSucceeded()
         } catch {
-            sendError = error.localizedDescription
+            Haptics.error()
+            sendError = Plain.message(error)
         }
     }
 
@@ -125,7 +164,7 @@ struct ReviewView: View {
                 )
             }
             let path = PKStrokePath(controlPoints: points, creationDate: Date())
-            return PKStroke(ink: PKInk(.pen, color: .systemRed), path: path)
+            return PKStroke(ink: PKInk(.pen, color: Theme.light(Theme.accentUI)), path: path)
         }
         try? await Task.sleep(for: .seconds(1))
         canvas.canvas.drawing = PKDrawing(strokes: [
@@ -133,8 +172,47 @@ struct ReviewView: View {
             line(CGPoint(x: size.width + 20, y: 40), CGPoint(x: size.width + 200, y: 120)),
         ])
         canvas.refresh()
-        try? await Task.sleep(for: .seconds(2))
+        try? await Task.sleep(for: .seconds(app.debugAutoSendDelay > 0 ? app.debugAutoSendDelay : 2))
         await send()
     }
     #endif
+}
+
+private struct AskCard: View {
+    let note: String
+    @State private var collapsed: Bool
+
+    init(note: String) {
+        self.note = note
+        _collapsed = State(initialValue: note.count > 150 || note.filter(\.isNewline).count >= 3)
+    }
+
+    var body: some View {
+        Button {
+            withAnimation(.snappy(duration: 0.2)) { collapsed.toggle() }
+        } label: {
+            HStack(alignment: .top, spacing: Space.s12) {
+                Text(note)
+                    .font(.subheadline)
+                    .foregroundStyle(Theme.text)
+                    .lineLimit(collapsed ? 1 : nil)
+                    .multilineTextAlignment(.leading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Image(systemName: collapsed ? "chevron.down" : "chevron.up")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(Theme.textTertiary)
+                    .frame(minWidth: 24, minHeight: 24)
+            }
+            .padding(Space.s12)
+            .padding(.leading, Space.s4)
+            .background(Theme.surface, in: RoundedRectangle.smooth(Radius.card))
+            .overlay(RoundedRectangle.smooth(Radius.card).stroke(Theme.separator, lineWidth: 1))
+            .shadow(color: .black.opacity(0.12), radius: 12, y: 4)
+        }
+        .buttonStyle(.plain)
+        .frame(maxWidth: 420)
+        .accessibilityLabel("Request note")
+        .accessibilityValue(collapsed ? "Collapsed. \(note)" : note)
+        .accessibilityHint(collapsed ? "Expands the note" : "Collapses the note")
+    }
 }

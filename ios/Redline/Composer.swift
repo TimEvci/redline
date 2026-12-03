@@ -22,7 +22,7 @@ enum Composer {
         format.scale = k
         format.opaque = true
         let rendered = UIGraphicsImageRenderer(size: content, format: format).image { ctx in
-            UIColor.white.setFill()
+            Theme.paperUI.setFill()
             ctx.fill(rect)
             image.draw(in: CGRect(origin: .zero, size: CanvasLayout.imageSize(pixels: pixels)))
             var ink = UIImage()

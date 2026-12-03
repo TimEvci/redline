@@ -3,23 +3,30 @@ import SwiftUI
 struct InboxView: View {
     @Environment(AppModel.self) private var model
     @State private var showSettings = false
+    @State private var visibility: NavigationSplitViewVisibility = .all
 
     var body: some View {
         @Bindable var model = model
-        NavigationSplitView {
+        NavigationSplitView(columnVisibility: $visibility) {
             sidebar
                 .navigationTitle("Redline")
                 .toolbar {
                     ToolbarItem(placement: .topBarTrailing) {
-                        Button { showSettings = true } label: { Label("Settings", systemImage: "gearshape") }
+                        Button { showSettings = true } label: { Image(systemName: "gearshape") }
+                            .accessibilityLabel("Settings")
                     }
                 }
         } detail: {
             if let item = model.selectedItem {
                 ReviewView(item: item).id(item.id)
             } else {
-                ContentUnavailableView("Select an item", systemImage: "pencil.and.scribble")
+                DetailPlaceholder()
             }
+        }
+        .navigationSplitViewStyle(.balanced)
+        .onChange(of: model.selection) { _, new in
+            if new != nil { Haptics.selection() }
+            visibility = new == nil ? .all : .detailOnly
         }
         .sheet(isPresented: $showSettings) {
             SetupView(
@@ -37,58 +44,277 @@ struct InboxView: View {
     @ViewBuilder
     private var sidebar: some View {
         @Bindable var model = model
+        let visible = model.sortedItems
         switch model.state {
         case .loading where model.items.isEmpty:
-            ProgressView("Loading")
+            SkeletonList()
         case .failed(let message) where model.items.isEmpty:
-            ContentUnavailableView {
-                Label("Server unreachable", systemImage: "wifi.exclamationmark")
-            } description: {
-                Text(message)
-            } actions: {
-                Button("Retry") { Task { await model.refresh() } }
-                    .buttonStyle(.borderedProminent)
-                Button("Settings") { showSettings = true }
-            }
-        default:
-            if model.items.isEmpty {
-                ContentUnavailableView("Nothing to review", systemImage: "tray")
-            } else {
-                List(model.sortedItems, selection: $model.selection) { item in
-                    ItemRow(item: item)
-                        .tag(item.id)
-                        .swipeActions(edge: .trailing) {
-                            Button("Delete", role: .destructive) { Task { await model.delete(item) } }
-                        }
+            StateScroll {
+                UnreachableState(message: message, url: model.serverURL) {
+                    Task { await model.refresh() }
+                } openSettings: {
+                    showSettings = true
                 }
-                .refreshable { await model.refresh() }
+            }
+            .refreshable { await model.refresh() }
+        default:
+            if visible.isEmpty {
+                StateScroll { EmptyInbox(host: model.host) }
+                    .refreshable { await model.refresh() }
+            } else {
+                itemList(visible, selection: $model.selection)
             }
         }
+    }
+
+    private func itemList(_ items: [Item], selection: Binding<Item.ID?>) -> some View {
+        let waiting = items.filter { !$0.isDone }
+        let done = items.filter(\.isDone)
+        return List(selection: selection) {
+            if !waiting.isEmpty {
+                Section {
+                    rows(waiting)
+                } header: {
+                    SectionHeader(title: "Waiting", count: waiting.count)
+                }
+            }
+            if !done.isEmpty {
+                Section {
+                    rows(done)
+                } header: {
+                    SectionHeader(title: "Done", count: nil)
+                }
+            }
+        }
+        .listStyle(.plain)
+        .scrollContentBackground(.hidden)
+        .background(Theme.surfaceSunken)
+        .refreshable { await model.refresh() }
+    }
+
+    private func rows(_ items: [Item]) -> some View {
+        ForEach(items) { item in
+            ItemRow(item: item, api: model.api)
+                .tag(item.id)
+                .listRowBackground(Theme.surfaceSunken)
+                .listRowSeparatorTint(Theme.separator)
+                .swipeActions(edge: .trailing) {
+                    Button(role: .destructive) { model.delete(item) } label: { Label("Delete", systemImage: "trash") }
+                        .tint(Theme.danger)
+                }
+        }
+    }
+}
+
+private struct StateScroll<Content: View>: View {
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        ScrollView {
+            content
+                .frame(maxWidth: .infinity)
+                .padding(.horizontal, Space.screen)
+                .padding(.vertical, Space.s48)
+        }
+        .background(Theme.surfaceSunken)
+    }
+}
+
+private struct SectionHeader: View {
+    let title: String
+    let count: Int?
+
+    var body: some View {
+        HStack(spacing: Space.s8) {
+            Text(title)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(Theme.textSecondary)
+            if let count {
+                Text("\(count)")
+                    .font(.subheadline)
+                    .monospacedDigit()
+                    .foregroundStyle(Theme.textTertiary)
+            }
+        }
+        .textCase(nil)
+        .accessibilityAddTraits(.isHeader)
+        .accessibilityElement(children: .combine)
     }
 }
 
 private struct ItemRow: View {
     let item: Item
+    let api: Api
+
+    private var time: String { item.displayDate?.relativeLabel ?? "" }
 
     var body: some View {
-        HStack(alignment: .top, spacing: 12) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(item.title).font(.headline)
+        HStack(alignment: .top, spacing: Space.s12) {
+            Thumbnail(item: item, api: api)
+            VStack(alignment: .leading, spacing: Space.s4) {
+                Text(item.title)
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(Theme.text)
+                    .lineLimit(2)
                 if !item.note.isEmpty {
-                    Text(item.note).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
+                    Text(item.note)
+                        .font(.subheadline)
+                        .foregroundStyle(Theme.textSecondary)
+                        .lineLimit(2)
                 }
-                if let date = item.date {
-                    Text(date, format: .relative(presentation: .named))
-                        .font(.caption)
-                        .foregroundStyle(.tertiary)
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: Space.s8) {
+                        item.statusLabel
+                        if !time.isEmpty { Text("\u{00B7} \(time)") }
+                    }
+                    VStack(alignment: .leading, spacing: Space.s4) {
+                        item.statusLabel
+                        if !time.isEmpty { Text(time) }
+                    }
                 }
+                .font(.footnote)
+                .monospacedDigit()
+                .foregroundStyle(Theme.textTertiary)
             }
-            Spacer()
-            if item.isDone {
-                Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+            Spacer(minLength: 0)
+        }
+        .padding(.vertical, Space.s8)
+        .opacity(item.isDone ? 0.6 : 1)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(item.title), \(item.isDone ? "Sent" : "Waiting"), \(time)")
+        .accessibilityAddTraits(.isButton)
+    }
+}
+
+private struct SkeletonList: View {
+    var body: some View {
+        VStack(spacing: 0) {
+            ForEach(0..<4, id: \.self) { _ in
+                HStack(alignment: .top, spacing: Space.s12) {
+                    SkeletonBlock().frame(width: 56, height: 56)
+                    VStack(alignment: .leading, spacing: Space.s8) {
+                        SkeletonBlock(radius: 4).frame(height: 16)
+                        SkeletonBlock(radius: 4).frame(height: 12).padding(.trailing, Space.s32)
+                        SkeletonBlock(radius: 4).frame(width: 96, height: 10)
+                    }
+                }
+                .padding(.horizontal, Space.screen)
+                .padding(.vertical, Space.s12)
+            }
+            Spacer(minLength: 0)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Theme.surfaceSunken)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Loading")
+    }
+}
+
+private struct UnreachableState: View {
+    let message: String
+    let url: String
+    let retry: () -> Void
+    let openSettings: () -> Void
+
+    var body: some View {
+        VStack(spacing: Space.s12) {
+            Text("Can\u{2019}t reach your Mac")
+                .font(.display(.title2))
+                .foregroundStyle(Theme.text)
+                .multilineTextAlignment(.center)
+                .accessibilityAddTraits(.isHeader)
+            Text(message)
+                .font(.subheadline)
+                .foregroundStyle(Theme.textSecondary)
+                .multilineTextAlignment(.center)
+            Text(url)
+                .font(.mono(.footnote))
+                .foregroundStyle(Theme.textTertiary)
+                .multilineTextAlignment(.center)
+                .textSelection(.enabled)
+            VStack(spacing: Space.s12) {
+                Button("Try again", action: retry).buttonStyle(PrimaryButtonStyle(fullWidth: true))
+                Button("Server settings", action: openSettings).buttonStyle(SecondaryButtonStyle(fullWidth: true))
+            }
+            .padding(.top, Space.s12)
+        }
+        .frame(maxWidth: 360)
+    }
+}
+
+private struct EmptyInbox: View {
+    let host: String
+    @State private var progress: CGFloat = 0
+    @State private var copied = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private static let command = "redline request screenshot.png"
+
+    var body: some View {
+        VStack(spacing: Space.s16) {
+            StrokeMark(width: 96, progress: progress)
+                .padding(.bottom, Space.s8)
+            Text("Nothing waiting")
+                .font(.display(.title))
+                .foregroundStyle(Theme.text)
+                .accessibilityAddTraits(.isHeader)
+            Text("When an agent asks for a review, it lands here.")
+                .font(.body)
+                .foregroundStyle(Theme.textSecondary)
+                .multilineTextAlignment(.center)
+            VStack(spacing: Space.s12) {
+                Text(Self.command)
+                    .font(.mono(.callout))
+                    .foregroundStyle(Theme.text)
+                    .textSelection(.enabled)
+                    .multilineTextAlignment(.center)
+                    .padding(Space.s12)
+                    .frame(maxWidth: .infinity)
+                    .background(Theme.surface, in: RoundedRectangle.smooth(Radius.field))
+                    .overlay(RoundedRectangle.smooth(Radius.field).stroke(Theme.separator, lineWidth: 1))
+                Button {
+                    UIPasteboard.general.string = Self.command
+                    Haptics.selection()
+                    copied = true
+                    Task {
+                        try? await Task.sleep(for: .seconds(2))
+                        copied = false
+                    }
+                } label: {
+                    Label(copied ? "Copied" : "Copy", systemImage: copied ? "checkmark" : "doc.on.doc")
+                }
+                .buttonStyle(SecondaryButtonStyle())
+            }
+            .padding(.top, Space.s8)
+            HStack(spacing: 6) {
+                Circle().fill(Theme.success).frame(width: 6, height: 6)
+                Text("Connected to \(host)")
+                    .font(.mono(.footnote))
+            }
+            .foregroundStyle(Theme.textTertiary)
+            .padding(.top, Space.s16)
+            .accessibilityElement(children: .combine)
+        }
+        .frame(maxWidth: 360)
+        .onAppear {
+            if reduceMotion {
+                progress = 1
+            } else {
+                withAnimation(.easeInOut(duration: 0.9)) { progress = 1 }
             }
         }
-        .padding(.vertical, 2)
-        .opacity(item.isDone ? 0.5 : 1)
+    }
+}
+
+private struct DetailPlaceholder: View {
+    var body: some View {
+        VStack(spacing: Space.s16) {
+            StrokeMark(width: 96, color: Theme.textTertiary.opacity(0.35))
+            Text("Pick a review to start")
+                .font(.body)
+                .foregroundStyle(Theme.textTertiary)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Theme.bg)
     }
 }

@@ -4,16 +4,38 @@ import SwiftUI
 struct RedlineApp: App {
     @State private var model = AppModel()
 
+    init() {
+        NavigationStyle.install()
+    }
+
     var body: some Scene {
         WindowGroup {
-            Group {
-                if model.serverURL.isEmpty {
-                    SetupView(initialURL: "", onSave: { model.serverURL = $0 })
-                } else {
-                    InboxView()
-                }
-            }
-            .environment(model)
+            root
+                .environment(model)
+                .modifier(ToastHost(toast: model.toast))
+                .tint(Theme.text)
+        }
+    }
+
+    @ViewBuilder
+    private var root: some View {
+        #if DEBUG
+        if let url = model.debugSetupURL, !url.isEmpty {
+            SetupView(initialURL: url, onSave: { model.serverURL = $0 })
+        } else {
+            main
+        }
+        #else
+        main
+        #endif
+    }
+
+    @ViewBuilder
+    private var main: some View {
+        if model.serverURL.isEmpty {
+            SetupView(initialURL: "", onSave: { model.serverURL = $0 })
+        } else {
+            InboxView()
         }
     }
 }

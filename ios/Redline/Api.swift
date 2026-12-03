@@ -26,6 +26,10 @@ struct Item: Codable, Identifiable, Hashable, Sendable {
     var isDone: Bool { status == "done" }
 
     var date: Date? { IsoDate.parse(createdAt) }
+
+    var reviewedDate: Date? { reviewedAt.flatMap(IsoDate.parse) }
+
+    var displayDate: Date? { isDone ? (reviewedDate ?? date) : date }
 }
 
 struct Stroke: Codable, Sendable {
@@ -100,7 +104,10 @@ struct Api: Sendable {
         let (data, response) = try await URLSession.shared.data(for: r)
         guard let http = response as? HTTPURLResponse else { throw ApiError(message: "No response from server.") }
         guard (200..<300).contains(http.statusCode) else {
-            throw ApiError(message: "Server returned \(http.statusCode).")
+            if http.statusCode == 404 {
+                throw ApiError(message: "Nothing answered at that path (404). Check the address and any path prefix.")
+            }
+            throw ApiError(message: "The server returned \(http.statusCode). Check that it is a Redline server.")
         }
         return data
     }
@@ -141,5 +148,31 @@ struct Api: Sendable {
         var req = URLRequest(url: try url("/api/items/\(id)"))
         req.httpMethod = "DELETE"
         _ = try await perform(req)
+    }
+}
+
+enum Plain {
+    static func message(_ error: Error) -> String {
+        if let e = error as? ApiError { return e.message }
+        if let e = error as? URLError {
+            switch e.code {
+            case .timedOut:
+                return "The server did not answer in time. Check that your Mac is awake and that this device can reach it."
+            case .cannotConnectToHost, .networkConnectionLost:
+                return "Nothing is listening at that address. Start the server with redline serve, then try again."
+            case .cannotFindHost, .dnsLookupFailed:
+                return "That host name was not found. Check the spelling, or connect to Tailscale."
+            case .notConnectedToInternet:
+                return "This device is offline. Connect to your network and try again."
+            case .secureConnectionFailed, .serverCertificateUntrusted, .serverCertificateHasBadDate, .serverCertificateHasUnknownRoot:
+                return "The secure connection failed. Check the address uses the right scheme, http or https."
+            default:
+                return "Could not connect. \(e.localizedDescription)"
+            }
+        }
+        if error is DecodingError {
+            return "That address answered, but it is not a Redline server. Check the address and path."
+        }
+        return error.localizedDescription
     }
 }
