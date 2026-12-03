@@ -46,7 +46,7 @@ Your agent asks for a review. It lands on your iPad. You mark it up with Apple P
 Paste this into your agent:
 
 ```text
-Set up Redline on this Mac: clone github.com/TimEvci/redline, run ./scripts/install.sh --yes --json, then send me the pairing link it prints.
+Install the Redline skill from github.com/TimEvci/redline, then create a pairing code for my iPad.
 ```
 
 ## Use it from your agent

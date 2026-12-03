@@ -33,8 +33,8 @@ MCP clients can call `request_review` from `redline mcp` instead of running the 
 
 Use this when the user sets up Redline, when the app shows "Can't reach your Mac", or when the user asks to connect.
 
-1. If Redline is not set up yet (no `redline` command, or `redline service status` says not loaded), run `redline setup --yes --json`. From a fresh clone, run `./scripts/install.sh --yes --json`. It prints `{ "ok", "steps", "url", "link" }`. If `ok` is false, read the failed step. A missing Tailscale needs the user: send them to https://tailscale.com/download.
-2. If it is already set up, run `redline pair --json`. It prints `{ "url", "link", "healthy" }`.
+1. If there is no `redline` command, install it: `git clone https://github.com/TimEvci/redline.git ~/redline && ~/redline/scripts/install.sh --yes --json` (if `~/redline` exists, run its `scripts/install.sh --yes --json`). Also link this skill so it persists: `ln -sfn ~/redline/.agents/skills/redline ~/.claude/skills/redline` (and `~/.agents/skills/redline` if that folder exists). If `redline` exists but `redline service status` says not loaded, run `redline setup --yes --json`. It prints `{ "ok", "steps", "url", "link" }`. If `ok` is false, read the failed step. A missing Tailscale needs the user: send them to https://tailscale.com/download.
+2. If it is already set up, run `redline pair --json`. When the user asks for "a pairing code", also show the QR: run `redline pair` and show its output, or render the link as a QR image if your client can show images. It prints `{ "url", "link", "healthy" }`.
 3. Post the `link` (`redline://connect?url=...`) in the chat as a tappable link. Tell the user to open it on the iPad. Redline opens with the address filled in and tested. They tap Continue or Save.
 4. If `healthy` is false, run `redline service status` and fix the server first.
 

@@ -209,8 +209,7 @@ private struct ConnectPage: View {
     let advancing: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private static let install = "git clone https://github.com/TimEvci/redline.git && cd redline && ./scripts/install.sh"
-    private static let prompt = "Set up Redline on this Mac: clone github.com/TimEvci/redline, run ./scripts/install.sh --yes --json, then send me the pairing link it prints."
+    private static let prompt = "Install the Redline skill from github.com/TimEvci/redline, then create a pairing code for my iPad."
     private static let guide = URL(string: "https://github.com/TimEvci/redline#readme")
 
     private static var camera: Bool { ScannerSupport.showButton }
@@ -227,56 +226,47 @@ private struct ConnectPage: View {
                         .padFont(.body)
                         .foregroundStyle(Theme.textSecondary)
                 }
+                if Self.camera {
+                    Button { connect.showScanner = true } label: {
+                        Label {
+                            Text("Scan pairing code")
+                        } icon: {
+                            Image.icon("qrcode.viewfinder")
+                                .symbolEffect(.pulse, options: .repeating, isActive: connect.showScanner && !reduceMotion)
+                        }
+                    }
+                    .buttonStyle(PrimaryButtonStyle(isLoading: advancing, fullWidth: true))
+                    .disabled(advancing)
+                }
                 ConnectForm(model: connect)
                 setupCard
             }
         } footer: {
-            if Self.camera {
-                Button { connect.showScanner = true } label: {
-                    Label {
-                        Text("Scan pairing code")
-                    } icon: {
-                        Image.icon("qrcode.viewfinder")
-                            .symbolEffect(.pulse, options: .repeating, isActive: connect.showScanner && !reduceMotion)
-                    }
-                }
-                .buttonStyle(PrimaryButtonStyle(isLoading: advancing, fullWidth: true))
-                .disabled(advancing)
-            } else {
-                Text("No camera here. Ask your agent to run `redline pair`, then tap the link it sends.")
-                    .padFont(.meta)
-                    .foregroundStyle(Theme.textSecondary)
-                    .frame(maxWidth: .infinity, alignment: .center)
-                    .multilineTextAlignment(.center)
-            }
+            EmptyView()
         }
     }
 
     private var setupCard: some View {
         VStack(alignment: .leading, spacing: 0) {
-            VStack(alignment: .leading, spacing: Space.s4) {
-                Text("Not set up yet?")
+            VStack(alignment: .leading, spacing: Space.s8) {
+                Text(Self.camera ? "No pairing code yet? Ask your agent" : "Ask your agent")
                     .padFont(.button)
                     .foregroundStyle(Theme.text)
                     .accessibilityAddTraits(.isHeader)
-                Text("Run this in Terminal on your Mac. It installs Redline, keeps it running, and shows a pairing code.")
+                Text("Paste this into Claude Code, Codex or Cursor on your Mac. Your agent sets up Redline and shows you a pairing code.")
                     .padFont(.note)
                     .foregroundStyle(Theme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
-            }
-            .padding(Space.s16)
-            Text(Self.install)
-                .font(.mono(.footnote))
-                .foregroundStyle(Theme.text)
-                .textSelection(.enabled)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(Space.s12)
-                .background(Theme.bg, in: RoundedRectangle.smooth(Radius.field))
-                .padding(.horizontal, Space.s16)
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: Space.s8) { copyButtons }
-                VStack(alignment: .leading, spacing: Space.s8) { copyButtons }
+                Text("\u{201C}\(Self.prompt)\u{201D}")
+                    .padFont(.body)
+                    .foregroundStyle(Theme.text)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(Space.s12)
+                    .background(Theme.bg, in: RoundedRectangle.smooth(Radius.field))
+                    .padding(.top, Space.s4)
+                CopyButton(title: "Copy prompt", value: Self.prompt, label: "Copy the setup prompt for your agent")
+                    .padding(.top, Space.s4)
             }
             .padding(Space.s16)
             if let guide = Self.guide {
@@ -296,12 +286,6 @@ private struct ConnectPage: View {
         }
         .background(Theme.surface, in: RoundedRectangle.smooth(Radius.card))
         .hairlineBorder(RoundedRectangle.smooth(Radius.card))
-    }
-
-    @ViewBuilder
-    private var copyButtons: some View {
-        CopyButton(title: "Copy", value: Self.install, label: "Copy the install command")
-        CopyButton(title: "Copy prompt for your agent", value: Self.prompt, label: "Copy a setup prompt for your agent")
     }
 }
 
