@@ -81,6 +81,10 @@ for (const prefix of ["/redline", ""]) {
       expect((await post(`${base}/api/items/${item.id}/review`, { nope: 1 })).status).toBe(400);
       expect((await post(`${base}/api/items/20200101-000000-abcd/review`, reviewBody())).status).toBe(404);
 
+      const stroke = { id: "s1", tool: "pen", color: "#ff0000", width: 3, bbox: { x: 1, y: 2, w: 3, h: 4 } };
+      const many = Array.from({ length: 5001 }, (_, i) => ({ ...stroke, id: `s${i}` }));
+      expect((await post(`${base}/api/items/${item.id}/review`, reviewBody(many))).status).toBe(400);
+
       const ok = await post(`${base}/api/items/${item.id}/review`, reviewBody());
       expect(ok.status).toBe(200);
       expect(await ok.json()).toMatchObject({

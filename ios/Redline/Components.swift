@@ -220,3 +220,38 @@ struct ToastHost: ViewModifier {
             .animation(.easeOut(duration: 0.2), value: toast)
     }
 }
+
+struct PairingConfirmSheet: View {
+    let target: String
+    let onConnect: () -> Void
+    let onCancel: () -> Void
+
+    private var host: String {
+        let url = URL(string: target)
+        guard let name = url?.host() else { return target }
+        if let port = url?.port { return "\(name):\(port)" }
+        return name
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Space.s16) {
+            Text("Connect to")
+                .font(.display(.title3))
+                .foregroundStyle(Theme.text)
+            Text(host)
+                .font(.mono(.title3))
+                .foregroundStyle(Theme.text)
+                .textSelection(.enabled)
+            Text("Only connect to a Mac you control.")
+                .font(.footnote)
+                .foregroundStyle(Theme.textSecondary)
+            Button("Connect", action: onConnect)
+                .buttonStyle(PrimaryButtonStyle(fullWidth: true))
+            Button("Cancel", action: onCancel)
+                .buttonStyle(SecondaryButtonStyle(fullWidth: true))
+        }
+        .padding(Space.s20)
+        .presentationDetents([.height(300)])
+        .presentationBackground(Theme.surfaceRaised)
+    }
+}

@@ -156,8 +156,8 @@ export const createStore = (home: string) => {
       const info = readImageInfo(bytes);
       if (!info) return null;
       const id = newId();
-      await mkdir(dir(id), { recursive: true });
-      await writeFile(join(dir(id), imageName(info.ext)), bytes);
+      await mkdir(dir(id), { recursive: true, mode: 0o700 });
+      await writeFile(join(dir(id), imageName(info.ext)), bytes, { mode: 0o600 });
       const rec: ItemRecord = {
         id,
         title,
@@ -167,8 +167,9 @@ export const createStore = (home: string) => {
         ...pickOrigin(extra),
         ...(extra.url ? { source: { url: extra.url } } : {}),
       };
-      if (extra.elements) await writeFile(join(dir(id), "elements.json"), JSON.stringify(extra.elements));
-      await writeFile(join(dir(id), "item.json"), JSON.stringify(rec, null, 2));
+      if (extra.elements)
+        await writeFile(join(dir(id), "elements.json"), JSON.stringify(extra.elements), { mode: 0o600 });
+      await writeFile(join(dir(id), "item.json"), JSON.stringify(rec, null, 2), { mode: 0o600 });
       return toItem(rec, null);
     },
 
@@ -241,8 +242,8 @@ export const createStore = (home: string) => {
         speech,
         unplacedSpeech: placed.unplacedSpeech,
       };
-      await writeFile(join(dir(id), "annotated.png"), png);
-      await writeFile(join(dir(id), "review.json"), JSON.stringify(review, null, 2));
+      await writeFile(join(dir(id), "annotated.png"), png, { mode: 0o600 });
+      await writeFile(join(dir(id), "review.json"), JSON.stringify(review, null, 2), { mode: 0o600 });
       return review;
     },
 

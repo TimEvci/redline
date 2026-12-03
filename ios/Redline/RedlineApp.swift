@@ -17,6 +17,14 @@ struct RedlineApp: App {
                 .modifier(ToastHost(toast: model.toast))
                 .tint(Theme.text)
                 .onOpenURL { model.handleConnect($0) }
+                .sheet(isPresented: Binding(
+                    get: { model.pendingPairing != nil },
+                    set: { if !$0 { model.cancelPairing() } }
+                )) {
+                    if let target = model.pendingPairing {
+                        PairingConfirmSheet(target: target, onConnect: model.confirmPairing, onCancel: model.cancelPairing)
+                    }
+                }
         }
     }
 

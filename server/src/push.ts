@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { type ClientHttp2Session, connect } from "node:http2";
 import { join } from "node:path";
 import { isRecord } from "./types.ts";
@@ -60,8 +60,9 @@ export const createDeviceStore = (home: string) => {
     return Array.isArray(data) ? data.filter(isDevice) : [];
   };
   const write = (devices: Device[]) => {
-    mkdirSync(home, { recursive: true });
-    writeFileSync(file, JSON.stringify(devices, null, 2));
+    mkdirSync(home, { recursive: true, mode: 0o700 });
+    writeFileSync(file, JSON.stringify(devices, null, 2), { mode: 0o600 });
+    chmodSync(file, 0o600);
   };
   return {
     list: read,

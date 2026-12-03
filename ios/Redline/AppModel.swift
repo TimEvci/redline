@@ -22,6 +22,10 @@ final class AppModel {
     var serverURL: String {
         didSet {
             UserDefaults.standard.set(serverURL, forKey: Self.urlKey)
+            if oldValue != serverURL, !oldValue.isEmpty, let token = deviceToken {
+                let old = Api(base: oldValue)
+                Task { try? await old.unregisterDevice(token: token) }
+            }
             items = []
             facets = nil
             selection = nil
@@ -31,6 +35,7 @@ final class AppModel {
         }
     }
     var pairingURL: String?
+    var pendingPairing: String?
     private(set) var items: [Item] = []
     private(set) var state: LoadState = .loading
     private(set) var toast: Toast?
@@ -143,8 +148,15 @@ final class AppModel {
     }
 
     func handleConnect(_ link: URL) {
-        if let target = Self.pairingTarget(link: link) { pairingURL = target }
+        if let target = Self.pairingTarget(link: link) { pendingPairing = target }
     }
+
+    func confirmPairing() {
+        pairingURL = pendingPairing
+        pendingPairing = nil
+    }
+
+    func cancelPairing() { pendingPairing = nil }
 
     func refresh() async {
         guard !serverURL.isEmpty else { return }

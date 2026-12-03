@@ -286,7 +286,7 @@ struct ReviewView: View {
 
     private static func openableLink(_ raw: String) -> URL? {
         guard let url = URL(string: raw), let scheme = url.scheme?.lowercased() else { return nil }
-        return ["javascript", "data", "file", "vbscript", "blob"].contains(scheme) ? nil : url
+        return ["https", "http", "t3"].contains(scheme) ? url : nil
     }
 
     @ViewBuilder

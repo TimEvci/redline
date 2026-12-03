@@ -160,6 +160,8 @@ const parseSteps = (v: unknown, strokes: Stroke[]): StepInput[] | null => {
   return out;
 };
 
+export const STROKES_MAX = 5000;
+
 export const parseReviewBody = (v: unknown): ReviewBody | null => {
   if (!isRecord(v)) return null;
   const { annotatedPng, imageSize, canvasSize, strokes } = v;
@@ -167,7 +169,7 @@ export const parseReviewBody = (v: unknown): ReviewBody | null => {
   if (speech === null) return null;
   if (typeof annotatedPng !== "string" || annotatedPng.length === 0) return null;
   if (!isSize(imageSize) || !isSize(canvasSize)) return null;
-  if (!Array.isArray(strokes) || !strokes.every(isStroke)) return null;
+  if (!Array.isArray(strokes) || strokes.length > STROKES_MAX || !strokes.every(isStroke)) return null;
   const steps = v.steps === undefined ? undefined : parseSteps(v.steps, strokes);
   if (steps === null) return null;
   const notes = v.notes === undefined ? undefined : parseLines(v.notes, NOTES_MAX);

@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -34,5 +34,8 @@ export const redlineHome = (env: Record<string, string | undefined>) =>
 export const withEnvFile = (env: Record<string, string | undefined>): Record<string, string | undefined> => {
   const file = join(redlineHome(env), "env");
   if (!existsSync(file)) return env;
+  if (statSync(file).mode & 0o077) {
+    console.error(`redline: ${file} is readable by other users. Run: chmod 600 ${file}`);
+  }
   return { ...parseEnvFile(readFileSync(file, "utf8")), ...env };
 };

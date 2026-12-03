@@ -1,3 +1,4 @@
+import { chmodSync, mkdirSync } from "node:fs";
 import pkg from "../../package.json" with { type: "json" };
 import { guardRequest, localHosts } from "./guard.ts";
 import {
@@ -171,6 +172,8 @@ export type ServerOptions = {
 };
 
 export const startServer = (opts: ServerOptions) => {
+  mkdirSync(opts.home, { recursive: true, mode: 0o700 });
+  chmodSync(opts.home, 0o700);
   const devices = createDeviceStore(opts.home);
   const pusher = opts.apns ? createPusher(opts.apns, devices) : null;
   return Bun.serve({

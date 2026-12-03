@@ -200,6 +200,12 @@ struct Api: Sendable {
         _ = try await perform(req)
     }
 
+    func unregisterDevice(token: String) async throws {
+        var req = URLRequest(url: try url("/api/devices/\(token)"))
+        req.httpMethod = "DELETE"
+        _ = try await perform(req)
+    }
+
     func delete(_ id: String) async throws {
         var req = URLRequest(url: try url("/api/items/\(id)"))
         req.httpMethod = "DELETE"
