@@ -1,14 +1,16 @@
 #!/usr/bin/env bun
 import { mkdir, rm } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
+import { chromium } from "playwright-core";
 import pkg from "../../package.json" with { type: "json" };
 import { startServer } from "./api.ts";
 import { createClient } from "./client.ts";
 import { loadConfig } from "./config.ts";
 import { resolveOrigin } from "./origin.ts";
-import { checkHealth, discoverFromTailscale, pairLink, qrText, serveHint } from "./pair.ts";
+import { checkHealth, discoverFromTailscale, findTailscale, pairLink, qrText, serveHint } from "./pair.ts";
 import { createDeviceStore, createPusher } from "./push.ts";
 import { bootout, bootstrap, buildPlist, isLoaded, plistPath, serviceLabel } from "./service.ts";
+import { formatPlan, formatStep, planSetup, type Runner, runSetup } from "./setup.ts";
 
 const USAGE = `redline ${pkg.version}
 
@@ -19,6 +21,7 @@ Usage:
   redline list [--json]
   redline push-test [--title T]
   redline pair [--json]
+  redline setup [--yes] [--json] [--dry-run]
   redline service install [--dry-run] | uninstall | status
   redline mcp
   redline --help | --version
@@ -138,6 +141,75 @@ const pair = async (args: string[]) => {
   if (!healthy) console.error(`Warning: ${url}/api/health did not answer. Check \`redline service status\`.`);
 };
 
+const servicePlist = () =>
+  buildPlist({
+    label: serviceLabel(process.env),
+    bun: process.execPath,
+    cli: resolve(import.meta.dir, "cli.ts"),
+    logPath: join(config.home, "server.log"),
+    env: process.env,
+  });
+
+const installService = async () => {
+  const label = serviceLabel(process.env);
+  const path = plistPath(label);
+  await mkdir(dirname(path), { recursive: true });
+  await mkdir(config.home, { recursive: true });
+  await Bun.write(path, servicePlist());
+  await bootstrap(label, path);
+  for (let i = 0; i < 20 && !(await checkHealth(config.url)); i++) await Bun.sleep(500);
+};
+
+const exec = async (cmd: string[]) => (await Bun.spawn(cmd, { stdout: "ignore", stderr: "inherit" }).exited) === 0;
+
+const publicUrl = async () =>
+  (process.env.REDLINE_PUBLIC_URL ?? "").trim().replace(/\/+$/, "") || (await discoverFromTailscale(config.port));
+
+const hasChromium = async () => {
+  try {
+    const browser = await chromium.launch({ headless: true });
+    await browser.close();
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+const setup = async (args: string[]) => {
+  const json = args.includes("--json");
+  const yes = args.includes("--yes");
+  const opts = { yes, port: config.port };
+  const runner: Runner = {
+    probe: async () => ({ tailscale: findTailscale(), chromium: await hasChromium(), url: await publicUrl() }),
+    installChromium: () => exec(["bunx", "playwright-core", "install", "chromium-headless-shell"]),
+    installService: () =>
+      installService().then(
+        () => true,
+        () => false,
+      ),
+    serve: () => exec([findTailscale() ?? "tailscale", ...serveHint(config.port).split(" ").slice(1)]),
+    discover: publicUrl,
+    health: checkHealth,
+    confirm: async (question) => {
+      if (json || !process.stdin.isTTY) return false;
+      return /^y/i.test(prompt(`${question} [y/N]`) ?? "");
+    },
+  };
+  if (args.includes("--dry-run")) {
+    const plan = planSetup(await runner.probe(), opts);
+    if (json) console.log(JSON.stringify({ dryRun: true, plan }));
+    else console.log(formatPlan(plan));
+    return;
+  }
+  const result = await runSetup(runner, opts, json ? undefined : (s) => console.log(formatStep(s)));
+  if (json) console.log(JSON.stringify(result));
+  else if (result.link) {
+    console.log(await qrText(result.link));
+    console.log(`Link: ${result.link}`);
+  }
+  if (!result.ok) process.exit(1);
+};
+
 const service = async (args: string[]) => {
   const [sub, ...flags] = args;
   const label = serviceLabel(process.env);
@@ -152,22 +224,11 @@ const service = async (args: string[]) => {
     return loaded && healthy;
   };
   if (sub === "install") {
-    const plist = buildPlist({
-      label,
-      bun: process.execPath,
-      cli: resolve(import.meta.dir, "cli.ts"),
-      logPath: join(config.home, "server.log"),
-      env: process.env,
-    });
     if (flags.includes("--dry-run")) {
-      console.log(plist);
+      console.log(servicePlist());
       return;
     }
-    await mkdir(dirname(path), { recursive: true });
-    await mkdir(config.home, { recursive: true });
-    await Bun.write(path, plist);
-    await run(bootstrap(label, path));
-    for (let i = 0; i < 20 && !(await checkHealth(config.url)); i++) await Bun.sleep(500);
+    await run(installService());
     if (!(await status())) process.exit(1);
   } else if (sub === "uninstall") {
     await bootout(label);
@@ -184,6 +245,7 @@ else if (cmd === "request") await request(rest);
 else if (cmd === "list") await list(rest);
 else if (cmd === "push-test") await pushTest(rest);
 else if (cmd === "pair") await pair(rest);
+else if (cmd === "setup") await setup(rest);
 else if (cmd === "service") await service(rest);
 else if (cmd === "mcp") await (await import("./mcp.ts")).startMcp(config);
 else if (cmd === "--version" || cmd === "-v") console.log(pkg.version);

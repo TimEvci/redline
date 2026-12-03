@@ -29,14 +29,14 @@ Send an image or a URL to the user's iPad. They draw on it with Apple Pencil in 
 
 MCP clients can call `request_review` from `redline mcp` instead of running the command. Pass `link` when you have a URL back to the conversation.
 
-## Connect an iPad or iPhone
+## Connect an iPad
 
 Use this when the user sets up Redline, when the app shows "Can't reach your Mac", or when the user asks to connect.
 
-1. Run `redline pair --json`. It prints `{ "url", "link", "healthy" }`.
-2. Post the `link` (`redline://connect?url=...`) in the chat as a tappable link. Tell the user to open it on the iPad or iPhone. Redline opens with the address filled in and tested. They tap Continue or Save.
-3. If `healthy` is false, run `redline service status` and fix the server first.
-4. If `pair` exits 1, it prints the `tailscale serve` command to run. Ask the user, run it, then try `pair` again.
+1. If Redline is not set up yet (no `redline` command, or `redline service status` says not loaded), run `redline setup --yes --json`. From a fresh clone, run `./scripts/install.sh --yes --json`. It prints `{ "ok", "steps", "url", "link" }`. If `ok` is false, read the failed step. A missing Tailscale needs the user: send them to https://tailscale.com/download.
+2. If it is already set up, run `redline pair --json`. It prints `{ "url", "link", "healthy" }`.
+3. Post the `link` (`redline://connect?url=...`) in the chat as a tappable link. Tell the user to open it on the iPad. Redline opens with the address filled in and tested. They tap Continue or Save.
+4. If `healthy` is false, run `redline service status` and fix the server first.
 
 People outside an agent chat can run `redline pair` to get a QR code.
 
