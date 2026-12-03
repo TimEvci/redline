@@ -25,6 +25,7 @@ struct PadMetrics: Equatable {
     var timelineRight: CGFloat { (landscape ? 81 : 72) + safe.trailing }
     var cardWidth: CGFloat { 330 }
     var clipLeft: CGFloat { railX + railDiameter / 2 + 4 + safe.leading }
+    var clipTop: CGFloat { pageInset.top - 6 }
     var chromeRight: CGFloat { (landscape ? 22 : 16) + safe.trailing }
 
 }

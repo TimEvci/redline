@@ -9,6 +9,7 @@ struct SetupView: View {
     @State private var connect = ConnectModel()
     @State private var showSample = false
     @State private var changing = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var connected: Bool {
         guard !initialURL.isEmpty, !fromLink else { return false }
@@ -148,7 +149,10 @@ struct SetupView: View {
     private var scanButton: some View {
         if ScannerSupport.showButton {
             Button { connect.showScanner = true } label: {
-                Label { Text("Scan pairing code") } icon: { Image.icon("qrcode.viewfinder") }
+                Label { Text("Scan pairing code") } icon: {
+                    Image.icon("qrcode.viewfinder")
+                        .symbolEffect(.pulse, options: .repeating, isActive: connect.showScanner && !reduceMotion)
+                }
             }
             .buttonStyle(SecondaryButtonStyle(fullWidth: true))
         }
@@ -181,39 +185,84 @@ struct SetupView: View {
     }
 }
 
-private struct NotificationsRow: View {
-    @Environment(AppModel.self) private var model
-
-    private var status: (text: String, color: Color) {
-        if !model.pushAvailable { return ("Not available on this server", Theme.textTertiary) }
-        if model.pushEnabled { return ("On", Theme.success) }
-        return ("Off", Theme.textTertiary)
-    }
+private struct SettingsCard<Trailing: View>: View {
+    let title: String
+    let status: StatusLabel
+    let symbol: String
+    let detail: String
+    var bounce = false
+    @ViewBuilder let trailing: Trailing
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.s8) {
-            Text("Notifications")
+            Text(title)
                 .padFont(.label)
                 .foregroundStyle(Theme.textSecondary)
-            HStack(spacing: Space.s12) {
-                StatusLabel(text: status.text, color: status.color)
-                    .padFont(.body)
-                    .foregroundStyle(Theme.text)
-                Spacer(minLength: 0)
-                if model.pushAvailable, model.authorization == .denied {
-                    Button("Open Settings") {
-                        if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
-                    }
-                    .padFont(.cardTitle)
-                } else if model.pushAvailable, model.authorization == .notDetermined {
-                    Button("Turn on") { Task { await model.enablePush() } }
-                        .padFont(.cardTitle)
+                .accessibilityAddTraits(.isHeader)
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(spacing: Space.s12) {
+                    status
+                        .padFont(.body)
+                        .foregroundStyle(Theme.text)
+                        .lineLimit(1)
+                    Spacer(minLength: 0)
+                    trailing
+                        .padFont(.meta, weight: 500)
+                        .foregroundStyle(Theme.textSecondary)
+                        .buttonStyle(.plain)
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
                 }
+                .padding(.horizontal, Space.s16)
+                .frame(minHeight: 52)
+                Rectangle().fill(Theme.separator).frame(height: Line.hairline).padding(.leading, Space.s16)
+                HStack(spacing: Space.s12) {
+                    Image(systemName: symbol)
+                        .font(.system(size: 16, weight: .regular))
+                        .foregroundStyle(Theme.textSecondary)
+                        .frame(width: 22)
+                        .symbolEffect(.bounce, value: reduceMotion ? false : bounce)
+                        .accessibilityHidden(true)
+                    Text(detail)
+                        .padFont(.note)
+                        .foregroundStyle(Theme.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(.horizontal, Space.s16)
+                .padding(.vertical, Space.s12)
+                .frame(minHeight: 52)
             }
-            .padding(.horizontal, Space.s16)
-            .frame(minHeight: 52)
             .background(Theme.surface, in: RoundedRectangle.smooth(Radius.card))
             .hairlineBorder(RoundedRectangle.smooth(Radius.card))
+        }
+    }
+}
+
+private struct NotificationsRow: View {
+    @Environment(AppModel.self) private var model
+
+    private var status: StatusLabel {
+        if !model.pushAvailable { return StatusLabel(text: "Not available on this server", color: Theme.textTertiary) }
+        if model.pushEnabled { return StatusLabel(text: "On", color: Theme.success) }
+        return StatusLabel(text: "Off", color: Theme.textTertiary)
+    }
+
+    var body: some View {
+        SettingsCard(
+            title: "Notifications",
+            status: status,
+            symbol: "bell",
+            detail: "Get told when an agent asks for a review.",
+            bounce: model.pushEnabled
+        ) {
+            if model.pushAvailable, model.authorization == .denied {
+                Button("Open Settings") {
+                    if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+                }
+            } else if model.pushAvailable, model.authorization == .notDetermined {
+                Button("Turn on") { Task { await model.enablePush() } }
+            }
         }
     }
 }
@@ -230,48 +279,32 @@ enum PencilTapAction: String {
         case .system: "Use system setting"
         }
     }
+
+    var detail: String {
+        switch self {
+        case .record: "Double-tap your Pencil to start and stop voice notes."
+        case .system: "Double-tap does what you chose in iPad Settings."
+        }
+    }
+
+    var other: PencilTapAction { self == .record ? .system : .record }
 }
 
 private struct PencilTapRow: View {
     @AppStorage(PencilTapAction.key) private var action = PencilTapAction.record
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Space.s8) {
-            Text("Apple Pencil double-tap")
-                .padFont(.label)
-                .foregroundStyle(Theme.textSecondary)
-                .accessibilityAddTraits(.isHeader)
-            VStack(spacing: 0) {
-                choice(.record)
-                Rectangle().fill(Theme.separator).frame(height: Line.hairline).padding(.leading, Space.s16)
-                choice(.system)
+        SettingsCard(
+            title: "Apple Pencil double-tap",
+            status: StatusLabel(text: action.title, color: action == .record ? Theme.accent : Theme.textTertiary),
+            symbol: "applepencil.doubletap",
+            detail: action.detail
+        ) {
+            Button(action.other.title) {
+                Haptics.selection()
+                action = action.other
             }
-            .background(Theme.surface, in: RoundedRectangle.smooth(Radius.card))
-            .hairlineBorder(RoundedRectangle.smooth(Radius.card))
+            .accessibilityHint("Changes what double-tap does")
         }
-    }
-
-    private func choice(_ option: PencilTapAction) -> some View {
-        Button {
-            Haptics.selection()
-            action = option
-        } label: {
-            HStack(spacing: Space.s12) {
-                Text(option.title)
-                    .padFont(.body)
-                    .foregroundStyle(Theme.text)
-                Spacer(minLength: 0)
-                if action == option {
-                    Image.icon("checkmark")
-                        .padFont(.body)
-                        .foregroundStyle(Theme.text)
-                }
-            }
-            .padding(.horizontal, Space.s16)
-            .frame(minHeight: 52)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(action == option ? .isSelected : [])
     }
 }

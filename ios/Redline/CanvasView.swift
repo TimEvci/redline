@@ -71,6 +71,7 @@ final class CanvasModel {
     @ObservationIgnored private var beforeEraser: PKToolPickerItem?
     @ObservationIgnored var reduceMotion = false
     @ObservationIgnored var zoomScale: CGFloat = 1
+    @ObservationIgnored var viewportTop: CGFloat = 0
 
     func refresh() {
         revision += 1
@@ -178,7 +179,7 @@ final class CanvasModel {
         guard let scroll = zoom.scroll, let page = pageView else { return }
         var next: [UUID: CGFloat] = [:]
         for (id, rect) in settledRects {
-            next[id] = scroll.convert(CGPoint(x: 0, y: rect.midY), from: page).y - scroll.contentOffset.y
+            next[id] = scroll.convert(CGPoint(x: 0, y: rect.midY), from: page).y - scroll.contentOffset.y + viewportTop
         }
         if next != railY { railY = next }
     }
@@ -253,19 +254,24 @@ final class OverlayLayer: UIView {
     private let back = PKCanvasView()
     private let front = PKCanvasView()
     private let trail = UIImageView()
+    private let content: CGSize
     private var backKey: [Int]?
+    private var trailRect = CGRect.null
+    private var offset = CGPoint.zero
     var zoom: CGFloat = 1
+
+    var canvases: [PKCanvasView] { [back, front] }
 
     init(image: UIImage, size: CGSize) {
         page = UIImageView(image: image)
-        super.init(frame: CGRect(origin: .zero, size: size))
-        backgroundColor = Theme.paperUI
+        content = size
+        super.init(frame: .zero)
+        overrideUserInterfaceStyle = .light
         isUserInteractionEnabled = false
         isHidden = true
-        page.frame = bounds
+        page.backgroundColor = Theme.paperUI
         addSubview(page)
         for canvas in [back, front] {
-            canvas.frame = bounds
             canvas.backgroundColor = .clear
             canvas.isOpaque = false
             canvas.isScrollEnabled = false
@@ -278,12 +284,24 @@ final class OverlayLayer: UIView {
 
     required init?(coder: NSCoder) { nil }
 
+    func follow(scale: CGFloat, offset: CGPoint) {
+        zoom = scale
+        self.offset = offset
+        page.frame = place(CGRect(origin: .zero, size: content))
+        for canvas in [back, front] { canvas.follow(frame: bounds, scale: scale, offset: offset, content: content) }
+        if !trailRect.isNull { trail.frame = place(trailRect) }
+    }
+
+    private func place(_ rect: CGRect) -> CGRect {
+        CGRect(x: rect.minX * zoom - offset.x, y: rect.minY * zoom - offset.y, width: rect.width * zoom, height: rect.height * zoom)
+    }
+
     func showHighlight(selected: [PKStroke], others: [PKStroke]) {
         back.drawing = PKDrawing(strokes: others)
         back.alpha = 0.25
         backKey = nil
         front.drawing = PKDrawing(strokes: selected)
-        trail.image = nil
+        clearTrail()
         isHidden = false
     }
 
@@ -295,7 +313,7 @@ final class OverlayLayer: UIView {
             backKey = key
         }
         if partial.isEmpty {
-            trail.image = nil
+            clearTrail()
         } else {
             let drawing = PKDrawing(strokes: partial)
             let rect = drawing.bounds.insetBy(dx: -4, dy: -4)
@@ -304,19 +322,57 @@ final class OverlayLayer: UIView {
             UITraitCollection(userInterfaceStyle: .light).performAsCurrent {
                 rendered = drawing.image(from: rect, scale: scale)
             }
-            trail.frame = rect
+            trailRect = rect
+            trail.frame = place(rect)
             trail.image = rendered
         }
         isHidden = false
     }
 
+    private func clearTrail() {
+        trail.image = nil
+        trailRect = .null
+    }
+
     func hide() {
         isHidden = true
-        trail.image = nil
+        clearTrail()
         back.drawing = PKDrawing()
         front.drawing = PKDrawing()
         backKey = nil
     }
+}
+
+extension PKCanvasView {
+    func follow(frame: CGRect, scale: CGFloat, offset: CGPoint, content: CGSize) {
+        if self.frame != frame { self.frame = frame }
+        if zoomScale != scale {
+            minimumZoomScale = min(minimumZoomScale, scale)
+            maximumZoomScale = max(maximumZoomScale, scale)
+            zoomScale = scale
+        }
+        if minimumZoomScale != scale { minimumZoomScale = scale }
+        if maximumZoomScale != scale { maximumZoomScale = scale }
+        let size = CGSize(width: content.width * scale, height: content.height * scale)
+        if contentSize != size { contentSize = size }
+        if contentOffset != offset { contentOffset = offset }
+    }
+}
+
+@MainActor
+final class InkDelegate: NSObject, PKCanvasViewDelegate {
+    let model: CanvasModel
+
+    init(model: CanvasModel) { self.model = model }
+
+    func canvasViewDrawingDidChange(_ canvasView: PKCanvasView) { model.refresh() }
+
+    func canvasViewDidBeginUsingTool(_ canvasView: PKCanvasView) {
+        model.setDrawing(true)
+        model.onBeginDrawing?()
+    }
+
+    func canvasViewDidEndUsingTool(_ canvasView: PKCanvasView) { model.setDrawing(false) }
 }
 
 final class PencilCatcher: UIView {
@@ -354,6 +410,7 @@ struct CanvasView: UIViewRepresentable {
     let model: CanvasModel
     let interactive: Bool
     let fit: UIEdgeInsets
+    var top: CGFloat = 0
     @Environment(\.colorScheme) private var colorScheme
 
     func makeCoordinator() -> Coordinator { Coordinator(model: model) }
@@ -388,7 +445,7 @@ struct CanvasView: UIViewRepresentable {
         container.addSubview(imageView)
 
         let canvas = model.canvas
-        canvas.frame = container.bounds
+        canvas.overrideUserInterfaceStyle = .light
         canvas.backgroundColor = .clear
         canvas.isOpaque = false
         canvas.isScrollEnabled = false
@@ -396,13 +453,11 @@ struct CanvasView: UIViewRepresentable {
         canvas.drawingPolicy = UIDevice.current.userInterfaceIdiom == .pad ? .pencilOnly : .anyInput
         let pen = PKToolPickerInkingItem(type: .pen, color: Theme.light(Theme.accentUI), width: PKInkingTool.InkType.pen.validWidthRange.upperBound)
         canvas.tool = pen.inkingTool
-        canvas.delegate = context.coordinator
-        container.addSubview(canvas)
+        canvas.delegate = context.coordinator.ink
         model.pageView = container
         model.editable = interactive
 
         let overlay = OverlayLayer(image: image, size: content)
-        container.addSubview(overlay)
         let catcher = PencilCatcher(frame: container.bounds)
         catcher.isUserInteractionEnabled = false
         catcher.onPencil = { [weak model] in model?.onReplayTouch?() }
@@ -436,12 +491,15 @@ struct CanvasView: UIViewRepresentable {
         }
 
         scroll.addSubview(container)
+        scroll.addSubview(canvas)
+        scroll.addSubview(overlay)
         scroll.contentSize = content
         context.coordinator.container = container
         context.coordinator.scroll = scroll
         model.zoom.scroll = scroll
         scroll.onLayout = { [weak coordinator = context.coordinator] in
             coordinator?.updateFit()
+            coordinator?.followInk()
         }
 
         let doubleTap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.doubleTap(_:)))
@@ -463,6 +521,10 @@ struct CanvasView: UIViewRepresentable {
     func updateUIView(_ uiView: ZoomScrollView, context: Context) {
         let dark = colorScheme == .dark
         let coordinator = context.coordinator
+        if model.viewportTop != top {
+            model.viewportTop = top
+            model.publishRail()
+        }
         coordinator.container?.layer.shadowColor = Theme.shadowUI.resolvedColor(with: UITraitCollection(userInterfaceStyle: dark ? .dark : .light)).cgColor
         coordinator.container?.layer.shadowOpacity = Theme.pageLiftOpacity(dark: dark)
         coordinator.contactShadow?.shadowColor = coordinator.container?.layer.shadowColor
@@ -478,8 +540,9 @@ struct CanvasView: UIViewRepresentable {
     }
 
     @MainActor
-    final class Coordinator: NSObject, UIScrollViewDelegate, UIGestureRecognizerDelegate, PKCanvasViewDelegate, PKToolPickerObserver, UIPencilInteractionDelegate {
+    final class Coordinator: NSObject, UIScrollViewDelegate, UIGestureRecognizerDelegate, PKToolPickerObserver, UIPencilInteractionDelegate {
         let model: CanvasModel
+        let ink: InkDelegate
         var contactShadow: CALayer?
         var fit = UIEdgeInsets.zero
         var container: UIView?
@@ -487,18 +550,24 @@ struct CanvasView: UIViewRepresentable {
         private var lastBounds: CGSize = .zero
         private var fitted = false
 
-        init(model: CanvasModel) { self.model = model }
+        init(model: CanvasModel) {
+            self.model = model
+            ink = InkDelegate(model: model)
+        }
 
         func viewForZooming(in scrollView: UIScrollView) -> UIView? { container }
 
-        func canvasViewDrawingDidChange(_ canvasView: PKCanvasView) { model.refresh() }
-
-        func canvasViewDidBeginUsingTool(_ canvasView: PKCanvasView) {
-            model.setDrawing(true)
-            model.onBeginDrawing?()
+        func followInk() {
+            guard let scroll, let container else { return }
+            let scale = scroll.zoomScale
+            let bounds = scroll.bounds
+            let offset = CGPoint(x: bounds.minX - container.frame.minX, y: bounds.minY - container.frame.minY)
+            model.canvas.follow(frame: bounds, scale: scale, offset: offset, content: container.bounds.size)
+            if let overlay = model.overlay {
+                if overlay.frame != bounds { overlay.frame = bounds }
+                overlay.follow(scale: scale, offset: offset)
+            }
         }
-
-        func canvasViewDidEndUsingTool(_ canvasView: PKCanvasView) { model.setDrawing(false) }
 
         func toolPickerVisibilityDidChange(_ toolPicker: PKToolPicker) { model.toolsDidChange(toolPicker.isVisible) }
 
@@ -510,13 +579,16 @@ struct CanvasView: UIViewRepresentable {
 
         @objc func tap(_ gesture: UITapGestureRecognizer) { model.onTapPage?() }
 
-        func scrollViewDidScroll(_ scrollView: UIScrollView) { model.publishRail() }
+        func scrollViewDidScroll(_ scrollView: UIScrollView) {
+            followInk()
+            model.publishRail()
+        }
 
         func scrollViewDidZoom(_ scrollView: UIScrollView) {
             center()
             publishFit()
+            followInk()
             model.publishRail()
-            model.overlay?.zoom = scrollView.zoomScale
             model.zoomScale = scrollView.zoomScale
         }
 
@@ -581,6 +653,7 @@ struct CanvasView: UIViewRepresentable {
             let h = inset(frame.width, scroll.bounds.width, fit.left, fit.right)
             let v = inset(frame.height, scroll.bounds.height, fit.top, fit.bottom)
             scroll.contentInset = UIEdgeInsets(top: v.0, left: h.0, bottom: v.1, right: h.1)
+            followInk()
         }
     }
 }

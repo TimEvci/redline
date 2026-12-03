@@ -5,6 +5,7 @@ private enum OnboardingStep: Int, CaseIterable {
     case welcome
     case connect
     case permissions
+    case tryIt
 }
 
 struct OnboardingView: View {
@@ -15,31 +16,15 @@ struct OnboardingView: View {
     @State private var advancing = false
 
     var body: some View {
-        VStack(spacing: 0) {
-            OnboardingChrome(step: step) { go(to: OnboardingStep(rawValue: step.rawValue - 1) ?? .welcome) }
-            Group {
-                switch step {
-                case .welcome:
-                    WelcomePage(connectMac: { go(to: .connect) }, trySample: { showSample = true })
-                case .connect:
-                    ConnectPage(connect: connect, advancing: advancing)
-                case .permissions:
-                    PermissionsPage { model.finishOnboarding() }
-                }
-            }
-            .id(step)
-            .transition(.opacity)
-        }
-        .background(Theme.bg.ignoresSafeArea())
-        .overlay {
-            GeometryReader { geo in
-                MarginLines(
-                    x: geo.size.width < 500 ? 16 : (geo.size.width > geo.size.height ? 44 : 28),
-                    double: geo.size.width >= 500
-                )
-                .ignoresSafeArea()
+        ZStack {
+            if step == .tryIt {
+                SampleFlow(connected: true, guided: true) { _ in model.finishOnboarding() }
+                    .transition(.opacity)
+            } else {
+                pages
             }
         }
+        .animation(.easeOut(duration: 0.2), value: step == .tryIt)
         .animation(.easeOut(duration: 0.2), value: step)
         .fullScreenCover(isPresented: $showSample) {
             SampleFlow { exit in
@@ -64,6 +49,31 @@ struct OnboardingView: View {
         }
     }
 
+    private var pages: some View {
+        VStack(spacing: 0) {
+            OnboardingChrome(step: step) { go(to: OnboardingStep(rawValue: step.rawValue - 1) ?? .welcome) }
+            Group {
+                switch step {
+                case .welcome:
+                    WelcomePage(connectMac: { go(to: .connect) }, trySample: { showSample = true })
+                case .connect:
+                    ConnectPage(connect: connect, advancing: advancing)
+                case .permissions, .tryIt:
+                    PermissionsPage { go(to: .tryIt) }
+                }
+            }
+            .id(step)
+            .transition(.opacity)
+        }
+        .background(Theme.bg.ignoresSafeArea())
+        .overlay {
+            GeometryReader { geo in
+                MarginLines(x: OnboardingChrome.marginX(geo.size), double: geo.size.width >= 500)
+                    .ignoresSafeArea()
+            }
+        }
+    }
+
     private func go(to next: OnboardingStep) {
         step = next
     }
@@ -79,11 +89,7 @@ struct OnboardingView: View {
         if model.serverURL != address { model.serverURL = address }
         model.pairingURL = nil
         await model.syncPush()
-        if PermissionKind.available(model).isEmpty {
-            model.finishOnboarding()
-        } else {
-            step = .permissions
-        }
+        step = PermissionKind.available(model).isEmpty ? .tryIt : .permissions
     }
 }
 
@@ -91,41 +97,41 @@ private struct OnboardingChrome: View {
     let step: OnboardingStep
     let back: () -> Void
 
-    private var backButton: some View {
-        Button(action: back) {
-            HStack(spacing: Space.s4) {
-                Image(systemName: "chevron.backward").fontWeight(.semibold)
-                Text("Back")
-            }
-            .frame(minHeight: 44)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .foregroundStyle(Theme.text)
+    static func marginX(_ size: CGSize) -> CGFloat {
+        size.width < 500 ? 16 : (size.width > size.height ? 44 : 28)
     }
 
+
     var body: some View {
-        HStack {
-            backButton
+        GeometryReader { geo in
+            ZStack {
+                HStack(spacing: Space.s8) {
+                    ForEach(OnboardingStep.allCases, id: \.self) { item in
+                        Capsule()
+                            .fill(item.rawValue <= step.rawValue ? Theme.text : Theme.separator)
+                            .frame(width: 24, height: 4)
+                    }
+                }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Step \(step.rawValue + 1) of \(OnboardingStep.allCases.count)")
+                Button(action: back) {
+                    HStack(spacing: Space.s4) {
+                        Image(systemName: "chevron.backward").fontWeight(.semibold)
+                        Text("Back")
+                    }
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(Theme.text)
                 .opacity(step == .welcome ? 0 : 1)
                 .disabled(step == .welcome)
                 .accessibilityHidden(step == .welcome)
-            Spacer(minLength: Space.s8)
-            HStack(spacing: Space.s8) {
-                ForEach(OnboardingStep.allCases, id: \.self) { item in
-                    Capsule()
-                        .fill(item.rawValue <= step.rawValue ? Theme.text : Theme.separator)
-                        .frame(width: 24, height: 4)
-                }
+                .padding(.leading, Self.marginX(geo.size) + (geo.size.width < 500 ? Space.s12 : Space.s20) - geo.safeAreaInsets.leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Step \(step.rawValue + 1) of \(OnboardingStep.allCases.count)")
-            Spacer(minLength: Space.s8)
-            backButton.hidden().accessibilityHidden(true)
         }
-        .frame(maxWidth: 560)
-        .padding(.horizontal, Space.screen)
-        .frame(maxWidth: .infinity)
+        .frame(height: 44)
     }
 }
 
@@ -201,16 +207,10 @@ private struct WelcomePage: View {
 private struct ConnectPage: View {
     let connect: ConnectModel
     let advancing: Bool
-    @Environment(AppModel.self) private var model
-    @State private var expanded = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    // TODO: update the install command when the final distribution channel is decided.
-    private static let commands: [(label: String, command: String)] = [
-        ("Install", "bun add -g github:TimEvci/redline"),
-        ("Run it in the background", "redline service install"),
-        ("Show the pairing code", "redline pair"),
-    ]
-
+    private static let install = "git clone https://github.com/TimEvci/redline.git && cd redline && ./scripts/install.sh"
+    private static let prompt = "Set up Redline on this Mac: clone github.com/TimEvci/redline, run ./scripts/install.sh --yes --json, then send me the pairing link it prints."
     private static let guide = URL(string: "https://github.com/TimEvci/redline#readme")
 
     private static var camera: Bool { ScannerSupport.showButton }
@@ -228,12 +228,17 @@ private struct ConnectPage: View {
                         .foregroundStyle(Theme.textSecondary)
                 }
                 ConnectForm(model: connect)
-                setupGuide
+                setupCard
             }
         } footer: {
             if Self.camera {
                 Button { connect.showScanner = true } label: {
-                    Label { Text("Scan pairing code") } icon: { Image.icon("qrcode.viewfinder") }
+                    Label {
+                        Text("Scan pairing code")
+                    } icon: {
+                        Image.icon("qrcode.viewfinder")
+                            .symbolEffect(.pulse, options: .repeating, isActive: connect.showScanner && !reduceMotion)
+                    }
                 }
                 .buttonStyle(PrimaryButtonStyle(isLoading: advancing, fullWidth: true))
                 .disabled(advancing)
@@ -245,85 +250,94 @@ private struct ConnectPage: View {
                     .multilineTextAlignment(.center)
             }
         }
-        .onAppear {
-            #if DEBUG
-            expanded = model.debugDisclosure
-            #endif
-        }
     }
 
-    private var setupGuide: some View {
-        DisclosureGroup(isExpanded: $expanded) {
-            VStack(alignment: .leading, spacing: Space.s16) {
-                ForEach(Self.commands, id: \.command) { item in
-                    CommandRow(label: item.label, command: item.command)
-                }
-                if let guide = Self.guide {
-                    Link(destination: guide) {
-                        HStack(spacing: Space.s4) {
-                            Text("Full setup guide")
-                            Image.icon("arrow.up.right")
-                        }
-                            .padFont(.cardTitle)
-                            .foregroundStyle(Theme.text)
-                            .frame(minHeight: 44, alignment: .leading)
+    private var setupCard: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: Space.s4) {
+                Text("Not set up yet?")
+                    .padFont(.button)
+                    .foregroundStyle(Theme.text)
+                    .accessibilityAddTraits(.isHeader)
+                Text("Run this in Terminal on your Mac. It installs Redline, keeps it running, and shows a pairing code.")
+                    .padFont(.note)
+                    .foregroundStyle(Theme.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(Space.s16)
+            Text(Self.install)
+                .font(.mono(.footnote))
+                .foregroundStyle(Theme.text)
+                .textSelection(.enabled)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(Space.s12)
+                .background(Theme.bg, in: RoundedRectangle.smooth(Radius.field))
+                .padding(.horizontal, Space.s16)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: Space.s8) { copyButtons }
+                VStack(alignment: .leading, spacing: Space.s8) { copyButtons }
+            }
+            .padding(Space.s16)
+            if let guide = Self.guide {
+                Rectangle().fill(Theme.separator).frame(height: Line.hairline).padding(.leading, Space.s16)
+                Link(destination: guide) {
+                    HStack(spacing: Space.s4) {
+                        Text("Full setup guide")
+                        Image.icon("arrow.up.right")
                     }
+                    .padFont(.cardTitle)
+                    .foregroundStyle(Theme.text)
+                    .padding(.horizontal, Space.s16)
+                    .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
+                    .contentShape(Rectangle())
                 }
             }
-            .padding(.top, Space.s12)
-        } label: {
-            Text("Not set up yet?")
-                .padFont(.button)
-                .foregroundStyle(Theme.text)
         }
-        .tint(Theme.textSecondary)
+        .background(Theme.surface, in: RoundedRectangle.smooth(Radius.card))
+        .hairlineBorder(RoundedRectangle.smooth(Radius.card))
+    }
+
+    @ViewBuilder
+    private var copyButtons: some View {
+        CopyButton(title: "Copy", value: Self.install, label: "Copy the install command")
+        CopyButton(title: "Copy prompt for your agent", value: Self.prompt, label: "Copy a setup prompt for your agent")
     }
 }
 
-private struct CommandRow: View {
+private struct CopyButton: View {
+    let title: String
+    let value: String
     let label: String
-    let command: String
     @State private var copied = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Space.s8) {
-            Text(label)
-                .padFont(.label)
-                .foregroundStyle(Theme.textSecondary)
-            HStack(alignment: .center, spacing: Space.s12) {
-                Text(command)
-                    .font(.mono(.callout))
-                    .foregroundStyle(Theme.text)
-                    .textSelection(.enabled)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                Button {
-                    UIPasteboard.general.string = command
-                    Haptics.selection()
-                    copied = true
-                    Task {
-                        try? await Task.sleep(for: .seconds(2))
-                        copied = false
-                    }
-                } label: {
-                    Label {
-                        Text(copied ? "Copied" : "Copy")
-                    } icon: {
-                        Image.icon(copied ? "checkmark" : "doc.on.doc").contentTransition(.symbolEffect(.replace))
-                    }
-                        .padFont(.label)
-                        .foregroundStyle(Theme.text)
-                        .padding(.horizontal, Space.s12)
-                        .frame(minHeight: 36)
-                        .background(Theme.bg, in: Capsule())
-                        .hairlineBorder(Capsule())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(copied ? "Copied" : "Copy \(command)")
+        Button {
+            UIPasteboard.general.string = value
+            Haptics.selection()
+            copied = true
+            Task {
+                try? await Task.sleep(for: .seconds(2))
+                copied = false
             }
-            .padding(Space.s12)
-            .background(Theme.surface, in: RoundedRectangle.smooth(Radius.field))
-            .hairlineBorder(RoundedRectangle.smooth(Radius.field))
+        } label: {
+            Label {
+                Text(copied ? "Copied" : title)
+            } icon: {
+                Image.icon(copied ? "checkmark" : "doc.on.doc").contentTransition(.symbolEffect(.replace))
+            }
+            .padFont(.label)
+            .foregroundStyle(Theme.text)
+            .lineLimit(1)
+            .padding(.horizontal, Space.s12)
+            .frame(minHeight: 36)
+            .background(Theme.bg, in: Capsule())
+            .hairlineBorder(Capsule())
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
+        .accessibilityLabel(copied ? "Copied" : label)
     }
 }
 
@@ -466,6 +480,8 @@ private struct PermissionRow: View {
     let loading: Bool
     let allow: () -> Void
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var granted = 0
 
     var body: some View {
         let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: Space.s12)) : AnyLayout(HStackLayout(alignment: .center, spacing: Space.s12))
@@ -474,6 +490,7 @@ private struct PermissionRow: View {
                 Image.icon(kind.symbol)
                     .padFont(.title)
                     .foregroundStyle(Theme.textSecondary)
+                    .symbolEffect(.bounce, value: granted)
                     .frame(width: 28, height: 28)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: Space.s4) {
@@ -491,6 +508,9 @@ private struct PermissionRow: View {
         }
         .padding(Space.s16)
         .frame(maxWidth: .infinity, alignment: .leading)
+        .onChange(of: status) { _, now in
+            if now == .on, !reduceMotion { granted += 1 }
+        }
     }
 
     @ViewBuilder
@@ -502,9 +522,16 @@ private struct PermissionRow: View {
                 .disabled(loading)
                 .accessibilityLabel("Allow \(kind.name)")
         case .on:
-            StatusLabel(text: "On", color: Theme.success)
-                .padFont(.note)
-                .foregroundStyle(Theme.text)
+            HStack(spacing: Space.s4) {
+                Image(systemName: "checkmark")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Theme.success)
+                    .symbolEffect(.bounce, value: granted)
+                Text("On")
+                    .padFont(.note)
+                    .foregroundStyle(Theme.text)
+            }
+            .accessibilityElement(children: .combine)
         case .off:
             VStack(alignment: .trailing, spacing: Space.s4) {
                 StatusLabel(text: "Off", color: Theme.textTertiary)

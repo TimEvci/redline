@@ -18,7 +18,9 @@ struct GalleryMetrics {
 struct InboxView: View {
     @Environment(AppModel.self) private var model
     @State private var showSettings = false
+    @State private var filterOpen = false
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         NavigationStack {
@@ -46,7 +48,22 @@ struct InboxView: View {
                     }
                     .refreshable { await model.refresh() }
                     MarginLines(x: m.marginX, double: !m.phone)
+                    if filterOpen, showsFilter, let facets = model.facets {
+                        Color.clear
+                            .contentShape(Rectangle())
+                            .onTapGesture { filterOpen = false }
+                            .accessibilityHidden(true)
+                        FilterPanel(facets: facets, project: model.projectFilter, agent: model.agentFilter) {
+                            model.setFilter(project: $0, agent: $1)
+                            filterOpen = false
+                        }
+                        .padding(.top, 30 + m.safe.top + 46)
+                        .padding(.trailing, m.right + 34)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+                        .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.97, anchor: .topTrailing)))
+                    }
                 }
+                .animation(.easeOut(duration: 0.15), value: filterOpen)
                 .frame(width: full.width, height: full.height, alignment: .topLeading)
                 .ignoresSafeArea()
             }
@@ -84,6 +101,11 @@ struct InboxView: View {
         }
         #if DEBUG
         .onAppear { if model.debugSettings { showSettings = true } }
+        .task {
+            guard model.debugFilter else { return }
+            try? await Task.sleep(for: .seconds(2))
+            filterOpen = true
+        }
         #endif
         .task(id: model.serverURL) { await model.poll() }
         .task(id: model.serverURL) { await model.syncPush() }
@@ -112,10 +134,8 @@ struct InboxView: View {
                         .lineLimit(1)
                 }
                 Spacer(minLength: 0)
-                if showsFilter, let facets = model.facets {
-                    FilterMenu(facets: facets, project: model.projectFilter, agent: model.agentFilter, iconOnly: m.phone) {
-                        model.setFilter(project: $0, agent: $1)
-                    }
+                if showsFilter {
+                    FilterButton(project: model.projectFilter, agent: model.agentFilter, iconOnly: m.phone, open: $filterOpen)
                 }
                 Button { showSettings = true } label: {
                     Image(systemName: "gearshape")
@@ -241,7 +261,13 @@ private struct WaitingCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Thumbnail(item: item, api: api, radius: Radius.thumb)
-                .overlay(RoundedRectangle.smooth(Radius.thumb).strokeBorder(Theme.accent, lineWidth: 2))
+                .overlay(alignment: .leading) {
+                    Capsule()
+                        .fill(Theme.accent)
+                        .frame(width: 3, height: 28)
+                        .offset(x: -1.5)
+                        .accessibilityHidden(true)
+                }
                 .shadow(color: Theme.shadow.opacity(0.16), radius: 14, y: 10)
                 .overlay(alignment: .topTrailing) {
                     Text("new")
@@ -362,12 +388,11 @@ private struct FilterLine: View {
     }
 }
 
-private struct FilterMenu: View {
-    let facets: Facets
+private struct FilterButton: View {
     let project: String?
     let agent: String?
     let iconOnly: Bool
-    let apply: (String?, String?) -> Void
+    @Binding var open: Bool
 
     private var active: Bool { project != nil || agent != nil }
 
@@ -375,33 +400,8 @@ private struct FilterMenu: View {
         active ? [project, agent].compactMap { $0 }.joined(separator: " \u{00B7} ") : "All projects"
     }
 
-    private func count(_ facet: Facet) -> String {
-        facet.pending == 0 ? "none waiting" : "\(facet.pending) waiting"
-    }
-
     var body: some View {
-        Menu {
-            if !facets.projects.isEmpty {
-                Section("Project") {
-                    entry("All projects", selected: project == nil) { apply(nil, agent) }
-                    ForEach(facets.projects, id: \.name) { facet in
-                        entry("\(facet.name) \u{00B7} \(count(facet))", selected: project == facet.name) {
-                            apply(facet.name, agent)
-                        }
-                    }
-                }
-            }
-            if !facets.agents.isEmpty {
-                Section("Agent") {
-                    entry("All agents", selected: agent == nil) { apply(project, nil) }
-                    ForEach(facets.agents, id: \.name) { facet in
-                        entry("\(facet.name) \u{00B7} \(count(facet))", selected: agent == facet.name) {
-                            apply(project, facet.name)
-                        }
-                    }
-                }
-            }
-        } label: {
+        Button { open.toggle() } label: {
             Group {
                 if iconOnly {
                     Image(systemName: active ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease")
@@ -409,26 +409,94 @@ private struct FilterMenu: View {
                 } else {
                     HStack(spacing: 4) {
                         Text(title).padFont(.meta).lineLimit(1)
-                        Image(systemName: "chevron.down").font(.system(size: 10, weight: .semibold))
+                        Image(systemName: "chevron.down")
+                            .font(.system(size: 10, weight: .semibold))
+                            .rotationEffect(.degrees(open ? 180 : 0))
                     }
                 }
             }
-            .foregroundStyle(active ? Theme.text : Theme.textSecondary)
+            .foregroundStyle(active || open ? Theme.text : Theme.textSecondary)
             .frame(minWidth: 44, minHeight: 44)
             .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
         .accessibilityLabel("Filter")
-        .accessibilityValue(project == nil && agent == nil ? "Off" : "On")
+        .accessibilityValue(active ? "On" : "Off")
     }
+}
 
-    private func entry(_ title: String, selected: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            if selected {
-                Label { Text(title) } icon: { Image.icon("checkmark") }
-            } else {
-                Text(title)
+private struct FilterPanel: View {
+    let facets: Facets
+    let project: String?
+    let agent: String?
+    let apply: (String?, String?) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if !facets.projects.isEmpty {
+                section("Project")
+                row("All projects", pending: nil, selected: project == nil) { apply(nil, agent) }
+                ForEach(facets.projects, id: \.name) { facet in
+                    row(facet.name, pending: facet.pending, selected: project == facet.name) { apply(facet.name, agent) }
+                }
+            }
+            if !facets.projects.isEmpty, !facets.agents.isEmpty {
+                Rectangle().fill(Theme.separator).frame(height: Line.hairline).padding(.vertical, Space.s8)
+            }
+            if !facets.agents.isEmpty {
+                section("Agent")
+                row("All agents", pending: nil, selected: agent == nil) { apply(project, nil) }
+                ForEach(facets.agents, id: \.name) { facet in
+                    row(facet.name, pending: facet.pending, selected: agent == facet.name) { apply(project, facet.name) }
+                }
             }
         }
+        .padding(.vertical, Space.s8)
+        .frame(width: 280)
+        .floating(in: RoundedRectangle.smooth(Radius.card))
+        .accessibilityElement(children: .contain)
+        .accessibilityAddTraits(.isModal)
+    }
+
+    private func section(_ title: String) -> some View {
+        Text(title)
+            .padFont(.meta)
+            .foregroundStyle(Theme.textTertiary)
+            .padding(.horizontal, Space.s16)
+            .padding(.top, Space.s8)
+            .padding(.bottom, Space.s4)
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    private func row(_ name: String, pending: Int?, selected: Bool, action: @escaping () -> Void) -> some View {
+        Button {
+            Haptics.selection()
+            action()
+        } label: {
+            HStack(spacing: Space.s8) {
+                Text(name)
+                    .padFont(.body)
+                    .foregroundStyle(Theme.text)
+                    .lineLimit(1)
+                if let pending, pending > 0 {
+                    Text("\(pending)")
+                        .padFont(.note)
+                        .monospacedDigit()
+                        .foregroundStyle(Theme.textSecondary)
+                }
+                Spacer(minLength: Space.s8)
+                Image(systemName: "checkmark")
+                    .font(.system(size: 14, weight: .light))
+                    .foregroundStyle(Theme.accent)
+                    .opacity(selected ? 1 : 0)
+            }
+            .padding(.horizontal, Space.s16)
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(pending.map { $0 > 0 ? "\(name), \($0) waiting" : name } ?? name)
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
 

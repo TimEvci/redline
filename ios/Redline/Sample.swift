@@ -58,6 +58,7 @@ enum SampleExit {
 
 struct SampleFlow: View {
     var connected = false
+    var guided = false
     let onExit: (SampleExit) -> Void
     @State private var result: SampleResult?
 
@@ -65,7 +66,7 @@ struct SampleFlow: View {
         NavigationStack {
             ReviewView(
                 item: SampleReview.item,
-                demo: ReviewView.Demo(close: { onExit(.done) }, send: { result = SampleResult(body: $0) })
+                demo: ReviewView.Demo(close: { onExit(.done) }, send: { result = SampleResult(body: $0) }, guided: guided)
             )
         }
         .sheet(item: $result) { result in
@@ -81,6 +82,8 @@ private struct SampleResultSheet: View {
     let keepDrawing: () -> Void
 
     private static var deviceName: String { UIDevice.current.userInterfaceIdiom == .pad ? "iPad" : "iPhone" }
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var landed = false
 
     var body: some View {
         ScrollViewReader { proxy in
@@ -99,6 +102,16 @@ private struct SampleResultSheet: View {
         ScrollView {
             VStack(alignment: .leading, spacing: Space.s24) {
                 VStack(alignment: .leading, spacing: Space.s8) {
+                    Image(systemName: "checkmark.circle")
+                        .font(.system(size: 34, weight: .light))
+                        .foregroundStyle(Theme.success)
+                        .symbolEffect(.bounce, value: landed)
+                        .padding(.bottom, Space.s4)
+                        .accessibilityHidden(true)
+                        .task {
+                            try? await Task.sleep(for: .milliseconds(350))
+                            if !reduceMotion { landed = true }
+                        }
                     Text("Nothing left this \(Self.deviceName)")
                         .padFont(.display)
                         .foregroundStyle(Theme.text)
@@ -197,5 +210,102 @@ private struct SampleResultSheet: View {
         VStack(spacing: 0, content: content)
             .background(Theme.surface, in: RoundedRectangle.smooth(Radius.card))
             .hairlineBorder(RoundedRectangle.smooth(Radius.card))
+    }
+}
+
+struct TryItGuide: View {
+    enum Stage: Equatable {
+        case talk
+        case circle
+        case stop
+        case draw
+        case send
+
+        var symbol: String {
+            switch self {
+            case .talk, .stop: "applepencil.doubletap"
+            case .circle, .draw: "pencil.and.scribble"
+            case .send: "paperplane"
+            }
+        }
+
+        var text: String {
+            switch self {
+            case .talk: "Double-tap your Pencil to start talking"
+            case .circle: "Circle something and say why"
+            case .stop: "Double-tap again to stop"
+            case .draw: "Circle something on the page"
+            case .send: "Tap Send to see what your agent gets"
+            }
+        }
+
+        var fallback: String? {
+            switch self {
+            case .talk: "Tap to talk"
+            case .stop: "Tap to stop"
+            default: nil
+            }
+        }
+    }
+
+    let stage: Stage
+    let tap: () -> Void
+    let skip: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        HStack(spacing: Space.s12) {
+            symbol
+                .font(.system(size: 20, weight: .regular))
+                .foregroundStyle(Theme.accent)
+                .frame(width: 28)
+                .accessibilityHidden(true)
+            Text(stage.text)
+                .padFont(.cardTitle)
+                .foregroundStyle(Theme.text)
+                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
+                .id(stage)
+                .transition(.opacity)
+            if let fallback = stage.fallback {
+                Button(fallback, action: tap)
+                    .padFont(.label)
+                    .foregroundStyle(Theme.text)
+                    .padding(.horizontal, Space.s12)
+                    .frame(minHeight: 32)
+                    .background(Theme.bg, in: Capsule())
+                    .hairlineBorder(Capsule())
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+                    .buttonStyle(.plain)
+            }
+            Button("Skip", action: skip)
+                .padFont(.label)
+                .foregroundStyle(Theme.textSecondary)
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
+                .buttonStyle(.plain)
+                .accessibilityHint("Skips the guided review")
+        }
+        .padding(.leading, Space.s16)
+        .padding(.trailing, Space.s8)
+        .floating(in: RoundedRectangle.smooth(Radius.card))
+        .frame(maxWidth: 520)
+        .animation(.easeOut(duration: 0.2), value: stage)
+        .accessibilityElement(children: .contain)
+    }
+
+    @ViewBuilder
+    private var symbol: some View {
+        let image = Image(systemName: stage.symbol)
+        if reduceMotion {
+            image
+        } else {
+            switch stage {
+            case .talk, .stop: image.symbolEffect(.bounce, options: .repeat(.periodic(delay: 1.2)), isActive: true)
+            case .circle, .draw: image.symbolEffect(.pulse, options: .repeating, isActive: true)
+            case .send: image.symbolEffect(.bounce, options: .repeat(.periodic(delay: 2)), isActive: true)
+            }
+        }
     }
 }

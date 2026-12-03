@@ -69,22 +69,24 @@ Bundled fonts (`ios/Redline/Fonts`), loaded as variable fonts through `PadFont` 
 
 ## Motion and haptics
 
-- Motion shows a state change only, in 150 to 250 ms, with `.snappy` or `.easeOut`. There are no idle animations, except the one-time draw-on of the empty-state stroke. The mic never pulses or blinks: the voice pill moves only with the real input level.
+- Motion shows a state change only, in 150 to 250 ms, with `.snappy` or `.easeOut`. There are no idle animations, except the one-time draw-on of the empty-state stroke. Animated SF Symbols show state only: the waveform's variable colour runs while speech is heard, `.bounce` marks a grant or a success, `.pulse` runs while the scanner is open, and the Try it hints repeat a gentle bounce. Reduce Motion turns them all off.
 - Zoom uses UIScrollView physics. Double-tap toggles between fit and 2x around the tap point.
 - Haptics: `.selection` when you open a review, `.success` when Send works, `.error` when it fails, and a light impact on undo and redo.
 - Respect Reduce Motion. Swap motion for a cross-fade.
 
 ## Components
 
-- **Margin:** a 2 pt `accent` line and a 1 pt line at 35% opacity (x 44 and 48 landscape, 28 and 32 portrait, 16 single on iPhone). The step numbers sit on it as 30 pt circles. The canvas clips at the rail: its frame starts 4 pt right of the rail circles (x 64 landscape, 46 portrait, plus the leading safe area), so a zoomed page never covers the margin. The page may still pan under the top and bottom chrome.
+- **Margin:** a 2 pt `accent` line and a 1 pt line at 35% opacity (x 44 and 48 landscape, 28 and 32 portrait, 16 single on iPhone). The step numbers sit on it as 30 pt circles. The canvas clips at the rail: its frame starts 4 pt right of the rail circles (x 64 landscape, 46 portrait, plus the leading safe area), so a zoomed page never covers the margin. It also clips below the top chrome (6 pt above the page's fit top), so the title and tools always sit on the desk. The page may still pan under the bottom chrome.
 - **Margin rail:** one circle per step. Mark steps have a solid `accent` outline. Voice steps have a dashed `voiceOutline`. The selected step is filled `accentFill`. `RailLayout.positions` places them: each at its mark, voice steps between marks, never closer than 38 pt.
 - **Step card:** opens on a tap of a rail number or a timeline dot. It shows "Step N", the words, a voice action, "Delete" and the start time. The voice action reads "Add voice" when the step has no words, "Say again" when it has words, and "Stop" in `accent` while it records. It opens with "Step N" centred on the rail number, and flips above the number near the bottom. It closes on an outside tap, the same number, a stroke or recording.
 - **Title cluster:** a Back circle, the title and "project, agent". Tap opens the full request in a popover.
-- **Tools:** the pen dot (a second tap shows the system palette), highlighter, eraser, undo (redo in its long-press menu) and Send with the loop glyph. Portrait keeps the dot, undo and Send.
+- **Tools:** the pen (`applepencil.tip` in `accent`; a second tap shows the system palette), highlighter, eraser, undo (redo in its long-press menu) and Send with the loop glyph. Portrait keeps the pen, undo and Send. The ink canvases are viewport-sized and follow the scroll view's zoom with their own `zoomScale`, so strokes stay vector-sharp at any zoom.
 - **Timeline:** a thin scrubber: replay button, a 2 pt track with progress, one dot per step and the time. While you draw or record it fades and drops 12 pt, and it returns 1.2 s after the last stroke.
-- **Voice capsule:** a 44 pt wide vertical capsule at the right edge. It grows upward: idle 44, preparing 76, listening 86 with eleven horizontal bars that follow the real input level. The live transcript is a bubble to its left.
-- **Gallery:** the inbox is a grid of 16:10 thumbnails under a "Redline" wordmark. Waiting items have a 2 pt `accent` outline and a "new" scribble until first opened. Sent items are a quiet 55% thumbnail grid under a "Sent" rule.
+- **Voice capsule:** idle, a 44 pt mic circle at the right edge. While recording, one 44 pt `surface` pill at the bottom centre: a `waveform` symbol, the live words on one line truncated from the head, and a stop glyph.
+- **Gallery:** the inbox is a grid of 16:10 thumbnails under a "Redline" wordmark. Waiting items have a 3 × 28 pt `accent` tick on the left edge and a "new" scribble until first opened. The filter opens a custom `floating` panel: "Project" and "Agent" labels in `textTertiary`, 44 pt rows with the pending count and a thin `accent` checkmark. Sent items are a quiet 55% thumbnail grid under a "Sent" rule.
 - **Primary button:** an `accentFill` capsule with an `onAccent` label. Secondary is `surface` with a border.
+- **Settings cards:** a status line with a text action on the right, a hairline, then a detail line with an SF Symbol.
+- **Onboarding:** Welcome, Connect (one setup card with the installer and two Copy buttons), Permissions, then Try it: the sample review with one hint card at the top and a Skip link.
 - **Pencil double-tap:** records voice by default. Settings offers "Use system setting". With the tool palette open, PencilKit owns the double-tap.
 - **Skeleton:** `surfaceSunken` blocks with a gentle opacity pulse. Never a centred spinner.
 

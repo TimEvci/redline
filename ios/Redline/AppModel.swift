@@ -65,6 +65,7 @@ final class AppModel {
     let debugOpenDone = UserDefaults.standard.bool(forKey: "RedlineDebugOpenDone")
     let debugSetupURL = UserDefaults.standard.string(forKey: "RedlineDebugSetupURL")
     let debugSettings = UserDefaults.standard.bool(forKey: "RedlineDebugSettings")
+    let debugFilter = UserDefaults.standard.bool(forKey: "RedlineDebugFilter")
     let debugOpenItem = UserDefaults.standard.string(forKey: "RedlineDebugOpenItem")
     let debugOnboardingPage = UserDefaults.standard.integer(forKey: "RedlineDebugOnboardingPage")
     let debugSample = UserDefaults.standard.bool(forKey: "RedlineDebugSample")

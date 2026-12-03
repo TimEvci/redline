@@ -1,3 +1,4 @@
+import AVFoundation
 import OSLog
 import PencilKit
 import SwiftUI
@@ -7,6 +8,7 @@ struct ReviewView: View {
     struct Demo {
         let close: () -> Void
         let send: (ReviewBody) -> Void
+        var guided = false
     }
 
     let item: Item
@@ -92,6 +94,7 @@ struct ReviewView: View {
                 bottomLayer(m)
                 stepCard(m, positions: positions)
                 toastLayer(m)
+                guideLayer(m)
             }
             .frame(width: full.width, height: full.height, alignment: .topLeading)
             .ignoresSafeArea()
@@ -242,14 +245,7 @@ struct ReviewView: View {
             Button {
                 if canvas.activeTool == .pen { canvas.setTools(!canvas.toolsVisible) } else { canvas.select(.pen) }
             } label: {
-                ZStack {
-                    Circle().fill(Theme.accent).frame(width: 14, height: 14)
-                    if canvas.activeTool == .pen {
-                        Circle().strokeBorder(Theme.accent, lineWidth: 2).frame(width: 24, height: 24)
-                    }
-                }
-                .frame(width: 44, height: 44)
-                .contentShape(Rectangle())
+                toolGlyph("applepencil.tip", active: canvas.activeTool == .pen, tint: Theme.accent)
             }
             .buttonStyle(.plain)
             .disabled(!enabled)
@@ -283,10 +279,10 @@ struct ReviewView: View {
         }
     }
 
-    private func toolGlyph(_ symbol: String, active: Bool) -> some View {
+    private func toolGlyph(_ symbol: String, active: Bool, tint: Color? = nil) -> some View {
         Image(systemName: symbol)
             .font(.system(size: 18, weight: .medium))
-            .foregroundStyle(active ? Theme.text : Theme.textSecondary)
+            .foregroundStyle(tint ?? (active ? Theme.text : Theme.textSecondary))
             .frame(width: 34, height: 34)
             .background(active ? Theme.surface : .clear, in: Circle())
             .overlay(Circle().strokeBorder(active ? Theme.separator : .clear, lineWidth: Line.border))
@@ -372,12 +368,15 @@ struct ReviewView: View {
                 }
             }
             if replay.mode == .off, showPill {
+                let talking = voiceActive
                 VoiceCapsule(notes: activeVoice) { tapPill() }
                     .disabled(sending)
                     .transition(.opacity)
-                    .frame(maxWidth: .infinity, alignment: .trailing)
-                    .padding(.trailing, m.chromeRight)
-                    .padding(.bottom, (m.landscape ? 76 : 18) + m.safe.bottom)
+                    .frame(maxWidth: .infinity, alignment: talking ? .center : .trailing)
+                    .padding(.leading, talking ? m.clipLeft : 0)
+                    .padding(.trailing, talking ? 0 : m.chromeRight)
+                    .padding(.bottom, (m.landscape && !talking ? 76 : 18) + m.safe.bottom)
+                    .animation(reduceMotion ? nil : .spring(response: 0.38, dampingFraction: 0.82), value: talking)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -416,6 +415,31 @@ struct ReviewView: View {
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 }
             }
+        }
+    }
+
+    private var guideStage: TryItGuide.Stage? {
+        guard let demo, demo.guided, image != nil, !sending else { return nil }
+        switch voice.phase {
+        case .preparing, .listening:
+            return canvas.hasDrawing && !canvas.isDrawing ? .stop : .circle
+        case .unavailable:
+            return canvas.hasDrawing && !canvas.isDrawing ? .send : .draw
+        default:
+            if !steps.steps.isEmpty { return .send }
+            return AVAudioApplication.shared.recordPermission == .denied ? .draw : .talk
+        }
+    }
+
+    @ViewBuilder
+    private func guideLayer(_ m: PadMetrics) -> some View {
+        if let stage = guideStage, let demo {
+            TryItGuide(stage: stage, tap: { tapPill() }, skip: demo.close)
+                .padding(.top, m.clipTop + Space.s12)
+                .padding(.leading, m.clipLeft)
+                .padding(.horizontal, Space.s16)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                .transition(.opacity)
         }
     }
 
@@ -460,10 +484,11 @@ struct ReviewView: View {
                 image: image,
                 model: canvas,
                 interactive: !item.isDone,
-                fit: UIEdgeInsets(top: inset.top, left: m.contentLeft - m.clipLeft, bottom: inset.bottom, right: inset.right)
+                fit: UIEdgeInsets(top: inset.top - m.clipTop, left: m.contentLeft - m.clipLeft, bottom: inset.bottom, right: inset.right),
+                top: m.clipTop
             )
-            .frame(width: m.size.width - m.clipLeft, height: m.size.height)
-            .offset(x: m.clipLeft)
+            .frame(width: m.size.width - m.clipLeft, height: m.size.height - m.clipTop)
+            .offset(x: m.clipLeft, y: m.clipTop)
         } else if let loadError {
             VStack(spacing: Space.s12) {
                 Text("Couldn\u{2019}t load the image")
