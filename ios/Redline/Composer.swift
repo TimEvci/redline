@@ -25,7 +25,11 @@ enum Composer {
             UIColor.white.setFill()
             ctx.fill(rect)
             image.draw(in: CGRect(origin: .zero, size: CanvasLayout.imageSize(pixels: pixels)))
-            drawing.image(from: rect, scale: k).draw(in: rect)
+            var ink = UIImage()
+            UITraitCollection(userInterfaceStyle: .light).performAsCurrent {
+                ink = drawing.image(from: rect, scale: k)
+            }
+            ink.draw(in: rect)
         }
         guard let png = rendered.pngData() else { throw ApiError(message: "Could not encode the image.") }
 

@@ -70,6 +70,7 @@ struct CanvasView: UIViewRepresentable {
         canvas.isOpaque = false
         canvas.isScrollEnabled = false
         canvas.drawingPolicy = UIDevice.current.userInterfaceIdiom == .pad ? .pencilOnly : .anyInput
+        container.overrideUserInterfaceStyle = .light
         let pen = PKToolPickerInkingItem(type: .pen, color: .systemRed, width: 4)
         canvas.tool = pen.inkingTool
         canvas.delegate = context.coordinator
@@ -83,8 +84,15 @@ struct CanvasView: UIViewRepresentable {
             coordinator?.updateFit()
         }
 
-        let picker = PKToolPicker()
+        let picker = PKToolPicker(toolItems: [
+            pen,
+            PKToolPickerInkingItem(type: .marker, color: .systemYellow),
+            PKToolPickerEraserItem(type: .vector),
+            PKToolPickerLassoItem(),
+            PKToolPickerRulerItem(),
+        ])
         picker.selectedToolItem = pen
+        picker.colorUserInterfaceStyle = .light
         picker.addObserver(canvas)
         context.coordinator.picker = picker
         DispatchQueue.main.async {
