@@ -26,17 +26,21 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
 
     nonisolated func userNotificationCenter(
         _ center: UNUserNotificationCenter,
-        willPresent notification: UNNotification
-    ) async -> UNNotificationPresentationOptions {
-        Task { await model.refresh() }
-        return [.banner, .list, .sound]
+        willPresent notification: UNNotification,
+        withCompletionHandler completionHandler: @escaping @Sendable (UNNotificationPresentationOptions) -> Void
+    ) {
+        completionHandler([.banner, .list, .sound])
+        Task { @MainActor in await self.model.refresh() }
     }
 
     nonisolated func userNotificationCenter(
         _ center: UNUserNotificationCenter,
-        didReceive response: UNNotificationResponse
-    ) async {
-        guard let itemId = response.notification.request.content.userInfo["itemId"] as? String else { return }
-        await model.open(itemId: itemId)
+        didReceive response: UNNotificationResponse,
+        withCompletionHandler completionHandler: @escaping @Sendable () -> Void
+    ) {
+        let itemId = response.notification.request.content.userInfo["itemId"] as? String
+        completionHandler()
+        guard let itemId else { return }
+        Task { @MainActor in await self.model.open(itemId: itemId) }
     }
 }
