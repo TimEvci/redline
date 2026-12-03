@@ -40,6 +40,7 @@ targets:
         UIRequiresFullScreen: false
         NSAppTransportSecurity:
           NSAllowsArbitraryLoads: true
+        NSCameraUsageDescription: Redline uses the camera to scan the pairing code from your Mac.
         NSLocalNetworkUsageDescription: Redline talks to the review server on your network.
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait

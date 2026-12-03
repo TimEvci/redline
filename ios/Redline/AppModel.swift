@@ -88,13 +88,27 @@ final class AppModel {
         #endif
     }
 
-    func handleConnect(_ link: URL) {
+    nonisolated static func pairingTarget(link: URL) -> String? {
         guard link.scheme == "redline", link.host() == "connect",
               let target = URLComponents(url: link, resolvingAgainstBaseURL: false)?
                 .queryItems?.first(where: { $0.name == "url" })?.value,
               !target.isEmpty
-        else { return }
-        pairingURL = target
+        else { return nil }
+        return target
+    }
+
+    nonisolated static func pairingTarget(scanned payload: String) -> String? {
+        let text = payload.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let link = URL(string: text) else { return nil }
+        if let target = pairingTarget(link: link) { return target }
+        guard let scheme = link.scheme?.lowercased(), scheme == "http" || scheme == "https",
+              link.host() != nil
+        else { return nil }
+        return text
+    }
+
+    func handleConnect(_ link: URL) {
+        if let target = Self.pairingTarget(link: link) { pairingURL = target }
     }
 
     func refresh() async {

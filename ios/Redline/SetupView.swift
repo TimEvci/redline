@@ -1,4 +1,5 @@
 import SwiftUI
+import VisionKit
 
 struct SetupView: View {
     let initialURL: String
@@ -8,6 +9,9 @@ struct SetupView: View {
     @State private var url = ""
     @State private var test = TestState.idle
     @State private var testedURL = ""
+    @State private var showScanner = false
+    @State private var scanned: String?
+    @State private var autoTest: String?
     @Environment(\.dynamicTypeSize) private var typeSize
 
     private enum TestState: Equatable {
@@ -29,7 +33,11 @@ struct SetupView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: Space.s24) {
                     header
-                    LabeledField(label: "Server address", placeholder: "https://mac.example.ts.net/redline", text: $url)
+                    if ScannerSupport.showButton {
+                        scanSection
+                    } else {
+                        addressField
+                    }
                     if onCancel != nil { NotificationsRow() }
                     VStack(alignment: .leading, spacing: Space.s12) {
                         Button { Task { await runTest() } } label: { Text("Test connection") }
@@ -37,7 +45,7 @@ struct SetupView: View {
                             .disabled(trimmed.isEmpty || test == .testing)
                         result
                     }
-                    Text("On your Mac, run `redline pair` and scan the code.\nNot running yet? Start it with `redline serve`.")
+                    Text("On your Mac, run `redline pair`, then scan the code.\nNot running yet? Start it with `redline serve`.")
                         .font(.footnote)
                         .foregroundStyle(Theme.textTertiary)
                     if onCancel == nil, typeSize.isAccessibilitySize { continueButton }
@@ -70,11 +78,45 @@ struct SetupView: View {
                     }
                 }
             }
-            .onChange(of: url) { test = .idle }
+            .onChange(of: url) {
+                test = .idle
+                if autoTest == url {
+                    autoTest = nil
+                    Task { await runTest() }
+                }
+            }
+            .sheet(isPresented: $showScanner, onDismiss: applyScan) {
+                ScannerSheet { scanned = $0 }
+            }
         }
         .task {
             url = initialURL
             if !initialURL.isEmpty { await runTest() }
+        }
+    }
+
+    private var addressField: some View {
+        LabeledField(label: "Server address", placeholder: "https://mac.example.ts.net/redline", text: $url)
+    }
+
+    private var scanSection: some View {
+        VStack(alignment: .leading, spacing: Space.s16) {
+            Button { showScanner = true } label: {
+                Label("Scan pairing code", systemImage: "qrcode.viewfinder")
+            }
+            .buttonStyle(SecondaryButtonStyle(fullWidth: true))
+            addressField
+        }
+    }
+
+    private func applyScan() {
+        guard let target = scanned else { return }
+        scanned = nil
+        if target == url {
+            Task { await runTest() }
+        } else {
+            autoTest = target
+            url = target
         }
     }
 
