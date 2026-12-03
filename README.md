@@ -1,12 +1,25 @@
-# Redline
+<p align="center">
+  <img src="docs/images/icon.png" width="128" height="128" alt="Redline app icon">
+</p>
 
-Your agent asks for a review. You draw on it with Apple Pencil. The agent gets your marks back, mapped to the exact DOM elements you pointed at.
+<h1 align="center">Redline</h1>
 
-![Redline: an iPad review next to the agent's CLI call and the marks it gets back](docs/images/hero.png)
+<p align="center"><b>Review your agent's work the way you'd review a person's: point, draw, and talk.</b></p>
 
-- An agent posts a screenshot, a plan, or a live URL. It shows up in the Redline app on your iPad or iPhone.
-- You draw on it with Apple Pencil and tap Send.
-- The agent gets the annotated image and your marks. For a URL, each mark lists the elements under it: selector, role, text, and a match score.
+Your agent asks for a review. It lands on your iPad. You mark it up with Apple Pencil and talk while you draw. The agent gets back ordered steps: what you drew, what you said, and the exact DOM elements you pointed at.
+
+![Redline: an iPad review next to the agent's CLI call and the steps it gets back](docs/images/hero.png)
+
+## What it does
+
+- **Any agent can ask.** Claude Code, Codex, Cursor or a shell script. Use the MCP tool `request_review`, the `redline` CLI, or the agent skill.
+- **Pencil and voice, nothing else.** No keyboard, ever. Draw with the Pencil. Double-tap the Pencil to start or stop talking. Speech is transcribed on the iPad, and no audio leaves the device.
+- **Steps, in order.** Each mark and what you said while drawing it becomes one step. Words with no mark become a voice step. The agent works through them in the order you made them.
+- **Marks map to elements.** Give it a URL, and Redline captures the page on your Mac with an element map. Every step lists the elements under it: selector, role, text and match score.
+- **A timeline like a video editor.** Ink and voice tracks with a playhead. Tap a block to highlight its step. Scrub or press play to replay the whole review. The timeline gets out of the way while you draw.
+- **Push to your iPad.** A notification says who is asking and from which project. Tap it to open the review.
+- **Pair by scanning.** Run `redline pair` and scan the code inside the app. No typing an address.
+- **Filter by project and agent.** Every request carries its project, agent and branch automatically.
 
 ## How it works
 
@@ -70,7 +83,7 @@ Pair the app with your Mac:
 redline pair
 ```
 
-Scan the QR code with the iPad camera. The app opens with the server address filled in and tested.
+Tap **Scan pairing code** in the app and point it at the QR code. The app connects and moves on by itself. You can also ask your agent to run `redline pair --json` and send you the `redline://connect` link to tap.
 
 ![The Redline inbox on iPad](docs/images/ipad-inbox.png)
 
@@ -145,7 +158,7 @@ ln -s "$PWD/.agents/skills/redline" ~/.agents/skills/redline
 - Talk between marks: what you say becomes a "voice" step of its own, at that point in the order.
 - Legacy: older app versions had a right margin for notes with circled numbers. The server still reads those as "margin" marks.
 
-Voice notes: the app records your voice and turns it into text on the device. In the Steps panel you see each step with what you said. You can say a step again or delete it. You never type: the agent cleans up misheard words from context. Speech with no mark nearby becomes a voice step. The app sends the steps in order, with the final text. The server uses that grouping as it is. A voice step comes back as a mark with `kind: "voice"`, no strokes and `bbox: null`. Old clients send raw speech with times instead. The server then groups strokes by distance and attaches each piece of text to the mark you were drawing around that time, within 3 seconds. The transcript is raw, so the agent fixes misheard code words from context and restates each step before it acts.
+Voice notes: the app records your voice and turns it into text on the device. Double-tap the Apple Pencil (2nd generation or Pro) to start or stop, or tap the voice pill. The timeline shows each step's ink and voice blocks. You can say a step again or delete it. You never type: the agent cleans up misheard words from context. Speech with no mark nearby becomes a voice step. The app sends the steps in order, with the final text. The server uses that grouping as it is. A voice step comes back as a mark with `kind: "voice"`, no strokes and `bbox: null`. Old clients send raw speech with times instead. The server then groups strokes by distance and attaches each piece of text to the mark you were drawing around that time, within 3 seconds. The transcript is raw, so the agent fixes misheard code words from context and restates each step before it acts.
 
 ![A review in the iPhone app](docs/images/iphone-review.png)
 
@@ -178,7 +191,8 @@ The server reads `~/.redline/env` on start. Real environment variables win over 
 | `REDLINE_HOST` | `127.0.0.1` | Address the server binds to. |
 | `REDLINE_BASE_PATH` | empty | Path prefix the server strips from requests, for example `/redline`. The server works with or without the prefix, so you rarely need this. |
 | `REDLINE_URL` | `http://127.0.0.1:<port>` | Where the CLI and MCP server find the server. |
-| `REDLINE_PUBLIC_URL` | found from `tailscale serve` | The address `redline pair` gives to the app. |
+| `REDLINE_PUBLIC_URL` | found from `tailscale serve` | The address `redline pair` gives to the app. Its host is also allowed. |
+| `REDLINE_ALLOWED_HOSTS` | empty | Extra `Host` names the server answers to, comma-separated. |
 | `REDLINE_SERVICE_LABEL` | `dev.tevci.redline` | The launchd label for `redline service`. |
 | `REDLINE_AGENT` | detected | The agent name shown on reviews from the CLI. |
 | `REDLINE_LINK` | unset | A URL back to the agent's conversation, attached to reviews from the CLI. |
@@ -209,6 +223,11 @@ All paths work behind any prefix.
 ## Security
 
 The server has no auth. It binds to `127.0.0.1`. Do not expose it to the public internet. Reach it only through Tailscale or another private network. Anyone who can reach the server can read your reviews and create new ones.
+
+Two guards protect it from web pages open in a browser on the same Mac:
+
+- **Host allowlist.** The server answers only to `localhost`, `127.0.0.1`, `::1`, your Tailscale hostname (found at start), and hosts in `REDLINE_ALLOWED_HOSTS`. This blocks DNS rebinding.
+- **No cross-site writes.** A `POST` must send `Content-Type: application/json`, and requests marked `Sec-Fetch-Site: cross-site` are refused. A web page cannot create items or forge a review.
 
 ## Development
 

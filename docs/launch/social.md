@@ -1,27 +1,19 @@
 # Social drafts
 
-## X / Bluesky (max 280 characters)
+For X. The blog post goes on tevci.dev.
 
-I built Redline. My coding agent asks for a review. I draw on it with Apple Pencil on my iPad. The agent gets my marks back, mapped to the exact DOM elements I pointed at. Open source, MIT. <!-- TODO(Tim): repo link and video --> 
+## Single post (at most 280 characters)
 
-## LinkedIn (about 120 words)
+I built Redline. My coding agent asks for a review, and I mark it up on my iPad with Apple Pencil while I talk. The agent gets ordered steps back: what I drew, what I said, and the exact DOM elements I pointed at. Open source. <!-- TODO(Tim): video + link -->
 
-Reviewing AI-built UI in text is slow. I type "the second card, the padding is off", and the agent guesses which element I mean.
+## Thread
 
-So I built Redline. An agent asks for a review. The page shows up in an app on my iPad. I draw on it with Apple Pencil: red for change, a cross for remove, an arrow for move, a circled number for a margin note.
+1. Reviewing agent-built UI in text is slow. "The second card, the padding is off." The agent guesses wrong. So I built Redline: point, draw and talk, like reviewing a person's work. <!-- TODO(Tim): video -->
 
-The agent gets the marks back. For a web page, each mark lists the DOM elements under it, with selectors and match scores. No guessing.
+2. The agent calls one MCP tool, `request_review`. A push lands on my iPad. I draw with the Pencil. A double-tap on the Pencil starts my voice, and it's transcribed on the iPad.
 
-It runs on my Mac, works with Claude Code, Codex and Cursor over MCP, and reaches the iPad through Tailscale. I built it with agents, one slice at a time.
+3. What comes back is a list of steps in the order I made them. Each step has the marks, my words, and the elements under the marks: selector, role, text. The agent fixes my misheard words from the code it knows.
 
-It is open source (MIT). <!-- TODO(Tim): repo link, video, one personal line -->
+4. The app has one rule: taps, Pencil and voice. No keyboard, anywhere. Pairing is a QR scan. Replay works like a video editor timeline.
 
-## Thread (4 posts)
-
-1. Reviewing agent-built UI in text is slow. "The second card, the padding is off." The agent guesses wrong. So I built Redline: I draw on the work with Apple Pencil, and the agent gets exact elements back. <!-- TODO(Tim): video -->
-
-2. How it works: the agent runs `redline request --url ...`. The Mac captures the page and its element map. The request lands on my iPad. I draw, tap Send. The server matches each mark to the DOM elements under it.
-
-3. The hard part: my tailnet allows only port 443. The iPad cannot load a dev server. So capture happens on the Mac, and the iPad only sees a PNG. One `tailscale serve` path does the rest.
-
-4. Built with agents, slice by slice. Works with Claude Code, Codex and Cursor over MCP. Open source, MIT. No auth, so keep it on a private network. <!-- TODO(Tim): repo link -->
+5. Built with agents, slice by slice, in an afternoon. Bun server, SwiftUI and PencilKit app, MCP for Claude Code, Codex and Cursor. Open source. <!-- TODO(Tim): repo link + blog link (tevci.dev) -->

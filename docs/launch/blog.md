@@ -17,7 +17,10 @@ I use a small convention for the marks:
 - Red ink means change this.
 - A cross means remove this.
 - An arrow means move this.
-- A circled number points to a note in the margin.
+
+And I talk while I draw. A double-tap on the Pencil starts the mic. The iPad turns my voice into text on the device, so no audio leaves it. Each mark and what I said while drawing it becomes one step. Words between marks become a voice step of their own. The agent gets the steps in the order I made them.
+
+The app has one rule: taps, Pencil and voice. Nothing else. There is no keyboard anywhere, not even to connect: pairing is a QR scan. When the speech recognizer mishears a code word, I don't fix it. The agent does, from the code it already knows, and it restates each step before it acts.
 
 The agent can read my handwriting from the image. But the image is not the main point. The main point is what the marks touch.
 
@@ -72,13 +75,18 @@ I wrote the plan, reviewed each diff, and ran the final checks. The agents wrote
 - The paper stays white in dark mode. The ink must look the same in the app and in the file the agent reads.
 - Files are enough. No database.
 
+## Replay
+
+A review is a sequence, so the app shows it like a video editor. One track holds the ink, one holds the voice, and a playhead runs over both. Blocks that line up belong together. Press play and the drawing redraws itself with my words as captions. While I draw, the timeline slides away.
+
 ## What's next
 
-- An App Store build, so you do not need Xcode.
+- An App Store build with a sample review, so you do not need Xcode.
+- Other uses for the same pieces: an ordered drawing with voice and replay also fits tutoring, or a pen tablet with voiceover.
 - Live preview marks in the app, if I can solve the network problem.
 - More mark kinds, such as circles for "look here".
 - Better matching for pages with many nested elements.
 
 Redline is open source and MIT licensed. It has no auth, so keep it on a private network.
 
-<!-- TODO(Tim): add the repo link and your contact line. -->
+<!-- TODO(Tim): add the repo link and your contact line. Publish on tevci.dev, then share on X (see social.md). -->
