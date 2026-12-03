@@ -5,6 +5,9 @@ import type { Config } from "./config.ts";
 import { type Item, isRecord, type Origin, type Review } from "./types.ts";
 
 export class RedlineError extends Error {}
+export class UnreachableError extends RedlineError {}
+
+const OUTAGE_GRACE_MS = 120_000;
 
 export type ReviewedItem = Item & { review: Review };
 export type CreateReviewInput = Origin & {
@@ -31,7 +34,7 @@ export const createClient = (config: Pick<Config, "url" | "home">) => {
     try {
       return await fetch(`${config.url}${path}`, init);
     } catch {
-      throw new RedlineError(
+      throw new UnreachableError(
         `Cannot reach Redline at ${config.url}. Start it with \`redline serve\` or set REDLINE_URL.`,
       );
     }
@@ -82,9 +85,16 @@ export const createClient = (config: Pick<Config, "url" | "home">) => {
   const waitForReview = async (id: string, opts: WaitOptions): Promise<ReviewedItem | null> => {
     const started = Date.now();
     const deadline = started + opts.timeoutS * 1000;
+    let downSince: number | null = null;
     for (;;) {
-      const current = await getItem(id);
-      if (current.status === "done" && current.review) return { ...current, review: current.review };
+      const current = await getItem(id).catch((e: unknown) => {
+        if (!(e instanceof UnreachableError)) throw e;
+        downSince ??= Date.now();
+        if (Date.now() - downSince > OUTAGE_GRACE_MS) throw e;
+        return null;
+      });
+      if (current) downSince = null;
+      if (current?.status === "done" && current.review) return { ...current, review: current.review };
       const remaining = deadline - Date.now();
       if (remaining <= 0 || opts.signal?.aborted) return null;
       opts.onTick?.(Date.now() - started);
