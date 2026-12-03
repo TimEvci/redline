@@ -16,7 +16,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: dev.tevci.redline
         CODE_SIGN_STYLE: Automatic
         CODE_SIGN_ENTITLEMENTS: Redline/Redline.entitlements
-        TARGETED_DEVICE_FAMILY: "1,2"
+        TARGETED_DEVICE_FAMILY: "2"
         SWIFT_VERSION: "6.0"
         GENERATE_INFOPLIST_FILE: NO
         INFOPLIST_FILE: Redline/Info.plist
@@ -42,8 +42,9 @@ targets:
           - Fraunces.ttf
           - HankenGrotesk.ttf
           - PermanentMarker-Regular.ttf
+        ITSAppUsesNonExemptEncryption: false
         NSAppTransportSecurity:
-          NSAllowsArbitraryLoads: true
+          NSAllowsLocalNetworking: true
         NSCameraUsageDescription: Redline uses the camera to scan the pairing code from your Mac.
         NSMicrophoneUsageDescription: Redline records your voice notes while you review. Audio stays on this device.
         NSSpeechRecognitionUsageDescription: Redline turns your voice notes into text on this device.
