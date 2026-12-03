@@ -1,8 +1,9 @@
-import { existsSync } from "node:fs";
+import { existsSync, statSync } from "node:fs";
 import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { computeMarks, marksFromSteps } from "./marks.ts";
 import { attachSpeech } from "./speech.ts";
+import { ensureThumb } from "./thumb.ts";
 import {
   type Element,
   type Item,
@@ -132,6 +133,36 @@ export const createStore = (home: string) => {
     };
   };
 
+  type Entry = { stamp: number; item: Item; review: Review | null };
+  const index = new Map<string, Entry>();
+
+  const stampOf = (id: string) => {
+    try {
+      return statSync(dir(id)).mtimeMs;
+    } catch {
+      return null;
+    }
+  };
+
+  const entryFor = async (id: string): Promise<Entry | null> => {
+    const stamp = stampOf(id);
+    if (stamp === null) {
+      index.delete(id);
+      return null;
+    }
+    const cached = index.get(id);
+    if (cached && cached.stamp === stamp) return cached;
+    const rec = await readRecord(id);
+    if (!rec) {
+      index.delete(id);
+      return null;
+    }
+    const review = await readReview(id);
+    const entry = { stamp, item: toItem(rec, review), review };
+    index.set(id, entry);
+    return entry;
+  };
+
   const toItem = (rec: ItemRecord, review: Review | null): Item => ({
     id: rec.id,
     title: rec.title,
@@ -140,6 +171,7 @@ export const createStore = (home: string) => {
     status: review ? "done" : "pending",
     imageSize: rec.imageSize,
     imageUrl: `/api/items/${rec.id}/image`,
+    thumbUrl: `/api/items/${rec.id}/thumb`,
     hasElements: existsSync(join(dir(rec.id), "elements.json")),
     ...(rec.source ? { source: rec.source } : {}),
     ...(rec.kind ? { kind: rec.kind } : {}),
@@ -174,17 +206,20 @@ export const createStore = (home: string) => {
       if (extra.elements)
         await writeFile(join(dir(id), "elements.json"), JSON.stringify(extra.elements), { mode: 0o600 });
       await writeFile(join(dir(id), "item.json"), JSON.stringify(rec, null, 2), { mode: 0o600 });
+      index.delete(id);
       return toItem(rec, null);
     },
 
     async list(filter: ItemFilter = {}): Promise<Item[]> {
       if (!existsSync(itemsDir)) return [];
       const ids = (await readdir(itemsDir)).filter(isValidId);
+      const live = new Set(ids);
+      for (const id of index.keys()) if (!live.has(id)) index.delete(id);
+      const entries = await Promise.all(ids.map(entryFor));
       const items: Item[] = [];
-      for (const id of ids) {
-        const rec = await readRecord(id);
-        if (!rec) continue;
-        const item = toItem(rec, await readReview(id));
+      for (const entry of entries) {
+        if (!entry) continue;
+        const { item } = entry;
         if (filter.status && item.status !== filter.status) continue;
         if (filter.project !== undefined && item.project !== filter.project) continue;
         if (filter.agent !== undefined && item.agent !== filter.agent) continue;
@@ -199,15 +234,29 @@ export const createStore = (home: string) => {
     },
 
     async get(id: string): Promise<ItemDetail | null> {
-      const rec = await readRecord(id);
-      if (!rec) return null;
-      const review = await readReview(id);
-      return { ...toItem(rec, review), ...(review ? { review } : {}) };
+      if (!isValidId(id)) return null;
+      const entry = await entryFor(id);
+      if (!entry) return null;
+      return { ...entry.item, ...(entry.review ? { review: entry.review } : {}) };
     },
 
     async image(id: string) {
       if (!isValidId(id)) return null;
       return imageFile(id);
+    },
+
+    async thumb(id: string, width: number) {
+      const rec = await readRecord(id);
+      const img = rec ? await imageFile(id) : null;
+      if (!rec || !img) return null;
+      const out = await ensureThumb({
+        source: img.file,
+        dir: join(dir(id), "thumbs"),
+        width,
+        size: rec.imageSize,
+        document: rec.kind === "document",
+      });
+      return out ? { file: out, mime: "image/jpeg" } : img;
     },
 
     async elements(id: string): Promise<Element[] | null> {
@@ -248,12 +297,14 @@ export const createStore = (home: string) => {
       };
       await writeFile(join(dir(id), "annotated.png"), png, { mode: 0o600 });
       await writeFile(join(dir(id), "review.json"), JSON.stringify(review, null, 2), { mode: 0o600 });
+      index.delete(id);
       return review;
     },
 
     async remove(id: string): Promise<boolean> {
       if (!isValidId(id) || !existsSync(dir(id))) return false;
       await rm(dir(id), { recursive: true, force: true });
+      index.delete(id);
       return true;
     },
   };

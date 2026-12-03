@@ -377,3 +377,74 @@ describe("steps", () => {
     expect(detail.review?.marks.map((m) => m.step)).toEqual([1]);
   });
 });
+
+const base = `${origin}/redline`;
+const create = async (title: string, image = makePng(600, 400)) =>
+  (await (await post(`${base}/api/items`, { title, image: image.toString("base64") })).json()) as Item;
+
+describe("caching", () => {
+  test("image and annotated files get a strong immutable ETag and a 304", async () => {
+    const item = await create("etag");
+    const res = await fetch(`${base}${item.imageUrl}`);
+    const tag = res.headers.get("etag") ?? "";
+    expect(tag).toMatch(/^"[^"]+"$/);
+    expect(res.headers.get("cache-control")).toBe("private, max-age=31536000, immutable");
+    const again = await fetch(`${base}${item.imageUrl}`, { headers: { "if-none-match": tag } });
+    expect(again.status).toBe(304);
+  });
+
+  test("list and detail honour If-None-Match until the state changes", async () => {
+    const item = await create("poll");
+    const list = await fetch(`${base}/api/items`);
+    const tag = list.headers.get("etag") ?? "";
+    expect(tag.startsWith("W/")).toBe(true);
+    expect((await fetch(`${base}/api/items`, { headers: { "if-none-match": tag } })).status).toBe(304);
+    const detail = await fetch(`${base}/api/items/${item.id}`);
+    const detailTag = detail.headers.get("etag") ?? "";
+    expect((await fetch(`${base}/api/items/${item.id}`, { headers: { "if-none-match": detailTag } })).status).toBe(304);
+    await post(`${base}/api/items/${item.id}/review`, reviewBody());
+    expect((await fetch(`${base}/api/items`, { headers: { "if-none-match": tag } })).status).toBe(200);
+    const changed = await fetch(`${base}/api/items/${item.id}`, { headers: { "if-none-match": detailTag } });
+    expect(changed.status).toBe(200);
+  });
+
+  test("large JSON is gzipped only when accepted", async () => {
+    for (let i = 0; i < 25; i++) await create(`bulk ${i}`, makePng(4, 4));
+    const plain = await fetch(`${base}/api/items`, { headers: { "accept-encoding": "identity" } });
+    expect(plain.headers.get("content-encoding")).toBeNull();
+    const raw = await plain.text();
+    expect(raw.length).toBeGreaterThan(4096);
+    const zipped = await fetch(`${base}/api/items`, { headers: { "accept-encoding": "gzip" }, decompress: false });
+    expect(zipped.headers.get("content-encoding")).toBe("gzip");
+    const body = new Uint8Array(await zipped.arrayBuffer());
+    expect(new TextDecoder().decode(Bun.gunzipSync(body))).toBe(raw);
+    const small = await fetch(`${base}/api/health`, { headers: { "accept-encoding": "gzip" }, decompress: false });
+    expect(small.headers.get("content-encoding")).toBeNull();
+  });
+});
+
+describe("thumbnails", () => {
+  test("thumbUrl is on the item", async () => {
+    const item = await create("thumburl");
+    expect(item.thumbUrl).toBe(`/api/items/${item.id}/thumb`);
+  });
+
+  test("w buckets up, caches on disk and serves a smaller JPEG", async () => {
+    const item = await create("thumb", makePng(1600, 1000));
+    const res = await fetch(`${base}${item.thumbUrl}?w=300`);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("cache-control")).toBe("private, max-age=31536000, immutable");
+    expect(res.headers.get("etag")).toBeTruthy();
+    const bytes = new Uint8Array(await res.arrayBuffer());
+    if (Bun.which("sips")) {
+      const info = readImageInfo(bytes);
+      expect(info).toMatchObject({ ext: "jpg", size: { w: 480 } });
+      expect(existsSync(join(home, "items", item.id, "thumbs", "480.jpg"))).toBe(true);
+      const small = await fetch(`${base}${item.thumbUrl}?w=1`);
+      expect(readImageInfo(new Uint8Array(await small.arrayBuffer()))?.size.w).toBe(240);
+    } else {
+      expect(bytes.length).toBeGreaterThan(0);
+    }
+    expect((await fetch(`${base}/api/items/20200101-000000-aaaa/thumb`)).status).toBe(404);
+  });
+});

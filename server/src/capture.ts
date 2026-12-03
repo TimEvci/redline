@@ -6,6 +6,7 @@ export type Capture = { png: Uint8Array; elements: PageElement[]; title: string;
 
 const NETWORK_IDLE_CAP_MS = 15_000;
 const ELEMENTS_CAP = 3000;
+const MAX_IMAGE_PX = 16000;
 
 const MISSING_BROWSER = "Chromium not found. Run: bunx playwright install chromium";
 
@@ -106,17 +107,26 @@ const collectElements = ({ scale, cap, file }: { scale: number; cap: number; fil
 
 export const capture = async (url: string, opts: CaptureOptions = {}): Promise<Capture> => {
   const width = opts.width ?? 1280;
-  const scale = opts.scale ?? 2;
+  const maxScale = opts.scale ?? 2;
   const browser = await chromium.launch({ headless: true }).catch((e: unknown) => {
     const message = e instanceof Error ? e.message : String(e);
     if (/Executable doesn't exist|playwright install/i.test(message)) throw new Error(MISSING_BROWSER);
     throw e;
   });
   try {
-    const context = await browser.newContext({ viewport: { width, height: 800 }, deviceScaleFactor: scale });
-    const page = await context.newPage();
-    await page.goto(url, { waitUntil: "load" });
-    await page.waitForLoadState("networkidle", { timeout: NETWORK_IDLE_CAP_MS }).catch(() => undefined);
+    const open = async (deviceScale: number) => {
+      const context = await browser.newContext({ viewport: { width, height: 800 }, deviceScaleFactor: deviceScale });
+      const page = await context.newPage();
+      await page.goto(url, { waitUntil: "load" });
+      await page.waitForLoadState("networkidle", { timeout: NETWORK_IDLE_CAP_MS }).catch(() => undefined);
+      const height = await page.evaluate(() =>
+        Math.max(document.documentElement.scrollHeight, document.body?.scrollHeight ?? 0),
+      );
+      return { page, height };
+    };
+    const first = await open(maxScale);
+    const scale = Math.min(maxScale, MAX_IMAGE_PX / first.height);
+    const { page } = scale < maxScale ? await open(scale) : first;
     const title = await page.title();
     const elements = await page.evaluate(collectElements, { scale, cap: ELEMENTS_CAP, file: opts.sourceFile ?? "" });
     const png = await page.screenshot({ fullPage: true, type: "png" });

@@ -153,3 +153,15 @@ test("a long document paginates into portrait sheets without cutting a block", a
   expect(ranges.at(-1)?.[1]).toBe(95);
   for (let i = 1; i < ranges.length; i++) expect(ranges[i]?.[0]).toBe((ranges[i - 1]?.[1] ?? 0) + 1);
 }, 60_000);
+
+test("a 12-sheet document stays under the GPU texture limit", async () => {
+  const sheet = (i: number) =>
+    `## Part ${i}\n\n${Array.from({ length: 40 }, (_, j) => `- point ${i}.${j}`).join("\n")}\n`;
+  const path = join(home, "twelve.md");
+  writeFileSync(path, Array.from({ length: 12 }, (_, i) => sheet(i + 1)).join("\n"));
+  const item = await createClient({ url: base, home }).createReview({ markdownPath: path });
+  expect(item.pages).toBeGreaterThanOrEqual(12);
+  expect(item.imageSize.h).toBeLessThanOrEqual(16384);
+  const elements = (await (await fetch(`${base}/api/items/${item.id}/elements`)).json()) as { rect: Rect }[];
+  expect(Math.max(...elements.map((e) => e.rect.y + e.rect.h))).toBeLessThanOrEqual(item.imageSize.h);
+}, 120_000);

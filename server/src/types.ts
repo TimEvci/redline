@@ -12,6 +12,7 @@ export type Item = Origin & {
   status: Status;
   imageSize: Size;
   imageUrl: string;
+  thumbUrl: string;
   annotatedUrl?: string;
   reviewedAt?: string;
   source?: Source;

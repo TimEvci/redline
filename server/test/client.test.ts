@@ -14,20 +14,25 @@ test("waitForReview survives a server restart", async () => {
   const url = `http://127.0.0.1:${port}`;
   const created = await fetch(`${url}/api/items`, {
     method: "POST",
-    headers: { "content-type": "application/json" },
+    headers: { "content-type": "application/json", connection: "close" },
     body: JSON.stringify({ title: "Restart", image: Buffer.from(makePng(4, 4)).toString("base64") }),
   });
   const { id } = (await created.json()) as { id: string };
 
-  const waiting = createClient({ url, home }).waitForReview(id, { timeoutS: 20 });
-  await Bun.sleep(300);
+  const ticks = { count: 0 };
+  const waiting = createClient({ url, home }).waitForReview(id, { timeoutS: 20, onTick: () => ticks.count++ });
+  const ticksPast = async (n: number) => {
+    const target = ticks.count + n;
+    while (ticks.count < target) await Bun.sleep(25);
+  };
+  await ticksPast(1);
   first.stop(true);
-  await Bun.sleep(1500);
+  await ticksPast(2);
 
   const second = startServer({ ...opts, port: port ?? 0 });
   await fetch(`${url}/api/items/${id}/review`, {
     method: "POST",
-    headers: { "content-type": "application/json" },
+    headers: { "content-type": "application/json", connection: "close" },
     body: JSON.stringify({
       annotatedPng: Buffer.from(makePng(4, 4)).toString("base64"),
       imageSize: { w: 4, h: 4 },
