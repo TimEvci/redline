@@ -173,7 +173,7 @@ struct StepBody: Codable, Sendable {
     let speech: [String]
 }
 
-struct SendPlan {
+struct SendPlan: Sendable {
     let strokeIDs: [UUID]
     let steps: [StepBody]
 }

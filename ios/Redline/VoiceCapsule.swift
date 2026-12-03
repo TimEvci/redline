@@ -21,7 +21,7 @@ struct VoiceCapsule: View {
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
-        .animation(reduceMotion ? .easeOut(duration: 0.15) : .spring(response: 0.38, dampingFraction: 0.82), value: expanded)
+        .animation(reduceMotion ? .easeOut(duration: 0.15) : .snappy(duration: 0.25), value: expanded)
         .task(id: open) { await listen() }
         .accessibilityLabel(label)
     }

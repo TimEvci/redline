@@ -57,7 +57,11 @@ struct InboxView: View {
                     .task {
                         guard model.debugScrollBottom else { return }
                         try? await Task.sleep(for: .seconds(3))
+                        let meter = FrameMeter()
+                        meter.start()
                         withAnimation(.linear(duration: 4)) { proxy.scrollTo(Self.bottomID, anchor: .bottom) }
+                        try? await Task.sleep(for: .seconds(4.5))
+                        meter.stop("inbox scroll")
                     }
                     #endif
                     }
@@ -206,6 +210,9 @@ struct InboxView: View {
         let done = items.filter(\.isDone)
         let shown = showAllReviewed ? done : Array(done.prefix(Self.reviewedLimit))
         return VStack(alignment: .leading, spacing: 36) {
+            #if DEBUG
+            let _ = Trace.sinceLaunch("inbox cards")
+            #endif
             if !waiting.isEmpty {
                 LazyVGrid(
                     columns: Array(repeating: GridItem(.flexible(), spacing: m.waitingGap, alignment: .top), count: m.waitingColumns),
@@ -218,7 +225,7 @@ struct InboxView: View {
                                 item: item,
                                 api: model.api,
                                 isNew: !model.openedIDs.contains(item.id),
-                                draft: model.draftIDs.contains(item.id) ? ReviewArchive.draftStamp(item.id) : nil
+                                draft: model.drafts[item.id]
                             )
                         }
                         .buttonStyle(CardPressStyle())
@@ -305,6 +312,9 @@ private struct WaitingCard: View {
     private var tag: String? { hasDraft ? "draft" : (isNew ? "new" : nil) }
 
     var body: some View {
+        #if DEBUG
+        let _ = Trace.bump("card")
+        #endif
         VStack(alignment: .leading, spacing: 10) {
             Thumbnail(item: item, api: api, radius: Radius.thumb, draft: draft)
                 .overlay(alignment: .topTrailing) {

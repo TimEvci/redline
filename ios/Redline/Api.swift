@@ -28,6 +28,7 @@ struct Item: Codable, Identifiable, Hashable, Sendable {
     var link: String? = nil
     var kind: String? = nil
     var pages: Int? = nil
+    var thumbUrl: String? = nil
 
     var isDone: Bool { status == "done" }
 
@@ -123,8 +124,20 @@ struct ApiError: LocalizedError {
     var errorDescription: String? { message }
 }
 
+struct ItemsPage: Sendable {
+    let items: [Item]
+    let etag: String?
+}
+
 struct Api: Sendable {
     let base: String
+
+    static let session: URLSession = {
+        let config = URLSessionConfiguration.default
+        config.urlCache = URLCache(memoryCapacity: 32 * 1024 * 1024, diskCapacity: 256 * 1024 * 1024)
+        config.requestCachePolicy = .useProtocolCachePolicy
+        return URLSession(configuration: config)
+    }()
 
     func url(_ path: String) throws -> URL {
         var trimmed = base.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -136,17 +149,22 @@ struct Api: Sendable {
     }
 
     private func perform(_ req: URLRequest, timeout: TimeInterval = 20) async throws -> Data {
+        try await exchange(req, timeout: timeout).0
+    }
+
+    private func exchange(_ req: URLRequest, timeout: TimeInterval = 20) async throws -> (Data, HTTPURLResponse) {
         var r = req
         r.timeoutInterval = timeout
-        let (data, response) = try await URLSession.shared.data(for: r)
+        let (data, response) = try await Self.session.data(for: r)
         guard let http = response as? HTTPURLResponse else { throw ApiError(message: "No response from server.") }
+        if http.statusCode == 304 { return (data, http) }
         guard (200..<300).contains(http.statusCode) else {
             if http.statusCode == 404 {
                 throw ApiError(message: "Nothing answered at that path (404). Check the address and any path prefix.", status: 404)
             }
             throw ApiError(message: "The server returned \(http.statusCode). Check that it is a Redline server.", status: http.statusCode)
         }
-        return data
+        return (data, http)
     }
 
     private func get(_ path: String) async throws -> Data {
@@ -159,7 +177,7 @@ struct Api: Sendable {
         return health
     }
 
-    func items(project: String? = nil, agent: String? = nil) async throws -> [Item] {
+    func items(project: String? = nil, agent: String? = nil, etag: String? = nil) async throws -> ItemsPage? {
         var allowed = CharacterSet.urlQueryAllowed
         allowed.remove(charactersIn: "&+=#?")
         func pair(_ name: String, _ value: String?) -> String? {
@@ -167,7 +185,11 @@ struct Api: Sendable {
         }
         let query = [pair("project", project), pair("agent", agent)].compactMap { $0 }.joined(separator: "&")
         let path = query.isEmpty ? "/api/items" : "/api/items?\(query)"
-        return try JSONDecoder().decode([Item].self, from: try await get(path))
+        var req = URLRequest(url: try url(path), cachePolicy: .reloadIgnoringLocalCacheData)
+        if let etag { req.setValue(etag, forHTTPHeaderField: "If-None-Match") }
+        let (data, http) = try await exchange(req)
+        if http.statusCode == 304 { return nil }
+        return ItemsPage(items: try JSONDecoder().decode([Item].self, from: data), etag: http.value(forHTTPHeaderField: "ETag"))
     }
 
     func facets() async throws -> Facets? {
@@ -180,6 +202,11 @@ struct Api: Sendable {
 
     func image(_ item: Item) async throws -> Data {
         try await get(item.imageUrl)
+    }
+
+    func thumb(_ item: Item, width: Int) async throws -> Data {
+        guard let thumb = item.thumbUrl else { return try await image(item) }
+        return try await get("\(thumb)\(thumb.contains("?") ? "&" : "?")w=\(width)")
     }
 
     func annotated(_ item: Item) async throws -> Data {

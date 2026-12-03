@@ -244,10 +244,20 @@ extension RoundedRectangle {
 
 @MainActor
 enum Haptics {
-    static func selection() { UISelectionFeedbackGenerator().selectionChanged() }
-    static func light() { UIImpactFeedbackGenerator(style: .light).impactOccurred() }
-    static func success() { UINotificationFeedbackGenerator().notificationOccurred(.success) }
-    static func error() { UINotificationFeedbackGenerator().notificationOccurred(.error) }
+    private static let selector = UISelectionFeedbackGenerator()
+    private static let impact = UIImpactFeedbackGenerator(style: .light)
+    private static let notifier = UINotificationFeedbackGenerator()
+
+    static func prepare() {
+        selector.prepare()
+        impact.prepare()
+        notifier.prepare()
+    }
+
+    static func selection() { selector.selectionChanged(); selector.prepare() }
+    static func light() { impact.impactOccurred(); impact.prepare() }
+    static func success() { notifier.notificationOccurred(.success) }
+    static func error() { notifier.notificationOccurred(.error) }
 }
 
 extension Date {

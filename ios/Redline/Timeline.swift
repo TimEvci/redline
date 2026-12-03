@@ -12,6 +12,7 @@ struct TimelineView: View {
     let showTime: Bool
     let onSelect: (UUID) -> Void
     let onPlay: () -> Void
+    let onClose: () -> Void
 
     @State private var scrubbing = false
 
@@ -33,6 +34,21 @@ struct TimelineView: View {
                     .fixedSize()
                     .accessibilityLabel("Time \(ClockLabel.text(elapsed)) of \(ClockLabel.text(replay.total))")
             }
+            Button(action: onClose) {
+                Image.icon("xmark")
+                    .font(.system(size: 13))
+                    .foregroundStyle(Theme.text)
+                    .frame(width: 28, height: 28)
+                    .background(Theme.surface, in: Circle())
+                    .overlay(Circle().strokeBorder(Theme.separator, lineWidth: Line.border))
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .opacity(replay.mode == .off ? 0 : 1)
+            .allowsHitTesting(replay.mode != .off)
+            .accessibilityHidden(replay.mode == .off)
+            .accessibilityLabel("Close replay")
         }
         .frame(height: 44)
     }

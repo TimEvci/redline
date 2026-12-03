@@ -27,6 +27,7 @@ final class AppModel {
                 Task { try? await old.unregisterDevice(token: token) }
             }
             items = []
+            itemsTag = nil
             facets = nil
             selection = nil
             state = .loading
@@ -40,9 +41,16 @@ final class AppModel {
     private(set) var state: LoadState = .loading
     private(set) var toast: Toast?
     var selection: Item.ID? {
-        didSet { if let selection { markOpened(selection) } }
+        didSet {
+            selectedItem = selection.flatMap { id in items.first { $0.id == id } }
+            if let selection { markOpened(selection) }
+            #if DEBUG
+            if selection != nil, selection != oldValue { Trace.begin("open canvas"); Trace.begin("open chrome") }
+            #endif
+        }
     }
-    private(set) var draftIDs = ReviewArchive.draftIDs()
+    private(set) var selectedItem: Item?
+    private(set) var drafts = AppModel.draftStamps()
     private(set) var openedIDs = Set(UserDefaults.standard.stringArray(forKey: "openedItemIDs") ?? [])
     private(set) var pushAvailable = false
     private(set) var authorization: UNAuthorizationStatus = .notDetermined
@@ -58,6 +66,8 @@ final class AppModel {
     private var hidden: Set<String> = []
     @ObservationIgnored private var pendingDeletes: [String: Task<Void, Never>] = [:]
     @ObservationIgnored private var toastTask: Task<Void, Never>?
+    @ObservationIgnored private var itemsTag: (query: String, etag: String)?
+    @ObservationIgnored private var failures = 0
 
     #if DEBUG
     let debugAutoSend = UserDefaults.standard.bool(forKey: "RedlineDebugAutoSend")
@@ -108,11 +118,6 @@ final class AppModel {
     var sortedItems: [Item] {
         let visible = visibleItems
         return visible.filter { !$0.isDone } + visible.filter(\.isDone)
-    }
-
-    var selectedItem: Item? {
-        guard let selection else { return nil }
-        return items.first { $0.id == selection }
     }
 
     var hasFilter: Bool { projectFilter != nil || agentFilter != nil }
@@ -191,15 +196,28 @@ final class AppModel {
             if debugLoadDelay > 0 { try? await Task.sleep(for: .seconds(debugLoadDelay)) }
         }
         #endif
+        #if DEBUG
+        Trace.flush("renders since last poll")
+        Trace.begin("poll")
+        #endif
+        let query = "\(requested)|\(project ?? "")|\(agent ?? "")"
         do {
-            let loaded = try await api.items(project: project, agent: agent)
+            let page = try await api.items(project: project, agent: agent, etag: itemsTag?.query == query ? itemsTag?.etag : nil)
+            #if DEBUG
+            Trace.end("poll", page.map { "n=\($0.items.count)" } ?? "304")
+            #endif
             guard requested == serverURL, project == projectFilter, agent == agentFilter else { return }
-            items = loaded
-            state = .loaded
+            failures = 0
+            if state != .loaded { state = .loaded }
+            guard let page else { return }
+            itemsTag = page.etag.map { (query, $0) }
+            let loaded = page.items
+            if loaded != items { items = loaded }
             if project == nil, agent == nil {
                 pruneOpened(keeping: Set(loaded.map(\.id)))
                 ReviewArchive.prune(keeping: Set(loaded.map(\.id)))
-                draftIDs = ReviewArchive.draftIDs()
+                let stamps = Self.draftStamps()
+                if stamps != drafts { drafts = stamps }
             }
             await refreshFacets(for: requested)
             #if DEBUG
@@ -224,15 +242,22 @@ final class AppModel {
             return
         } catch {
             guard requested == serverURL else { return }
-            state = .failed(Plain.message(error))
+            failures += 1
+            if state == .loading || failures > 1 { state = .failed(Plain.message(error)) }
         }
+    }
+
+    private static func draftStamps() -> [String: Date] {
+        var stamps: [String: Date] = [:]
+        for id in ReviewArchive.draftIDs() { stamps[id] = ReviewArchive.draftStamp(id) ?? .distantPast }
+        return stamps
     }
 
     private func refreshFacets(for requested: String) async {
         do {
             let loaded = try await api.facets()
             guard requested == serverURL else { return }
-            facets = loaded
+            if loaded != facets { facets = loaded }
             if loaded == nil, hasFilter { clearFilter() }
         } catch {}
     }
@@ -245,6 +270,7 @@ final class AppModel {
         projectFilter = project
         agentFilter = agent
         items = []
+        itemsTag = nil
         state = .loading
         Task { await refresh() }
     }
@@ -354,7 +380,7 @@ final class AppModel {
         do {
             try await api.delete(item.id)
             ReviewArchive.remove(item.id)
-            draftIDs.remove(item.id)
+            drafts[item.id] = nil
             items.removeAll { $0.id == item.id }
             hidden.remove(item.id)
         } catch {
@@ -364,7 +390,7 @@ final class AppModel {
     }
 
     func setDraft(_ id: String, _ exists: Bool) {
-        if exists { draftIDs.insert(id) } else { draftIDs.remove(id) }
+        drafts[id] = exists ? (ReviewArchive.draftStamp(id) ?? .now) : nil
     }
 
     func sendSucceeded() async {

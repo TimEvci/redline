@@ -122,6 +122,9 @@ final class CanvasModel {
     }
 
     func refresh() {
+        #if DEBUG
+        Trace.begin("stroke")
+        #endif
         revision += 1
         hasDrawing = !canvas.drawing.strokes.isEmpty
         canUndo = canvas.undoManager?.canUndo ?? false
@@ -296,9 +299,61 @@ enum ToolKind {
     case pen, highlighter, eraser, other
 }
 
+final class TiledPageLayer: CATiledLayer {
+    nonisolated(unsafe) var image: CGImage?
+
+    override class func fadeDuration() -> CFTimeInterval { 0 }
+
+    override func draw(in ctx: CGContext) {
+        guard let image, bounds.width > 0, bounds.height > 0 else { return }
+        let clip = ctx.boundingBoxOfClipPath
+        let sx = CGFloat(image.width) / bounds.width
+        let sy = CGFloat(image.height) / bounds.height
+        let source = CGRect(x: clip.minX * sx, y: clip.minY * sy, width: clip.width * sx, height: clip.height * sy)
+            .integral.intersection(CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        guard !source.isEmpty, let tile = image.cropping(to: source) else { return }
+        let target = CGRect(x: source.minX / sx, y: source.minY / sy, width: source.width / sx, height: source.height / sy)
+        ctx.saveGState()
+        ctx.translateBy(x: 0, y: target.minY + target.maxY)
+        ctx.scaleBy(x: 1, y: -1)
+        ctx.interpolationQuality = .high
+        ctx.draw(tile, in: target)
+        ctx.restoreGState()
+    }
+}
+
+final class TiledPageView: UIView {
+    override class var layerClass: AnyClass { TiledPageLayer.self }
+
+    init(image: CGImage, size: CGSize) {
+        super.init(frame: CGRect(origin: .zero, size: size))
+        guard let layer = layer as? TiledPageLayer else { return }
+        layer.image = image
+        layer.tileSize = CGSize(width: 512, height: 512)
+        layer.levelsOfDetail = 4
+        layer.levelsOfDetailBias = 2
+    }
+
+    required init?(coder: NSCoder) { nil }
+}
+
+enum PageView {
+    static let tileThreshold = 8000
+
+    @MainActor
+    static func make(_ image: UIImage, size: CGSize) -> UIView {
+        if let cg = image.cgImage, cg.height > tileThreshold {
+            return TiledPageView(image: cg, size: size)
+        }
+        let view = UIImageView(image: image)
+        view.frame = CGRect(origin: .zero, size: size)
+        return view
+    }
+}
+
 @MainActor
 final class OverlayLayer: UIView {
-    private let page: UIImageView
+    private let page: UIView
     private let back = PKCanvasView()
     private let front = PKCanvasView()
     private let trail = UIImageView()
@@ -311,7 +366,8 @@ final class OverlayLayer: UIView {
     var canvases: [PKCanvasView] { [back, front] }
 
     init(image: UIImage, size: CGSize) {
-        page = UIImageView(image: image)
+        page = PageView.make(image, size: size)
+        page.layer.anchorPoint = .zero
         content = size
         super.init(frame: .zero)
         overrideUserInterfaceStyle = .light
@@ -335,7 +391,8 @@ final class OverlayLayer: UIView {
     func follow(scale: CGFloat, offset: CGPoint) {
         zoom = scale
         self.offset = offset
-        page.frame = place(CGRect(origin: .zero, size: content))
+        page.transform = CGAffineTransform(scaleX: scale, y: scale)
+        page.layer.position = CGPoint(x: -offset.x, y: -offset.y)
         for canvas in [back, front] { canvas.follow(frame: bounds, scale: scale, offset: offset, content: content) }
         if !trailRect.isNull { trail.frame = place(trailRect) }
     }
@@ -508,9 +565,7 @@ struct CanvasView: UIViewRepresentable {
         container.layer.insertSublayer(contact, at: 0)
         context.coordinator.contactShadow = contact
 
-        let imageView = UIImageView(image: image)
-        imageView.frame = CGRect(origin: .zero, size: content)
-        container.addSubview(imageView)
+        container.addSubview(PageView.make(image, size: content))
 
         let canvas = model.canvas
         canvas.overrideUserInterfaceStyle = .light
@@ -595,10 +650,13 @@ struct CanvasView: UIViewRepresentable {
             model.viewportTop = top
             model.publishRail()
         }
-        coordinator.container?.layer.shadowColor = Theme.shadowUI.resolvedColor(with: UITraitCollection(userInterfaceStyle: dark ? .dark : .light)).cgColor
-        coordinator.container?.layer.shadowOpacity = Theme.pageLiftOpacity(dark: dark)
-        coordinator.contactShadow?.shadowColor = coordinator.container?.layer.shadowColor
-        coordinator.contactShadow?.shadowOpacity = Theme.pageContactOpacity(dark: dark)
+        if coordinator.dark != dark {
+            coordinator.dark = dark
+            coordinator.container?.layer.shadowColor = Theme.shadowUI.resolvedColor(with: UITraitCollection(userInterfaceStyle: dark ? .dark : .light)).cgColor
+            coordinator.container?.layer.shadowOpacity = document ? 0 : Theme.pageLiftOpacity(dark: dark)
+            coordinator.contactShadow?.shadowColor = coordinator.container?.layer.shadowColor
+            coordinator.contactShadow?.shadowOpacity = document ? 0 : Theme.pageContactOpacity(dark: dark)
+        }
         if coordinator.fit != fit {
             coordinator.fit = fit
             coordinator.scroll?.setNeedsLayout()
@@ -614,6 +672,7 @@ struct CanvasView: UIViewRepresentable {
         let model: CanvasModel
         let ink: InkDelegate
         var contactShadow: CALayer?
+        var dark: Bool?
         var fit = UIEdgeInsets.zero
         var container: UIView?
         var scroll: UIScrollView?
@@ -706,6 +765,9 @@ struct CanvasView: UIViewRepresentable {
             scroll.maximumZoomScale = scale * 4
             if wasAtFit { scroll.zoomScale = scale }
             model.zoomScale = scroll.zoomScale
+            #if DEBUG
+            if !fitted { Trace.end("open canvas", "\(Int(container.bounds.width))x\(Int(container.bounds.height))") }
+            #endif
             fitted = true
             center()
             if let anchor {

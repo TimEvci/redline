@@ -2,6 +2,7 @@
 import Foundation
 import OSLog
 import PencilKit
+import QuartzCore
 
 enum StressFixture {
     struct Output {
@@ -48,6 +49,80 @@ enum StressFixture {
         while text.count < 2000 { text += (text.isEmpty ? "" : " ") + words }
         return String(text.prefix(2000))
     }()
+}
+
+@MainActor
+enum Trace {
+    private static let signposter = OSSignposter(subsystem: "dev.tevci.redline", category: "trace")
+    private static let log = Logger(subsystem: "dev.tevci.redline", category: "trace")
+    private static var open: [String: (OSSignpostIntervalState, ContinuousClock.Instant)] = [:]
+    private static var once: Set<String> = []
+    private static var counts: [String: Int] = [:]
+
+    static let launch: Date = {
+        var info = kinfo_proc()
+        var size = MemoryLayout<kinfo_proc>.stride
+        var mib: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_PID, getpid()]
+        guard sysctl(&mib, 4, &info, &size, nil, 0) == 0 else { return .now }
+        let t = info.kp_proc.p_un.__p_starttime
+        return Date(timeIntervalSince1970: Double(t.tv_sec) + Double(t.tv_usec) / 1_000_000)
+    }()
+
+    static func begin(_ name: String) {
+        open[name] = (signposter.beginInterval("trace", id: signposter.makeSignpostID(), "\(name, privacy: .public)"), .now)
+    }
+
+    static func end(_ name: String, _ detail: String = "") {
+        guard let (state, start) = open.removeValue(forKey: name) else { return }
+        signposter.endInterval("trace", state)
+        let ms = (ContinuousClock.now - start) / .milliseconds(1)
+        log.notice("trace \(name, privacy: .public) \(ms, format: .fixed(precision: 1))ms \(detail, privacy: .public)")
+    }
+
+    static func sinceLaunch(_ name: String) {
+        guard once.insert(name).inserted else { return }
+        let ms = Date.now.timeIntervalSince(launch) * 1000
+        signposter.emitEvent("launch", "\(name, privacy: .public)")
+        log.notice("trace \(name, privacy: .public) \(ms, format: .fixed(precision: 1))ms since launch")
+    }
+
+    static func bump(_ name: String) { counts[name, default: 0] += 1 }
+
+    static func flush(_ label: String) {
+        guard !counts.isEmpty else { return }
+        let text = counts.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }.joined(separator: " ")
+        log.notice("trace \(label, privacy: .public) \(text, privacy: .public)")
+        counts = [:]
+    }
+}
+
+@MainActor
+final class FrameMeter: NSObject {
+    private var link: CADisplayLink?
+    private var last: CFTimeInterval = 0
+    private var frames = 0
+    private var hitches = 0
+    private var worst: CFTimeInterval = 0
+
+    func start() {
+        link = CADisplayLink(target: self, selector: #selector(tick(_:)))
+        link?.add(to: .main, forMode: .common)
+    }
+
+    @objc private func tick(_ link: CADisplayLink) {
+        defer { last = link.timestamp }
+        guard last > 0 else { return }
+        let delta = link.timestamp - last
+        frames += 1
+        worst = max(worst, delta)
+        if delta > (link.targetTimestamp - link.timestamp) * 1.5 + 0.004 { hitches += 1 }
+    }
+
+    func stop(_ label: String) {
+        link?.invalidate()
+        link = nil
+        Logger(subsystem: "dev.tevci.redline", category: "trace").notice("trace \(label, privacy: .public) frames=\(self.frames) hitches=\(self.hitches) worst=\(self.worst * 1000, format: .fixed(precision: 1))ms")
+    }
 }
 
 enum Perf {

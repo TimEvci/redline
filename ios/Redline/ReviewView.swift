@@ -23,6 +23,7 @@ struct ReviewView: View {
     @State private var sending = false
     @State private var sent = false
     @State private var sendError: String?
+    @State private var sendGone = false
     @State private var voice = VoiceNotes()
     @State private var resay = VoiceNotes()
     @State private var resayingID: UUID?
@@ -36,6 +37,7 @@ struct ReviewView: View {
     @State private var cardHeight: CGFloat = 0
     @State private var phoneLayout = false
     @State private var hintShown = false
+    @State private var stepsStale = false
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -123,7 +125,11 @@ struct ReviewView: View {
             .onChange(of: canvas.revision) {
                 if replay.mode != .off { replay.stop() }
                 steps.selectedID = nil
-                refreshSteps()
+                if canvas.isDrawing {
+                    stepsStale = true
+                } else {
+                    refreshAfterStroke()
+                }
             }
             .onChange(of: steps.revision) { syncMarks() }
             .onChange(of: steps.selectedID) { applyHighlight() }
@@ -146,7 +152,11 @@ struct ReviewView: View {
                 }
             }
             .onChange(of: canvas.isDrawing) { _, drawing in
-                if drawing { sendTimelineAway() }
+                if drawing {
+                    sendTimelineAway()
+                } else if stepsStale {
+                    refreshAfterStroke()
+                }
             }
             .onChange(of: voice.phase) { old, new in announcePencil(from: old, to: new) }
             .onChange(of: resay.phase) { _, phase in
@@ -162,6 +172,9 @@ struct ReviewView: View {
                 }
             }
             .onDisappear {
+                #if DEBUG
+                Trace.end("send")
+                #endif
                 replay.stop()
                 toastTask?.cancel()
                 returnTask?.cancel()
@@ -178,6 +191,14 @@ struct ReviewView: View {
             .toolbar(.hidden, for: .navigationBar)
             .navigationBarBackButtonHidden(true)
             .background(SwipeBackEnabler())
+            .alert(
+                "This review was deleted",
+                isPresented: $sendGone
+            ) {
+                Button("Back to inbox") { app.selection = nil }
+            } message: {
+                Text("It is no longer on the server, so there is nowhere to send it.")
+            }
             .alert(
                 "Couldn\u{2019}t send",
                 isPresented: Binding(get: { sendError != nil }, set: { if !$0 { sendError = nil } })
@@ -207,6 +228,16 @@ struct ReviewView: View {
                 Text(alert.message)
             }
             .task {
+                #if DEBUG
+                Trace.end("open chrome")
+                Haptics.prepare()
+                let meter = FrameMeter()
+                meter.start()
+                Task {
+                    try? await Task.sleep(for: .seconds(1.5))
+                    meter.stop("open frames")
+                }
+                #endif
                 replay.canvas = canvas
                 canvas.reduceMotion = reduceMotion
                 canvas.onBeginDrawing = { [steps] in steps.selectedID = nil }
@@ -336,7 +367,7 @@ struct ReviewView: View {
         }
         .buttonStyle(.plain)
         .opacity(steps.steps.isEmpty || image == nil ? 0.4 : 1)
-        .disabled(steps.steps.isEmpty || image == nil || sending)
+        .disabled(steps.steps.isEmpty || image == nil || sending || sent)
         .accessibilityLabel(sending ? "Sending" : "Send")
     }
 
@@ -393,7 +424,7 @@ struct ReviewView: View {
                     .padding(.leading, talking ? m.clipLeft : 0)
                     .padding(.trailing, talking ? 0 : m.chromeRight)
                     .padding(.bottom, (m.landscape && !talking ? 76 : 18) + m.safe.bottom)
-                    .animation(reduceMotion ? nil : .spring(response: 0.38, dampingFraction: 0.82), value: talking)
+                    .animation(reduceMotion ? nil : .snappy(duration: 0.25), value: talking)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -501,7 +532,8 @@ struct ReviewView: View {
             replay: replay,
             showTime: m.landscape,
             onSelect: select,
-            onPlay: { Task { await togglePlay() } }
+            onPlay: { Task { await togglePlay() } },
+            onClose: closeReplay
         )
     }
 
@@ -547,11 +579,12 @@ struct ReviewView: View {
             .frame(maxWidth: 420)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
+            let document = item.isDocument
             SkeletonBlock(radius: 2, fill: Theme.paper)
-                .aspectRatio(max(0.2, 1.4 * item.imageSize.w / max(1, item.imageSize.h)), contentMode: .fit)
-                .shadow(color: Theme.shadow.opacity(0.16), radius: 22, y: 18)
+                .aspectRatio(document ? DocumentSheet.width / DocumentSheet.height : max(0.2, 1.4 * item.imageSize.w / max(1, item.imageSize.h)), contentMode: .fit)
+                .shadow(color: Theme.shadow.opacity(document ? 0 : 0.16), radius: 22, y: 18)
                 .padding(EdgeInsets(top: m.pageInset.top, leading: m.pageInset.left, bottom: m.pageInset.bottom, trailing: m.pageInset.right))
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: document ? .top : .center)
         }
     }
 
@@ -567,6 +600,14 @@ struct ReviewView: View {
         Haptics.light()
         replay.stop()
         canvas.redo()
+    }
+
+    private func refreshAfterStroke() {
+        stepsStale = false
+        refreshSteps()
+        #if DEBUG
+        DispatchQueue.main.async { Trace.end("stroke", "steps=\(steps.steps.count)") }
+        #endif
     }
 
     private func refreshSteps() {
@@ -641,6 +682,11 @@ struct ReviewView: View {
         if let id = resayingID { await finishResay(id) }
         if replay.mode == .off { canvas.setTools(false) }
         replay.toggle()
+    }
+
+    private func closeReplay() {
+        replay.stop()
+        canvas.zoom.fit()
     }
 
     private func select(_ id: UUID) {
@@ -763,8 +809,10 @@ struct ReviewView: View {
         do {
             let replayable = item.isDone && !steps.steps.isEmpty
             let data = item.isDone && !replayable ? try await app.api.annotated(item) : try await app.api.image(item)
-            guard let decoded = UIImage(data: data) else { throw ApiError(message: "The image is unreadable.") }
-            show(Composer.normalized(decoded))
+            let decoded = await Task.detached(priority: .userInitiated) { Composer.decode(data) }.value
+            guard let decoded else { throw ApiError(message: "The image is unreadable.") }
+            guard !Task.isCancelled else { return }
+            show(decoded)
         } catch {
             loadError = Plain.message(error)
         }
@@ -802,7 +850,10 @@ struct ReviewView: View {
     }
 
     private func send() async {
-        guard let image, !sending else { return }
+        guard let image, !sending, !sent else { return }
+        #if DEBUG
+        Trace.begin("send")
+        #endif
         sending = true
         defer { sending = false }
         do {
@@ -811,7 +862,18 @@ struct ReviewView: View {
             await voice.stop(haptic: false)
             if let id = resayingID { await finishResay(id) }
             refreshSteps()
-            let body = try Composer.body(image: image, drawing: canvas.canvas.drawing, speech: voice.speech, plan: steps.plan())
+            #if DEBUG
+            Trace.begin("compose")
+            #endif
+            let drawing = canvas.canvas.drawing
+            let speech = voice.speech
+            let plan = steps.plan()
+            let body = try await Task.detached(priority: .userInitiated) {
+                try Composer.body(image: image, drawing: drawing, speech: speech, plan: plan)
+            }.value
+            #if DEBUG
+            Trace.end("compose")
+            #endif
 
             #if DEBUG
             if let json = try? JSONEncoder().encode(body.speech) {
@@ -832,9 +894,13 @@ struct ReviewView: View {
             ReviewArchive.removeDraft(item.id)
             app.setDraft(item.id, false)
             await app.sendSucceeded()
+        } catch let error as ApiError where error.status == 404 && demo == nil {
+            Haptics.error()
+            sendGone = true
         } catch {
             Haptics.error()
-            sendError = Plain.message(error)
+            if demo == nil { app.setDraft(item.id, ReviewArchive.saveDraft(steps, for: item.id)) }
+            sendError = Plain.message(error) + " Your drawing is saved."
         }
     }
 
