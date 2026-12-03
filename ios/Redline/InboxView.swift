@@ -19,6 +19,7 @@ struct InboxView: View {
     @Environment(AppModel.self) private var model
     @State private var showSettings = false
     @State private var filterOpen = false
+    @ScaledMetric(relativeTo: .largeTitle) private var capHalf: CGFloat = 10
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -114,45 +115,46 @@ struct InboxView: View {
         }
     }
 
-    private var showsFilter: Bool { model.filterAvailable && model.facets != nil }
+    private var showsFilter: Bool {
+        guard model.filterAvailable, let facets = model.facets else { return false }
+        return facets.projects.count > 1 || facets.agents.count > 1
+    }
 
     private func header(_ m: GalleryMetrics) -> some View {
         let items = model.sortedItems
         let waiting = items.filter { !$0.isDone }.count
-        let sent = items.count - waiting
-        return VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .firstTextBaseline, spacing: Space.s16) {
-                Text("Redline")
-                    .padFont(.wordmark)
-                    .tracking(-0.6)
-                    .foregroundStyle(Theme.text)
-                    .accessibilityAddTraits(.isHeader)
-                if !items.isEmpty, !m.phone {
-                    Text("\(waiting) waiting \u{00B7} \(sent) sent")
-                        .padFont(.note)
-                        .foregroundStyle(Theme.textSecondary)
-                        .lineLimit(1)
+        let capHalf = capHalf
+        return HStack(alignment: .firstTextBaseline, spacing: Space.s16) {
+            Text("Redline")
+                .padFont(.wordmark)
+                .tracking(-0.6)
+                .foregroundStyle(Theme.text)
+                .accessibilityAddTraits(.isHeader)
+            if !items.isEmpty || model.hasFilter {
+                ReviewCount(waiting: waiting)
+                if model.hasFilter {
+                    FilterChip(label: model.filterLabel) { model.clearFilter() }
                 }
-                Spacer(minLength: 0)
+            }
+            Spacer(minLength: 0)
+            HStack(spacing: 0) {
                 if showsFilter {
-                    FilterButton(project: model.projectFilter, agent: model.agentFilter, iconOnly: m.phone, open: $filterOpen)
+                    FilterButton(active: model.hasFilter, open: $filterOpen)
                 }
                 Button { showSettings = true } label: {
                     Image(systemName: "gearshape")
-                        .font(.system(size: 18, weight: .medium))
+                        .font(.system(size: 22, weight: .medium))
                         .foregroundStyle(Theme.textSecondary)
                         .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .padding(.trailing, -13)
-                .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 5 }
                 .accessibilityLabel("Settings")
             }
-            if model.hasFilter, !showsFilter {
-                FilterLine(label: model.filterLabel) { model.clearFilter() }
-            }
+            .padding(.trailing, -13)
+            .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + capHalf }
         }
+        .transaction { $0.animation = nil }
     }
 
     @ViewBuilder
@@ -194,7 +196,7 @@ struct InboxView: View {
                 ) {
                     ForEach(waiting) { item in
                         Button { model.selection = item.id } label: {
-                            WaitingCard(item: item, api: model.api, isNew: !model.openedIDs.contains(item.id))
+                            WaitingCard(item: item, api: model.api, isNew: !model.openedIDs.contains(item.id), hasDraft: model.draftIDs.contains(item.id))
                         }
                         .buttonStyle(CardPressStyle())
                         .contextMenu { deleteAction(item) }
@@ -204,7 +206,7 @@ struct InboxView: View {
             if !done.isEmpty {
                 VStack(alignment: .leading, spacing: 20) {
                     HStack(spacing: Space.s12) {
-                        Text("Sent")
+                        Text("Reviewed")
                             .padFont(.label)
                             .foregroundStyle(Theme.textSecondary)
                             .accessibilityAddTraits(.isHeader)
@@ -251,6 +253,7 @@ private struct WaitingCard: View {
     let item: Item
     let api: Api
     let isNew: Bool
+    let hasDraft: Bool
 
     private var time: String { item.displayDate?.relativeLabel ?? "" }
 
@@ -258,26 +261,20 @@ private struct WaitingCard: View {
         ([item.project, item.agent].compactMap { $0 } + [time]).filter { !$0.isEmpty }.joined(separator: " \u{00B7} ")
     }
 
+    private var tag: String? { hasDraft ? "draft" : (isNew ? "new" : nil) }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Thumbnail(item: item, api: api, radius: Radius.thumb)
-                .overlay(alignment: .leading) {
-                    Capsule()
-                        .fill(Theme.accent)
-                        .frame(width: 3, height: 28)
-                        .offset(x: -1.5)
-                        .accessibilityHidden(true)
-                }
-                .shadow(color: Theme.shadow.opacity(0.16), radius: 14, y: 10)
                 .overlay(alignment: .topTrailing) {
-                    Text("new")
+                    Text(tag ?? "new")
                         .padFont(.scribble)
                         .foregroundStyle(Theme.accent)
                         .rotationEffect(.degrees(-6))
                         .padding(.top, 8)
                         .padding(.trailing, 10)
-                        .opacity(isNew ? 1 : 0)
-                        .animation(.easeOut(duration: 0.2), value: isNew)
+                        .opacity(tag == nil ? 0 : 1)
+                        .animation(.easeOut(duration: 0.2), value: tag)
                         .accessibilityHidden(true)
                 }
             VStack(alignment: .leading, spacing: 4) {
@@ -292,11 +289,24 @@ private struct WaitingCard: View {
                         .lineLimit(1)
                 }
             }
+            .padding(.horizontal, Space.s4)
+            .padding(.bottom, Space.s4)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(Space.s8)
+        .background(Theme.surface, in: RoundedRectangle.smooth(Radius.card))
+        .hairlineBorder(RoundedRectangle.smooth(Radius.card))
+        .overlay(alignment: .leading) {
+            Capsule()
+                .fill(Theme.accent)
+                .frame(width: 3, height: 28)
+                .offset(x: -1.5)
+                .accessibilityHidden(true)
+        }
+        .shadow(color: Theme.shadow.opacity(0.16), radius: 14, y: 10)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(
-            (["Waiting", item.title, item.project, item.agent, time].compactMap { $0 }.filter { !$0.isEmpty })
+            (["To review", hasDraft ? "Draft" : nil, item.title, item.project, item.agent, time].compactMap { $0 }.filter { !$0.isEmpty })
                 .joined(separator: ", ")
         )
     }
@@ -311,7 +321,7 @@ private struct SentThumb: View {
             .opacity(0.55)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(
-                (["Sent", item.title, item.displayDate?.relativeLabel].compactMap { $0 }.filter { !$0.isEmpty })
+                (["Reviewed", item.title, item.displayDate?.relativeLabel].compactMap { $0 }.filter { !$0.isEmpty })
                     .joined(separator: ", ")
             )
     }
@@ -366,58 +376,85 @@ private struct PushCard: View {
     }
 }
 
-private struct FilterLine: View {
+private struct ReviewCount: View {
+    let waiting: Int
+
+    var body: some View {
+        Group {
+            if waiting > 0 {
+                Text("\(waiting) to review")
+                    .padFont(.scribble)
+                    .foregroundStyle(Theme.accent)
+                    .padding(.bottom, 6)
+                    .background(alignment: .bottom) {
+                        WavyUnderline()
+                            .stroke(Theme.accent, style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
+                            .frame(height: 4)
+                            .padding(.horizontal, 2)
+                    }
+            } else {
+                Text("all clear")
+                    .padFont(.note)
+                    .foregroundStyle(Theme.textSecondary)
+            }
+        }
+        .lineLimit(1)
+        .accessibilityLabel(waiting > 0 ? "\(waiting) to review" : "All clear")
+    }
+}
+
+private struct WavyUnderline: Shape {
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        let waves = 3
+        let step = rect.width / CGFloat(waves * 2)
+        path.move(to: CGPoint(x: rect.minX, y: rect.midY + 0.5))
+        for i in 0..<(waves * 2) {
+            let x = rect.minX + step * CGFloat(i + 1)
+            let bend = i.isMultiple(of: 2) ? rect.minY : rect.maxY
+            path.addQuadCurve(to: CGPoint(x: x, y: rect.midY + (i.isMultiple(of: 2) ? -0.5 : 0.5)), control: CGPoint(x: x - step / 2, y: bend))
+        }
+        return path
+    }
+}
+
+private struct FilterChip: View {
     let label: String
     let clear: () -> Void
 
     var body: some View {
-        HStack(spacing: Space.s8) {
-            Text("Filtered: \(label)")
-                .padFont(.meta)
-                .foregroundStyle(Theme.textSecondary)
-                .lineLimit(1)
-                .truncationMode(.tail)
-            Spacer(minLength: Space.s8)
-            Button("Clear", action: clear)
-                .padFont(.label)
-                .foregroundStyle(Theme.text)
-                .frame(minHeight: 44)
-                .contentShape(Rectangle())
+        Button(action: clear) {
+            HStack(spacing: Space.s4) {
+                Text(label)
+                    .padFont(.meta)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                Image(systemName: "xmark")
+                    .font(.system(size: 10, weight: .semibold))
+            }
+            .foregroundStyle(Theme.text)
+            .padding(.horizontal, Space.s12)
+            .padding(.vertical, Space.s4)
+            .background(Theme.surface, in: Capsule())
+            .overlay(Capsule().strokeBorder(Theme.separator, lineWidth: Line.border))
+            .contentShape(Capsule().inset(by: -10))
         }
-        .frame(minHeight: 32)
+        .buttonStyle(.plain)
+        .accessibilityLabel("Clear filter, \(label)")
     }
 }
 
 private struct FilterButton: View {
-    let project: String?
-    let agent: String?
-    let iconOnly: Bool
+    let active: Bool
     @Binding var open: Bool
-
-    private var active: Bool { project != nil || agent != nil }
-
-    private var title: String {
-        active ? [project, agent].compactMap { $0 }.joined(separator: " \u{00B7} ") : "All projects"
-    }
 
     var body: some View {
         Button { open.toggle() } label: {
-            Group {
-                if iconOnly {
-                    Image(systemName: active ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease")
-                        .font(.system(size: 18, weight: .medium))
-                } else {
-                    HStack(spacing: 4) {
-                        Text(title).padFont(.meta).lineLimit(1)
-                        Image(systemName: "chevron.down")
-                            .font(.system(size: 10, weight: .semibold))
-                            .rotationEffect(.degrees(open ? 180 : 0))
-                    }
-                }
-            }
-            .foregroundStyle(active || open ? Theme.text : Theme.textSecondary)
-            .frame(minWidth: 44, minHeight: 44)
-            .contentShape(Rectangle())
+            Image(systemName: active ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease")
+                .font(.system(size: 22, weight: .medium))
+                .foregroundStyle(active || open ? Theme.text : Theme.textSecondary)
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Filter")
@@ -557,7 +594,7 @@ private struct EmptyInbox: View {
     @State private var copied = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private static let command = "redline request screenshot.png"
+    private static let command = "redline request page.png"
 
     var body: some View {
         VStack(spacing: Space.s16) {

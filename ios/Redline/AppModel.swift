@@ -42,6 +42,7 @@ final class AppModel {
     var selection: Item.ID? {
         didSet { if let selection { markOpened(selection) } }
     }
+    private(set) var draftIDs = ReviewArchive.draftIDs()
     private(set) var openedIDs = Set(UserDefaults.standard.stringArray(forKey: "openedItemIDs") ?? [])
     private(set) var pushAvailable = false
     private(set) var authorization: UNAuthorizationStatus = .notDetermined
@@ -60,6 +61,7 @@ final class AppModel {
 
     #if DEBUG
     let debugAutoSend = UserDefaults.standard.bool(forKey: "RedlineDebugAutoSend")
+    let debugDrawOnly = UserDefaults.standard.bool(forKey: "RedlineDebugDrawOnly")
     let debugAutoSendDelay = UserDefaults.standard.double(forKey: "RedlineDebugAutoSendDelay")
     let debugLoadDelay = UserDefaults.standard.double(forKey: "RedlineDebugLoadDelay")
     let debugOpenDone = UserDefaults.standard.bool(forKey: "RedlineDebugOpenDone")
@@ -194,6 +196,7 @@ final class AppModel {
             if project == nil, agent == nil {
                 pruneOpened(keeping: Set(loaded.map(\.id)))
                 ReviewArchive.prune(keeping: Set(loaded.map(\.id)))
+                draftIDs = ReviewArchive.draftIDs()
             }
             await refreshFacets(for: requested)
             #if DEBUG
@@ -345,12 +348,17 @@ final class AppModel {
         do {
             try await api.delete(item.id)
             ReviewArchive.remove(item.id)
+            draftIDs.remove(item.id)
             items.removeAll { $0.id == item.id }
             hidden.remove(item.id)
         } catch {
             hidden.remove(item.id)
             show("Couldn\u{2019}t delete \u{201C}\(item.title)\u{201D}")
         }
+    }
+
+    func setDraft(_ id: String, _ exists: Bool) {
+        if exists { draftIDs.insert(id) } else { draftIDs.remove(id) }
     }
 
     func sendSucceeded() async {

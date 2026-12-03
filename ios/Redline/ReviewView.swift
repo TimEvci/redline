@@ -21,6 +21,7 @@ struct ReviewView: View {
     @State private var image: UIImage?
     @State private var loadError: String?
     @State private var sending = false
+    @State private var sent = false
     @State private var sendError: String?
     @State private var voice = VoiceNotes()
     @State private var resay = VoiceNotes()
@@ -145,14 +146,18 @@ struct ReviewView: View {
                 Task {
                     await voice.stop()
                     await resay.stop()
+                    await saveDraft()
                 }
             }
             .onDisappear {
                 replay.stop()
-                voice.discard()
-                resay.discard()
                 toastTask?.cancel()
                 returnTask?.cancel()
+                Task {
+                    await saveDraft()
+                    voice.discard()
+                    resay.discard()
+                }
             }
     }
 
@@ -701,9 +706,30 @@ struct ReviewView: View {
         }
     }
 
+    private func saveDraft() async {
+        guard demo == nil, !item.isDone, !sent, image != nil else { return }
+        await voice.stop(haptic: false)
+        if let id = resayingID { await finishResay(id) }
+        guard !sent else { return }
+        refreshSteps()
+        app.setDraft(item.id, ReviewArchive.saveDraft(steps, for: item.id))
+    }
+
+    private func restoreDraft() {
+        guard demo == nil, !item.isDone, canvas.canvas.drawing.strokes.isEmpty, voice.spoken.isEmpty,
+              ReviewArchive.restoreDraft(into: steps, for: item.id)
+        else { return }
+        canvas.canvas.drawing = steps.drawing
+        canvas.refresh()
+        voice.inject(steps.spokenSegments)
+        refreshSteps()
+        syncMarks()
+    }
+
     private func show(_ loaded: UIImage) {
         image = loaded
         steps.configure(pixelWidth: loaded.size.width)
+        restoreDraft()
         guard item.isDone, !steps.steps.isEmpty else { return }
         canvas.canvas.drawing = steps.drawing
         canvas.refresh()
@@ -738,6 +764,9 @@ struct ReviewView: View {
             }
             try await app.api.send(item.id, body: body)
             ReviewArchive.save(steps, for: item.id)
+            sent = true
+            ReviewArchive.removeDraft(item.id)
+            app.setDraft(item.id, false)
             await app.sendSucceeded()
         } catch {
             Haptics.error()
@@ -795,6 +824,7 @@ struct ReviewView: View {
                 return CGPoint(x: center.x + rx * cos(t), y: center.y + ry * sin(t))
             }, at: created)
         }
+        guard canvas.canvas.drawing.strokes.isEmpty else { return }
         try? await Task.sleep(for: .seconds(1))
         let now = Date()
         let first = now.addingTimeInterval(-4)
@@ -844,6 +874,11 @@ struct ReviewView: View {
             }
         }
         try? await Task.sleep(for: .seconds(app.debugAutoSendDelay > 0 ? app.debugAutoSendDelay : 2))
+        if app.debugDrawOnly {
+            refreshSteps()
+            app.selection = nil
+            return
+        }
         await send()
     }
     #endif

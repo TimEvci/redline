@@ -23,6 +23,7 @@ struct ReviewRecord: Codable {
     let pixelWidth: Double
     let segments: [Segment]
     let overrides: [Override]
+    var strokeIds: [String]?
 }
 
 @MainActor
@@ -32,10 +33,13 @@ enum ReviewArchive {
     private static let drawingName = "drawing.pkdrawing"
     private static let recordName = "review.json"
 
-    private static var root: URL? {
+    private static func base(_ name: String) -> URL? {
         try? FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
-            .appending(path: "reviews", directoryHint: .isDirectory)
+            .appending(path: name, directoryHint: .isDirectory)
     }
+
+    private static var root: URL? { base("reviews") }
+    private static var draftsRoot: URL? { base("drafts") }
 
     static func isValid(_ id: String) -> Bool {
         id.wholeMatch(of: /[A-Za-z0-9_-]{1,128}/) != nil
@@ -62,10 +66,47 @@ enum ReviewArchive {
         cache[id] = nil
         guard isValid(id), let root else { return }
         try? FileManager.default.removeItem(at: root.appending(path: id, directoryHint: .isDirectory))
+        removeDraft(id)
+    }
+
+    static func draftIDs() -> Set<String> {
+        guard let draftsRoot,
+              let names = try? FileManager.default.contentsOfDirectory(atPath: draftsRoot.path(percentEncoded: false))
+        else { return [] }
+        return Set(names.filter(isValid))
+    }
+
+    @discardableResult
+    static func saveDraft(_ model: StepsModel, for id: String) -> Bool {
+        guard isValid(id), let draftsRoot else { return false }
+        let record = model.record()
+        guard !model.drawing.strokes.isEmpty || !record.segments.isEmpty else {
+            removeDraft(id)
+            return false
+        }
+        do {
+            try write(model, for: id, in: draftsRoot)
+            return true
+        } catch {
+            log.error("Couldn\u{2019}t save the draft: \(error.localizedDescription)")
+            return false
+        }
+    }
+
+    static func restoreDraft(into model: StepsModel, for id: String) -> Bool {
+        guard isValid(id), let draftsRoot, let saved = load(id, in: draftsRoot) else { return false }
+        model.restore(saved.record, drawing: saved.drawing)
+        return true
+    }
+
+    static func removeDraft(_ id: String) {
+        guard isValid(id), let draftsRoot else { return }
+        try? FileManager.default.removeItem(at: draftsRoot.appending(path: id, directoryHint: .isDirectory))
     }
 
     static func prune(keeping live: Set<String>) {
         cache = cache.filter { live.contains($0.key) }
+        for name in draftIDs() where !live.contains(name) { removeDraft(name) }
         guard let root, let names = try? FileManager.default.contentsOfDirectory(atPath: root.path(percentEncoded: false)) else { return }
         for name in names where !live.contains(name) {
             try? FileManager.default.removeItem(at: root.appending(path: name, directoryHint: .isDirectory))
@@ -87,7 +128,7 @@ enum ReviewArchive {
         try files.moveItem(at: temp, to: target)
     }
 
-    private static func read(_ id: String, in root: URL) -> StepsModel? {
+    private static func load(_ id: String, in root: URL) -> (record: ReviewRecord, drawing: PKDrawing)? {
         let folder = root.appending(path: id, directoryHint: .isDirectory)
         guard let data = try? Data(contentsOf: folder.appending(path: drawingName)),
               let json = try? Data(contentsOf: folder.appending(path: recordName)),
@@ -95,8 +136,13 @@ enum ReviewArchive {
               record.version == ReviewRecord.current,
               let drawing = try? PKDrawing(data: data)
         else { return nil }
+        return (record, drawing)
+    }
+
+    private static func read(_ id: String, in root: URL) -> StepsModel? {
+        guard let saved = load(id, in: root) else { return nil }
         let model = StepsModel()
-        model.restore(record, drawing: drawing)
+        model.restore(saved.record, drawing: saved.drawing)
         return model
     }
 
@@ -132,6 +178,7 @@ enum ReviewArchive {
         }
         assert(back.steps.count == model.steps.count, "Archived step count must match")
         assert(back.steps.map(\.words) == model.steps.map(\.words), "Archived words must match")
+        assert(back.record().strokeIds == model.record().strokeIds, "Archived stroke ids must match")
         assert(back.timeline?.total == model.timeline?.total, "Archived replay length must match")
     }
     #endif

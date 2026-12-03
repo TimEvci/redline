@@ -15,16 +15,27 @@ struct StrokeLedger {
     private var known: [StrokeFingerprint: UUID] = [:]
 
     mutating func ids(for strokes: [PKStroke]) -> [UUID] {
+        keys(for: strokes).map { key in
+            if let id = known[key] { return id }
+            let id = UUID()
+            known[key] = id
+            return id
+        }
+    }
+
+    mutating func seed(strokes: [PKStroke], ids: [UUID]) {
+        guard strokes.count == ids.count else { return }
+        for (key, id) in zip(keys(for: strokes), ids) { known[key] = id }
+    }
+
+    private func keys(for strokes: [PKStroke]) -> [StrokeFingerprint] {
         var copies: [StrokeFingerprint: Int] = [:]
         return strokes.map { stroke in
             var key = Self.fingerprint(of: stroke)
             let copy = copies[key, default: 0]
             copies[key] = copy + 1
             key.copy = copy
-            if let id = known[key] { return id }
-            let id = UUID()
-            known[key] = id
-            return id
+            return key
         }
     }
 
@@ -165,6 +176,8 @@ final class StepsModel {
         rebuild()
     }
 
+    var spokenSegments: [SpokenSegment] { segments }
+
     func lines(for id: UUID) -> [String] {
         steps.first { $0.id == id }?.lines ?? []
     }
@@ -230,13 +243,17 @@ final class StepsModel {
                     end: $0.end.timeIntervalSinceReferenceDate
                 )
             },
-            overrides: overrides
+            overrides: overrides,
+            strokeIds: ids.map(\.uuidString)
         )
     }
 
     func restore(_ record: ReviewRecord, drawing: PKDrawing) {
         pixelWidth = CGFloat(record.pixelWidth)
         self.drawing = drawing
+        if let saved = record.strokeIds {
+            ledger.seed(strokes: drawing.strokes, ids: saved.compactMap(UUID.init(uuidString:)))
+        }
         segments = record.segments.map {
             SpokenSegment(
                 text: $0.text,
