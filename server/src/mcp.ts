@@ -1,0 +1,195 @@
+import { stat } from "node:fs/promises";
+import { join } from "node:path";
+import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
+import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+import { z } from "zod";
+import pkg from "../../package.json" with { type: "json" };
+import { createClient, RedlineError, type ReviewedItem } from "./client.ts";
+import type { Config } from "./config.ts";
+import { readImageInfo } from "./store.ts";
+import type { Mark } from "./types.ts";
+
+const MAX_IMAGE_BYTES = 3.5 * 1024 * 1024;
+const MAX_IMAGE_SIDE = 7000;
+const PREVIEW_SIDE = 2000;
+const PROGRESS_EVERY_MS = 10_000;
+const TOP_ELEMENTS = 3;
+
+const REQUEST_REVIEW_DESCRIPTION = `Redline lets a human review your work. The human opens your image on an iPad and draws on it with Apple Pencil. When they tap Send, you get the annotated image and the marks back.
+
+Use it when you need visual feedback on a UI, a screenshot, a rendered plan or a design.
+
+This call blocks until the human sends. It can take many minutes. If it times out, call get_review with the same id to keep waiting.
+
+Give exactly one of image_path or url. Prefer url for a web page. Redline opens the page in a headless browser, takes a full-page screenshot and maps each mark to the DOM elements under it. Use image_path for anything else.
+
+How to read the result:
+- The image shows the human's drawing on top of your image. Read their handwriting from the image.
+- Red means change this.
+- A cross means remove this.
+- An arrow means move this.
+- A circled number points to a note in the right margin with that number.
+- Each mark in the text groups strokes that belong together. A "margin" mark is a note written in the margin. A "mark" lists the page elements it covers, best match first, as selector, role, text and score. Elements only appear for url captures.
+- The text also gives file paths for the annotated image and review.json, which has every stroke.`;
+
+const text = (value: string): CallToolResult => ({ content: [{ type: "text", text: value }] });
+const toolError = (value: string): CallToolResult => ({ ...text(value), isError: true });
+
+const rect = (r: Mark["bbox"]) => `${r.x},${r.y} ${r.w}x${r.h}`;
+
+const describeMark = (mark: Mark, index: number) => {
+  const lines = [`Mark ${index + 1}: ${mark.kind}, bbox ${rect(mark.bbox)}, ${mark.strokeIds.length} stroke(s)`];
+  for (const e of mark.elements.slice(0, TOP_ELEMENTS)) {
+    lines.push(`  - ${e.selector} (${e.role}) "${e.text}" score ${e.score.toFixed(2)}`);
+  }
+  return lines.join("\n");
+};
+
+type ProgressExtra = {
+  _meta?: { progressToken?: string | number };
+  sendNotification: (n: {
+    method: "notifications/progress";
+    params: { progressToken: string | number; progress: number; message: string };
+  }) => Promise<void>;
+};
+
+const progressTicker = (extra: ProgressExtra, message: string) => {
+  const token = extra._meta?.progressToken;
+  let last = 0;
+  return (elapsedMs: number) => {
+    if (token === undefined || elapsedMs - last < PROGRESS_EVERY_MS) return;
+    last = elapsedMs;
+    extra
+      .sendNotification({
+        method: "notifications/progress",
+        params: { progressToken: token, progress: Math.round(elapsedMs / 1000), message },
+      })
+      .catch(() => undefined);
+  };
+};
+
+const sips = async (src: string, dest: string) => {
+  const proc = Bun.spawn(["sips", "-Z", String(PREVIEW_SIDE), src, "--out", dest], {
+    stdout: "ignore",
+    stderr: "ignore",
+  });
+  return (await proc.exited) === 0;
+};
+
+const imageFor = async (annotated: string, outDir: string) => {
+  const info = readImageInfo(new Uint8Array(await Bun.file(annotated).slice(0, 32).arrayBuffer()));
+  const size = (await stat(annotated)).size;
+  const tooBig = size > MAX_IMAGE_BYTES || (info ? Math.max(info.size.w, info.size.h) > MAX_IMAGE_SIDE : false);
+  if (!tooBig) return { path: annotated, resized: false, ok: true };
+  const preview = join(outDir, "annotated-preview.png");
+  const ok = (await sips(annotated, preview)) && (await stat(preview)).size <= MAX_IMAGE_BYTES;
+  return { path: preview, resized: true, ok };
+};
+
+export const startMcp = async (config: Config) => {
+  const client = createClient(config);
+  const server = new McpServer({ name: "redline", version: pkg.version });
+
+  const reviewResult = async (item: ReviewedItem): Promise<CallToolResult> => {
+    const outDir = client.itemDir(item.id);
+    const files = await client.downloadReview(item.id, item, outDir);
+    const image = await imageFor(files.annotated, outDir);
+    const { marks, strokes } = item.review;
+    const lines = [
+      `Review ${item.id} "${item.title}" is done: ${strokes.length} stroke(s), ${marks.length} mark(s).`,
+      ...marks.map(describeMark),
+      `Annotated image: ${files.annotated}`,
+      `Review data: ${files.review}`,
+    ];
+    if (image.resized && image.ok) lines.push(`The image below is a downscaled preview: ${image.path}`);
+    if (!image.ok) lines.push("The annotated image is too large to return inline. Open the file at the path above.");
+    const content: CallToolResult["content"] = [{ type: "text", text: lines.join("\n") }];
+    if (image.ok) {
+      const data = Buffer.from(await Bun.file(image.path).arrayBuffer()).toString("base64");
+      content.push({ type: "image", data, mimeType: "image/png" });
+    }
+    return { content };
+  };
+
+  const guarded = async (work: () => Promise<CallToolResult>) =>
+    work().catch((e: unknown) => {
+      if (e instanceof RedlineError) return toolError(e.message);
+      console.error(e);
+      return toolError(e instanceof Error ? e.message : String(e));
+    });
+
+  server.registerTool(
+    "request_review",
+    {
+      description: REQUEST_REVIEW_DESCRIPTION,
+      inputSchema: {
+        image_path: z.string().optional().describe("Path to a PNG or JPEG file on this machine."),
+        url: z.string().optional().describe("A web page URL. Redline captures it and maps marks to DOM elements."),
+        title: z.string().describe("Short title the human sees in their inbox."),
+        note: z.string().optional().describe("What you want the human to look at."),
+        timeout_s: z
+          .number()
+          .positive()
+          .max(7200)
+          .default(1800)
+          .describe("Seconds to wait for the human. Default 1800, max 7200."),
+      },
+    },
+    (args, extra) =>
+      guarded(async () => {
+        if (!args.image_path === !args.url) return toolError("Give exactly one of image_path or url.");
+        const item = await client.createReview({
+          ...(args.url ? { url: args.url } : { imagePath: args.image_path }),
+          title: args.title,
+          ...(args.note ? { note: args.note } : {}),
+        });
+        const done = await client.waitForReview(item.id, {
+          timeoutS: args.timeout_s,
+          signal: extra.signal,
+          onTick: progressTicker(extra, `Waiting for review ${item.id}`),
+        });
+        if (!done) return text(`No review yet for ${item.id}. Call get_review to keep waiting.`);
+        return reviewResult(done);
+      }),
+  );
+
+  server.registerTool(
+    "get_review",
+    {
+      description:
+        "Get the review for an id from request_review. Waits up to wait_s seconds for the human to send. Returns the same result as request_review, or says it is still pending.",
+      inputSchema: {
+        id: z.string().describe("The review id."),
+        wait_s: z.number().min(0).max(7200).default(0).describe("Seconds to wait. Default 0, max 7200."),
+      },
+    },
+    (args, extra) =>
+      guarded(async () => {
+        const done = await client.waitForReview(args.id, {
+          timeoutS: args.wait_s,
+          signal: extra.signal,
+          onTick: progressTicker(extra, `Waiting for review ${args.id}`),
+        });
+        if (!done) return text("Still pending");
+        return reviewResult(done);
+      }),
+  );
+
+  server.registerTool(
+    "list_reviews",
+    {
+      description: "List review requests, newest first, one per line: id, status, title, createdAt.",
+      inputSchema: { status: z.enum(["pending", "done"]).optional().describe("Only items with this status.") },
+    },
+    (args) =>
+      guarded(async () => {
+        const items = await client.listItems(args.status);
+        if (items.length === 0) return text("No reviews.");
+        return text(items.map((i) => `${i.id}  ${i.status}  ${i.title}  ${i.createdAt}`).join("\n"));
+      }),
+  );
+
+  await server.connect(new StdioServerTransport());
+  console.error(`redline mcp ready, talking to ${config.url}`);
+};

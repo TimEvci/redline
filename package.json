@@ -18,6 +18,8 @@
     "typescript": "^7.0.2"
   },
   "dependencies": {
-    "playwright-core": "1.65.2"
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "playwright-core": "1.65.2",
+    "zod": "4.6.7"
   }
 }

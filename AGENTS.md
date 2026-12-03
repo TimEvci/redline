@@ -4,7 +4,7 @@ Redline lets a coding agent ask a human for a review. The agent posts an image, 
 
 ## Layout
 
-- `server/src/`: Bun + TypeScript server (`api.ts`, `store.ts`, `types.ts`, `config.ts`, `capture.ts` for Playwright URL capture with an element map, `marks.ts` for stroke-to-element matching) and the CLI (`cli.ts`).
+- `server/src/`: Bun + TypeScript server (`api.ts`, `store.ts`, `types.ts`, `config.ts`, `capture.ts` for Playwright URL capture with an element map, `marks.ts` for stroke-to-element matching), the HTTP client (`client.ts`, shared by the CLI and MCP), the MCP server (`mcp.ts`, run with `redline mcp`) and the CLI (`cli.ts`).
 - `server/test/`: tests.
 - `ios/`: the iPad and iPhone app.
 - `docs/`: plan and decisions.

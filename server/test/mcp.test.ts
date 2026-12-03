@@ -1,0 +1,194 @@
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import { startServer } from "../src/api.ts";
+import { readImageInfo } from "../src/store.ts";
+import type { Item, Rect, Review } from "../src/types.ts";
+import { makePng } from "./fixtures.ts";
+
+const home = mkdtempSync(join(tmpdir(), "redline-mcp-"));
+const server = startServer({ home, port: 0, host: "127.0.0.1", basePath: "/redline" });
+const url = `http://127.0.0.1:${server.port}/redline`;
+const png = makePng(400, 400);
+const src = join(home, "shot.png");
+writeFileSync(src, png);
+
+const page = `<!doctype html><html><head><title>MCP Fixture</title><style>
+  body { margin: 0; }
+  button { position: absolute; left: 40px; top: 40px; width: 200px; height: 80px; padding: 0; }
+</style></head><body><button id="save-btn">Save</button></body></html>`;
+const fixture = Bun.serve({
+  port: 0,
+  hostname: "127.0.0.1",
+  fetch: () => new Response(page, { headers: { "content-type": "text/html" } }),
+});
+
+const transport = new StdioClientTransport({
+  command: "bun",
+  args: [join(import.meta.dir, "../src/cli.ts"), "mcp"],
+  env: { ...(process.env as Record<string, string>), REDLINE_HOME: home, REDLINE_URL: url },
+  stderr: "ignore",
+});
+const client = new Client({ name: "test", version: "0.0.0" });
+
+beforeAll(async () => {
+  await client.connect(transport);
+});
+
+afterAll(async () => {
+  await client.close();
+  fixture.stop(true);
+  server.stop(true);
+  rmSync(home, { recursive: true, force: true });
+});
+
+const stroke = (id: string, bbox: Rect) => ({ id, tool: "pen", color: "#f00", width: 3, bbox });
+
+const waitForPending = async (title: string): Promise<Item> => {
+  for (let i = 0; i < 300; i++) {
+    const items = (await (await fetch(`${url}/api/items?status=pending`)).json()) as Item[];
+    const found = items.find((item) => item.title === title);
+    if (found) return found;
+    await Bun.sleep(100);
+  }
+  throw new Error(`no pending item titled ${title}`);
+};
+
+const postReview = async (item: Item, strokes: ReturnType<typeof stroke>[]) => {
+  const res = await fetch(`${url}/api/items/${item.id}/review`, {
+    method: "POST",
+    body: JSON.stringify({
+      annotatedPng: png.toString("base64"),
+      imageSize: item.imageSize,
+      canvasSize: { w: 200, h: 200 },
+      strokes,
+    }),
+  });
+  expect(res.status).toBe(200);
+  return (await res.json()) as Review;
+};
+
+type Content = { type: string; text?: string; data?: string; mimeType?: string };
+const contentOf = (result: unknown) => (result as { content: Content[] }).content;
+const textOf = (result: unknown) => contentOf(result).find((c) => c.type === "text")?.text ?? "";
+
+test("lists the three tools", async () => {
+  const { tools } = await client.listTools();
+  expect(tools.map((t) => t.name).sort()).toEqual(["get_review", "list_reviews", "request_review"]);
+  const request = tools.find((t) => t.name === "request_review");
+  expect(request?.description).toContain("Apple Pencil");
+  expect(request?.description).toContain("Prefer url");
+});
+
+test("request_review blocks until a review and returns text and image", async () => {
+  const call = client.callTool({
+    name: "request_review",
+    arguments: { image_path: src, title: "Shot", timeout_s: 30 },
+  });
+  const item = await waitForPending("Shot");
+  await postReview(item, [
+    stroke("a", { x: 20, y: 20, w: 60, h: 60 }),
+    stroke("note", { x: 420, y: 300, w: 60, h: 20 }),
+  ]);
+  const result = await call;
+
+  const text = textOf(result);
+  expect(text).toContain(item.id);
+  expect(text).toContain("2 mark(s)");
+  expect(text).toContain("margin");
+  const outDir = join(home, "items", item.id);
+  expect(text).toContain(join(outDir, "annotated.png"));
+  expect(existsSync(join(outDir, "review.json"))).toBe(true);
+
+  const image = contentOf(result).find((c) => c.type === "image");
+  expect(image?.mimeType).toBe("image/png");
+  const bytes = Buffer.from(image?.data ?? "", "base64");
+  expect([...bytes.subarray(0, 4)]).toEqual([0x89, 0x50, 0x4e, 0x47]);
+}, 40_000);
+
+test("request_review rejects both image_path and url", async () => {
+  const result = await client.callTool({
+    name: "request_review",
+    arguments: { image_path: src, url: "http://127.0.0.1:1/", title: "Both" },
+  });
+  expect(result.isError).toBe(true);
+  expect(textOf(result)).toContain("exactly one");
+});
+
+test("request_review reports a missing image as a tool error", async () => {
+  const result = await client.callTool({
+    name: "request_review",
+    arguments: { image_path: join(home, "nope.png"), title: "Missing" },
+  });
+  expect(result.isError).toBe(true);
+  expect(textOf(result)).toContain("Image not found");
+});
+
+test("request_review on timeout returns text, then get_review picks up the review", async () => {
+  const first = await client.callTool({
+    name: "request_review",
+    arguments: { image_path: src, title: "Slow", timeout_s: 1 },
+  });
+  expect(first.isError).toBeFalsy();
+  const item = await waitForPending("Slow");
+  expect(textOf(first)).toBe(`No review yet for ${item.id}. Call get_review to keep waiting.`);
+
+  const pending = await client.callTool({ name: "get_review", arguments: { id: item.id, wait_s: 1 } });
+  expect(textOf(pending)).toBe("Still pending");
+
+  const listed = await client.callTool({ name: "list_reviews", arguments: { status: "pending" } });
+  expect(textOf(listed)).toContain(`${item.id}  pending  Slow  ${item.createdAt}`);
+
+  const waiting = client.callTool({ name: "get_review", arguments: { id: item.id, wait_s: 30 } });
+  await postReview(item, [stroke("a", { x: 20, y: 20, w: 60, h: 60 })]);
+  const done = await waiting;
+  expect(textOf(done)).toContain("1 mark(s)");
+  expect(contentOf(done).some((c) => c.type === "image")).toBe(true);
+
+  const doneList = await client.callTool({ name: "list_reviews", arguments: { status: "done" } });
+  expect(textOf(doneList)).toContain(`${item.id}  done  Slow`);
+}, 40_000);
+
+test("request_review with a url maps marks to page elements", async () => {
+  const pageUrl = `http://127.0.0.1:${fixture.port}/`;
+  const call = client.callTool({ name: "request_review", arguments: { url: pageUrl, title: "Page", timeout_s: 60 } });
+  const item = await waitForPending("Page");
+  expect(item.source?.url).toBe(pageUrl);
+  await postReview(item, [stroke("onSave", { x: 100, y: 100, w: 200, h: 100 })]);
+  const text = textOf(await call);
+  expect(text).toContain("Mark 1: mark");
+  expect(text).toContain("#save-btn");
+  expect(text).toContain("(button)");
+  expect(text).toContain('"Save"');
+}, 70_000);
+
+test("request_review downscales an annotated image with a side over 7000 px", async () => {
+  const wide = makePng(7001, 8);
+  const widePath = join(home, "wide.png");
+  writeFileSync(widePath, wide);
+  const call = client.callTool({
+    name: "request_review",
+    arguments: { image_path: widePath, title: "Wide", timeout_s: 30 },
+  });
+  const item = await waitForPending("Wide");
+  const res = await fetch(`${url}/api/items/${item.id}/review`, {
+    method: "POST",
+    body: JSON.stringify({
+      annotatedPng: wide.toString("base64"),
+      imageSize: item.imageSize,
+      canvasSize: { w: 200, h: 200 },
+      strokes: [stroke("a", { x: 20, y: 0, w: 60, h: 8 })],
+    }),
+  });
+  expect(res.status).toBe(200);
+  const result = await call;
+  const preview = join(home, "items", item.id, "annotated-preview.png");
+  expect(existsSync(preview)).toBe(true);
+  expect(textOf(result)).toContain(preview);
+  const image = contentOf(result).find((c) => c.type === "image");
+  const bytes = new Uint8Array(Buffer.from(image?.data ?? "", "base64"));
+  expect(readImageInfo(bytes)?.size.w).toBe(2000);
+}, 40_000);
