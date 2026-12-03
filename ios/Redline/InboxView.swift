@@ -23,7 +23,7 @@ struct InboxView: View {
     var body: some View {
         NavigationStack {
             GeometryReader { geo in
-                let safe = geo.safeAreaInsets
+                let safe = WindowInsets.merged(with: geo.safeAreaInsets)
                 let full = CGSize(width: geo.size.width + safe.leading + safe.trailing, height: geo.size.height + safe.top + safe.bottom)
                 let m = GalleryMetrics(size: full, safe: safe)
                 ZStack(alignment: .topLeading) {

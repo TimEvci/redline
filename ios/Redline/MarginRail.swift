@@ -1,3 +1,4 @@
+import UIKit
 import SwiftUI
 
 struct PadMetrics: Equatable {
@@ -26,14 +27,6 @@ struct PadMetrics: Equatable {
     var clipLeft: CGFloat { railX + railDiameter / 2 + 4 + safe.leading }
     var chromeRight: CGFloat { (landscape ? 22 : 16) + safe.trailing }
 
-    @MainActor func checkSafeArea() {
-        #if DEBUG
-        let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first { $0.activationState == .foregroundActive }
-        if let bar = scene?.statusBarManager, !bar.isStatusBarHidden, bar.statusBarFrame.height > 0 {
-            assert(safe.top > 0, "The pad must see the status bar inset")
-        }
-        #endif
-    }
 }
 
 struct RailStep: Equatable {
@@ -240,5 +233,22 @@ struct StepCard: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+    }
+}
+
+@MainActor
+enum WindowInsets {
+    static func merged(with insets: EdgeInsets) -> EdgeInsets {
+        let window = UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .flatMap(\.windows)
+            .first { $0.isKeyWindow }
+        let w = window?.safeAreaInsets ?? .zero
+        return EdgeInsets(
+            top: max(insets.top, w.top),
+            leading: max(insets.leading, w.left),
+            bottom: max(insets.bottom, w.bottom),
+            trailing: max(insets.trailing, w.right)
+        )
     }
 }

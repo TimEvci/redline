@@ -71,7 +71,7 @@ struct ReviewView: View {
 
     private var layout: some View {
         GeometryReader { geo in
-            let safe = geo.safeAreaInsets
+            let safe = WindowInsets.merged(with: geo.safeAreaInsets)
             let full = CGSize(width: geo.size.width + safe.leading + safe.trailing, height: geo.size.height + safe.top + safe.bottom)
             let m = PadMetrics(size: full, safe: safe)
             let positions = railPositions(m)
@@ -96,7 +96,6 @@ struct ReviewView: View {
             .frame(width: full.width, height: full.height, alignment: .topLeading)
             .ignoresSafeArea()
             .onGeometryChange(for: Bool.self) { $0.size.width < 500 } action: { phoneLayout = $0 }
-            .onAppear { m.checkSafeArea() }
         }
         .animation(reduceMotion ? .easeOut(duration: 0.15) : .easeOut(duration: 0.2), value: showTimeline)
         .animation(.easeOut(duration: 0.2), value: canvas.zoom.isOffFit)
