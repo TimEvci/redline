@@ -222,35 +222,3 @@ struct ToastHost: ViewModifier {
             .animation(.easeOut(duration: 0.2), value: toast)
     }
 }
-
-struct LabeledField: View {
-    let label: String
-    let placeholder: String
-    @Binding var text: String
-    @FocusState private var focused: Bool
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: Space.s8) {
-            Text(label)
-                .font(.footnote.weight(.semibold))
-                .foregroundStyle(Theme.textSecondary)
-            TextField(placeholder, text: $text)
-                .font(.mono(.callout))
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .keyboardType(.URL)
-                .textContentType(.URL)
-                .focused($focused)
-                #if DEBUG
-                .onAppear { focused = UserDefaults.standard.bool(forKey: "RedlineDebugFocus") }
-                #endif
-                .padding(Space.s12)
-                .frame(minHeight: 48)
-                .background(Theme.surface, in: RoundedRectangle.smooth(Radius.field))
-                .overlay(
-                    RoundedRectangle.smooth(Radius.field)
-                        .stroke(focused ? Theme.accent : Theme.separator, lineWidth: focused ? 2 : 1)
-                )
-        }
-    }
-}

@@ -4,6 +4,8 @@ Calm and premium. Graphite surfaces, one red accent, real typography. Dark and l
 
 ## Principles
 
+- **Taps, Pencil and voice. Nothing else.** The app never shows a keyboard. Pairing is a QR scan or a link. Words come from speech, and the agent cleans them up from context.
+
 - **One red.** The accent marks the primary action (Send) and the Pencil ink. Nothing else is red. A red element on screen means "this is where you act".
 - **Paper on graphite.** The image to review sits on white paper. The app around it is graphite. The paper stays white in dark mode, because the ink must look the same as it does in the annotated PNG.
 - **The ask stays visible.** The title and note of a review never scroll away while you draw.

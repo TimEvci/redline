@@ -101,20 +101,20 @@ final class ConnectModel {
 
 struct ConnectForm: View {
     @Bindable var model: ConnectModel
-    var inlineConnect = true
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.s16) {
             VStack(alignment: .leading, spacing: Space.s12) {
-                LabeledField(label: "Server address", placeholder: "https://mac.example.ts.net/redline", text: $model.url)
-                    .onSubmit { model.connect() }
+                if !model.trimmed.isEmpty {
+                    Text(model.trimmed)
+                        .font(.callout.monospaced())
+                        .foregroundStyle(Theme.textSecondary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .accessibilityLabel("Server \(model.trimmed)")
+                }
                 status
                     .animation(.easeOut(duration: 0.2), value: model.test)
-            }
-            if inlineConnect {
-                Button { model.connect() } label: { Text("Connect") }
-                    .buttonStyle(SecondaryButtonStyle(isLoading: model.test == .testing, fullWidth: true))
-                    .disabled(model.trimmed.isEmpty || model.connecting)
             }
         }
         .sheet(isPresented: $model.showScanner, onDismiss: model.applyScan) {

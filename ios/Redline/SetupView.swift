@@ -23,7 +23,7 @@ struct SetupView: View {
                     ConnectForm(model: connect)
                     NotificationsRow()
                     sampleButton
-                    Text("On your Mac, run `redline pair`, then scan the code.\nNot running yet? Start it with `redline serve`.")
+                    Text("On your Mac, run `redline pair`, then scan the code. Or ask your agent to send you the pairing link.")
                         .font(.footnote)
                         .foregroundStyle(Theme.textTertiary)
                 }
@@ -32,7 +32,6 @@ struct SetupView: View {
                 .padding(.horizontal, Space.screen)
                 .padding(.vertical, Space.s32)
             }
-            .scrollDismissesKeyboard(.interactively)
             .background(Theme.bg.ignoresSafeArea())
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

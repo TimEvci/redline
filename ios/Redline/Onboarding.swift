@@ -218,7 +218,7 @@ private struct ConnectPage: View {
                         .font(.body)
                         .foregroundStyle(Theme.textSecondary)
                 }
-                ConnectForm(model: connect, inlineConnect: Self.camera)
+                ConnectForm(model: connect)
                 setupGuide
             }
         } footer: {
@@ -229,9 +229,11 @@ private struct ConnectPage: View {
                 .buttonStyle(PrimaryButtonStyle(isLoading: advancing, fullWidth: true))
                 .disabled(advancing)
             } else {
-                Button { connect.connect() } label: { Text("Connect") }
-                    .buttonStyle(PrimaryButtonStyle(isLoading: advancing || connect.connecting, fullWidth: true))
-                    .disabled(connect.trimmed.isEmpty || connect.connecting || advancing)
+                Text("No camera here. Ask your agent to run `redline pair`, then tap the link it sends.")
+                    .font(.footnote)
+                    .foregroundStyle(Theme.textSecondary)
+                    .frame(maxWidth: .infinity, alignment: .center)
+                    .multilineTextAlignment(.center)
             }
         }
         .onAppear {
