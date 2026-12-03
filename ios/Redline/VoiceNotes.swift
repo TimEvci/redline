@@ -78,6 +78,10 @@ final class VoiceNotes {
         return false
     }
 
+    static func prepareLanguage() async {
+        if #available(iOS 26, *) { await SpeechSession.installAssetsIfNeeded() }
+    }
+
     var speech: [SpeechSegment]? {
         let wire = spoken.sorted { $0.start < $1.start }.map(\.wire)
         return wire.isEmpty ? nil : wire
@@ -155,7 +159,7 @@ final class VoiceNotes {
     private func start() async {
         guard #available(iOS 26, *) else { return }
         phase = .preparing
-        guard await requestMicrophone() else {
+        guard await Self.requestMicrophone() else {
             if !Task.isCancelled { phase = .idle; alert = .permission }
             return
         }
@@ -195,7 +199,7 @@ final class VoiceNotes {
         volatileText = ""
     }
 
-    private func requestMicrophone() async -> Bool {
+    static func requestMicrophone() async -> Bool {
         switch AVAudioApplication.shared.recordPermission {
         case .granted: true
         case .denied: false
@@ -267,6 +271,20 @@ final class SpeechSession: VoiceSession {
             }
         }
         return session
+    }
+
+    static func installAssetsIfNeeded() async {
+        guard let locale = await resolveLocale() else { return }
+        let transcriber = SpeechTranscriber(
+            locale: locale,
+            transcriptionOptions: [],
+            reportingOptions: [],
+            attributeOptions: []
+        )
+        guard await AssetInventory.status(forModules: [transcriber]) != .installed else { return }
+        if let request = try? await AssetInventory.assetInstallationRequest(supporting: [transcriber]) {
+            try? await request.downloadAndInstall()
+        }
     }
 
     private static func resolveLocale() async -> Locale? {

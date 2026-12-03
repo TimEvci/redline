@@ -23,6 +23,13 @@ struct InboxView: View {
                 .background(Theme.surfaceSunken.ignoresSafeArea())
                 .navigationTitle("Redline")
                 .toolbar {
+                    if model.filterAvailable, let facets = model.facets {
+                        ToolbarItem(placement: .topBarTrailing) {
+                            FilterMenu(facets: facets, project: model.projectFilter, agent: model.agentFilter) {
+                                model.setFilter(project: $0, agent: $1)
+                            }
+                        }
+                    }
                     ToolbarItem(placement: .topBarTrailing) {
                         Button { showSettings = true } label: { Image(systemName: "gearshape") }
                             .accessibilityLabel("Settings")
@@ -69,18 +76,27 @@ struct InboxView: View {
         let visible = model.sortedItems
         switch model.state {
         case .loading where model.items.isEmpty:
-            SkeletonList()
-        case .failed(let message) where model.items.isEmpty:
-            StateScroll {
-                UnreachableState(message: message, url: model.serverURL) {
-                    Task { await model.refresh() }
-                } openSettings: {
-                    showSettings = true
-                }
+            VStack(spacing: 0) {
+                if model.hasFilter { paddedFilterLine }
+                SkeletonList()
             }
-            .refreshable { await model.refresh() }
+        case .failed(let message) where model.items.isEmpty:
+            VStack(spacing: 0) {
+                if model.hasFilter { paddedFilterLine }
+                StateScroll {
+                    UnreachableState(message: message, url: model.serverURL) {
+                        Task { await model.refresh() }
+                    } openSettings: {
+                        showSettings = true
+                    }
+                }
+                .refreshable { await model.refresh() }
+            }
         default:
-            if visible.isEmpty {
+            if visible.isEmpty, model.hasFilter {
+                StateScroll { FilteredEmpty(label: model.filterLabel) { model.clearFilter() } }
+                    .refreshable { await model.refresh() }
+            } else if visible.isEmpty {
                 StateScroll { EmptyInbox(host: model.host) }
                     .refreshable { await model.refresh() }
             } else {
@@ -89,10 +105,20 @@ struct InboxView: View {
         }
     }
 
+    private var paddedFilterLine: some View {
+        FilterLine(label: model.filterLabel) { model.clearFilter() }
+            .padding(.horizontal, Space.screen)
+    }
+
     private func itemList(_ items: [Item]) -> some View {
         let waiting = items.filter { !$0.isDone }
         let done = items.filter(\.isDone)
         return List {
+            if model.hasFilter {
+                FilterLine(label: model.filterLabel) { model.clearFilter() }
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
+            }
             if !waiting.isEmpty {
                 Section {
                     rows(waiting)
@@ -157,6 +183,101 @@ private struct PushCard: View {
     }
 }
 
+private struct FilterLine: View {
+    let label: String
+    let clear: () -> Void
+
+    var body: some View {
+        HStack(spacing: Space.s8) {
+            Text("Filtered: \(label)")
+                .font(.footnote)
+                .foregroundStyle(Theme.textSecondary)
+                .lineLimit(1)
+                .truncationMode(.tail)
+            Spacer(minLength: Space.s8)
+            Button("Clear", action: clear)
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(Theme.text)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .frame(minHeight: 32)
+    }
+}
+
+private struct FilterMenu: View {
+    let facets: Facets
+    let project: String?
+    let agent: String?
+    let apply: (String?, String?) -> Void
+
+    private func count(_ facet: Facet) -> String {
+        facet.pending == 0 ? "none waiting" : "\(facet.pending) waiting"
+    }
+
+    var body: some View {
+        Menu {
+            if !facets.projects.isEmpty {
+                Section("Project") {
+                    entry("All projects", selected: project == nil) { apply(nil, agent) }
+                    ForEach(facets.projects, id: \.name) { facet in
+                        entry("\(facet.name) \u{00B7} \(count(facet))", selected: project == facet.name) {
+                            apply(facet.name, agent)
+                        }
+                    }
+                }
+            }
+            if !facets.agents.isEmpty {
+                Section("Agent") {
+                    entry("All agents", selected: agent == nil) { apply(project, nil) }
+                    ForEach(facets.agents, id: \.name) { facet in
+                        entry("\(facet.name) \u{00B7} \(count(facet))", selected: agent == facet.name) {
+                            apply(project, facet.name)
+                        }
+                    }
+                }
+            }
+        } label: {
+            Image(systemName: "line.3.horizontal.decrease")
+        }
+        .accessibilityLabel("Filter")
+        .accessibilityValue(project == nil && agent == nil ? "Off" : "On")
+    }
+
+    private func entry(_ title: String, selected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            if selected {
+                Label(title, systemImage: "checkmark")
+            } else {
+                Text(title)
+            }
+        }
+    }
+}
+
+private struct FilteredEmpty: View {
+    let label: String
+    let clear: () -> Void
+
+    var body: some View {
+        VStack(spacing: Space.s12) {
+            Text("Nothing waiting for \(label)")
+                .font(.display(.title2))
+                .foregroundStyle(Theme.text)
+                .multilineTextAlignment(.center)
+                .accessibilityAddTraits(.isHeader)
+            Text("Other reviews are hidden by this filter.")
+                .font(.subheadline)
+                .foregroundStyle(Theme.textSecondary)
+                .multilineTextAlignment(.center)
+            Button("Clear filter", action: clear)
+                .buttonStyle(SecondaryButtonStyle())
+                .padding(.top, Space.s12)
+        }
+        .frame(maxWidth: 360)
+    }
+}
+
 private struct StateScroll<Content: View>: View {
     @ViewBuilder let content: Content
 
@@ -199,6 +320,39 @@ private struct ItemRow: View {
 
     private var time: String { item.displayDate?.relativeLabel ?? "" }
 
+    private var tail: String {
+        ([time].filter { !$0.isEmpty } + [item.project, item.agent].compactMap { $0 })
+            .map { "\u{00B7} \($0)" }
+            .joined(separator: " ")
+    }
+
+    private var branch: some View {
+        Text(item.branch ?? "")
+            .font(.mono(.footnote))
+            .lineLimit(1)
+            .truncationMode(.middle)
+    }
+
+    private var meta: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: Space.s8) {
+                item.statusLabel
+                if !tail.isEmpty { Text(tail).lineLimit(1) }
+                if item.branch != nil { branch.fixedSize() }
+            }
+            VStack(alignment: .leading, spacing: Space.s4) {
+                HStack(spacing: Space.s8) {
+                    item.statusLabel
+                    if !tail.isEmpty { Text(tail).lineLimit(1) }
+                }
+                if item.branch != nil { branch }
+            }
+        }
+        .font(.footnote)
+        .monospacedDigit()
+        .foregroundStyle(Theme.textTertiary)
+    }
+
     var body: some View {
         HStack(alignment: .top, spacing: Space.s12) {
             Thumbnail(item: item, api: api)
@@ -214,25 +368,18 @@ private struct ItemRow: View {
                         .foregroundStyle(Theme.textSecondary)
                         .lineLimit(2)
                 }
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: Space.s8) {
-                        item.statusLabel
-                        if !time.isEmpty { Text("\u{00B7} \(time)") }
-                    }
-                    VStack(alignment: .leading, spacing: Space.s4) {
-                        item.statusLabel
-                        if !time.isEmpty { Text(time) }
-                    }
-                }
-                .font(.footnote)
-                .monospacedDigit()
-                .foregroundStyle(Theme.textTertiary)
+                meta
             }
             Spacer(minLength: 0)
         }
         .padding(.vertical, Space.s8)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(item.title), \(item.isDone ? "Sent" : "Waiting"), \(time)")
+        .accessibilityLabel(
+            ([item.title, item.isDone ? "Sent" : "Waiting", time, item.project, item.agent, item.branch]
+                .compactMap { $0 }
+                .filter { !$0.isEmpty })
+                .joined(separator: ", ")
+        )
     }
 }
 

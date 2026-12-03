@@ -15,12 +15,15 @@ enum LoadState: Equatable {
 @Observable
 final class AppModel {
     private static let urlKey = "serverURL"
+    private static let projectKey = "filterProject"
+    private static let agentKey = "filterAgent"
     private static let undoWindow: Duration = .seconds(4)
 
     var serverURL: String {
         didSet {
             UserDefaults.standard.set(serverURL, forKey: Self.urlKey)
             items = []
+            facets = nil
             selection = nil
             state = .loading
             pushAvailable = false
@@ -35,6 +38,10 @@ final class AppModel {
     private(set) var pushAvailable = false
     private(set) var authorization: UNAuthorizationStatus = .notDetermined
     private(set) var pushCardDismissed = UserDefaults.standard.bool(forKey: "pushCardDismissed")
+    private(set) var facets: Facets?
+    private(set) var projectFilter: String? = UserDefaults.standard.string(forKey: "filterProject")
+    private(set) var agentFilter: String? = UserDefaults.standard.string(forKey: "filterAgent")
+    private(set) var onboarding: Bool
 
     @ObservationIgnored private var deviceToken: String?
     @ObservationIgnored private let log = Logger(subsystem: "dev.tevci.redline", category: "push")
@@ -50,6 +57,10 @@ final class AppModel {
     let debugOpenDone = UserDefaults.standard.bool(forKey: "RedlineDebugOpenDone")
     let debugSetupURL = UserDefaults.standard.string(forKey: "RedlineDebugSetupURL")
     let debugOpenItem = UserDefaults.standard.string(forKey: "RedlineDebugOpenItem")
+    let debugOnboardingPage = UserDefaults.standard.integer(forKey: "RedlineDebugOnboardingPage")
+    let debugSample = UserDefaults.standard.bool(forKey: "RedlineDebugSample")
+    let debugAllPermissions = UserDefaults.standard.bool(forKey: "RedlineDebugAllPermissions")
+    let debugDisclosure = UserDefaults.standard.bool(forKey: "RedlineDebugDisclosure")
     private var debugOpened = false
     private var autoOpened = false
     private var loadDelayed = false
@@ -69,6 +80,15 @@ final class AppModel {
         return items.first { $0.id == selection }
     }
 
+    var hasFilter: Bool { projectFilter != nil || agentFilter != nil }
+
+    var filterLabel: String { [projectFilter, agentFilter].compactMap { $0 }.joined(separator: "\u{00A0}\u{00B7} ") }
+
+    var filterAvailable: Bool {
+        guard let facets else { return false }
+        return !facets.isEmpty || hasFilter
+    }
+
     var host: String {
         URL(string: serverURL)?.host() ?? serverURL
     }
@@ -80,7 +100,14 @@ final class AppModel {
             defaults.set(url, forKey: Self.urlKey)
         }
         #endif
-        serverURL = defaults.string(forKey: Self.urlKey) ?? ""
+        let stored = defaults.string(forKey: Self.urlKey) ?? ""
+        serverURL = stored
+        onboarding = stored.isEmpty
+        #if DEBUG
+        if defaults.integer(forKey: "RedlineDebugOnboardingPage") > 0 || defaults.bool(forKey: "RedlineDebugSample") {
+            onboarding = true
+        }
+        #endif
         #if DEBUG
         if let raw = defaults.string(forKey: "RedlineDebugOpenURL"), let url = URL(string: raw) {
             handleConnect(url)
@@ -114,6 +141,8 @@ final class AppModel {
     func refresh() async {
         guard !serverURL.isEmpty else { return }
         let requested = serverURL
+        let project = projectFilter
+        let agent = agentFilter
         #if DEBUG
         if !loadDelayed {
             loadDelayed = true
@@ -121,10 +150,11 @@ final class AppModel {
         }
         #endif
         do {
-            let loaded = try await api.items()
-            guard requested == serverURL else { return }
+            let loaded = try await api.items(project: project, agent: agent)
+            guard requested == serverURL, project == projectFilter, agent == agentFilter else { return }
             items = loaded
             state = .loaded
+            await refreshFacets(for: requested)
             #if DEBUG
             if !autoOpened {
                 if debugAutoSend, let first = loaded.first(where: { !$0.isDone }) {
@@ -146,6 +176,34 @@ final class AppModel {
             guard requested == serverURL else { return }
             state = .failed(Plain.message(error))
         }
+    }
+
+    private func refreshFacets(for requested: String) async {
+        do {
+            let loaded = try await api.facets()
+            guard requested == serverURL else { return }
+            facets = loaded
+            if loaded == nil, hasFilter { clearFilter() }
+        } catch {}
+    }
+
+    func setFilter(project: String?, agent: String?) {
+        guard project != projectFilter || agent != agentFilter else { return }
+        let defaults = UserDefaults.standard
+        defaults.set(project, forKey: Self.projectKey)
+        defaults.set(agent, forKey: Self.agentKey)
+        projectFilter = project
+        agentFilter = agent
+        items = []
+        state = .loading
+        Task { await refresh() }
+    }
+
+    func clearFilter() { setFilter(project: nil, agent: nil) }
+
+    func finishOnboarding() {
+        pairingURL = nil
+        onboarding = false
     }
 
     var showPushCard: Bool {
@@ -201,6 +259,10 @@ final class AppModel {
 
     func open(itemId: String) async {
         await refresh()
+        if !items.contains(where: { $0.id == itemId }), hasFilter {
+            clearFilter()
+            await refresh()
+        }
         if items.contains(where: { $0.id == itemId }) {
             selection = itemId
         } else {

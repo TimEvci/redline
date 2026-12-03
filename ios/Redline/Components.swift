@@ -100,6 +100,7 @@ struct PrimaryButtonStyle: ButtonStyle {
 }
 
 struct SecondaryButtonStyle: ButtonStyle {
+    var isLoading = false
     var fullWidth = false
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -108,6 +109,10 @@ struct SecondaryButtonStyle: ButtonStyle {
         configuration.label
             .font(.body.weight(.semibold))
             .foregroundStyle(Theme.text)
+            .opacity(isLoading ? 0 : 1)
+            .overlay {
+                if isLoading { ProgressView() }
+            }
             .padding(.horizontal, Space.s20)
             .frame(minHeight: 44)
             .frame(maxWidth: fullWidth ? .infinity : nil)
@@ -136,6 +141,13 @@ struct StatusLabel: View {
 extension Item {
     var statusLabel: StatusLabel {
         isDone ? StatusLabel(text: "Sent", color: Theme.success) : StatusLabel(text: "Waiting", color: Theme.warning)
+    }
+}
+
+extension Item {
+    var originLabel: String? {
+        let parts = [project, agent].compactMap { $0 }
+        return parts.isEmpty ? nil : parts.joined(separator: " \u{00B7} ")
     }
 }
 

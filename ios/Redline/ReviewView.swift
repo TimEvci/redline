@@ -4,9 +4,16 @@ import SwiftUI
 import UIKit
 
 struct ReviewView: View {
+    struct Demo {
+        let close: () -> Void
+        let send: (ReviewBody) -> Void
+    }
+
     let item: Item
+    var demo: Demo?
 
     @Environment(AppModel.self) private var app
+    @Environment(\.openURL) private var openURL
     @State private var canvas = CanvasModel()
     @State private var image: UIImage?
     @State private var loadError: String?
@@ -21,7 +28,7 @@ struct ReviewView: View {
             Theme.surfaceSunken.ignoresSafeArea()
             content
             if !item.isDone, image != nil {
-                AskCard(title: item.title, note: item.note)
+                AskCard(title: item.title, note: item.note, link: item.link.flatMap(Self.openableLink)) { openURL($0) }
                     .padding(Space.s16)
             }
         }
@@ -60,13 +67,13 @@ struct ReviewView: View {
         .background(SwipeBackEnabler())
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
-                Button { app.selection = nil } label: {
+                Button { if let demo { demo.close() } else { app.selection = nil } } label: {
                     HStack(spacing: Space.s4) {
                         Image(systemName: "chevron.backward").fontWeight(.semibold)
-                        Text("Inbox")
+                        Text(demo == nil ? "Inbox" : "Back")
                     }
                 }
-                .accessibilityLabel("Inbox")
+                .accessibilityLabel(demo == nil ? "Inbox" : "Back")
             }
             if item.isDone { ToolbarItem(placement: .principal) { header } }
             if !item.isDone { reviewToolbar }
@@ -114,6 +121,10 @@ struct ReviewView: View {
                 HStack(spacing: 6) {
                     item.statusLabel
                     if let date = item.displayDate { Text("\u{00B7} \(date.relativeLabel)") }
+                    if let origin = item.originLabel { Text("\u{00B7} \(origin)").lineLimit(1) }
+                    if let branch = item.branch {
+                        Text(branch).font(.mono(.footnote)).lineLimit(1).truncationMode(.middle)
+                    }
                 }
                 .font(.footnote)
                 .foregroundStyle(Theme.textTertiary)
@@ -121,6 +132,11 @@ struct ReviewView: View {
         }
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isHeader)
+    }
+
+    private static func openableLink(_ raw: String) -> URL? {
+        guard let url = URL(string: raw), let scheme = url.scheme?.lowercased() else { return nil }
+        return ["javascript", "data", "file", "vbscript", "blob"].contains(scheme) ? nil : url
     }
 
     @ViewBuilder
@@ -189,6 +205,14 @@ struct ReviewView: View {
 
     private func loadImage() async {
         loadError = nil
+        if demo != nil {
+            guard let sample = SampleReview.image() else {
+                loadError = "The sample image is missing."
+                return
+            }
+            image = Composer.normalized(sample)
+            return
+        }
         do {
             let data = item.isDone ? try await app.api.annotated(item) : try await app.api.image(item)
             guard let decoded = UIImage(data: data) else { throw ApiError(message: "The image is unreadable.") }
@@ -210,6 +234,11 @@ struct ReviewView: View {
                 Logger(subsystem: "dev.tevci.redline", category: "voice").debug("speech: \(String(decoding: json, as: UTF8.self))")
             }
             #endif
+            if let demo {
+                Haptics.success()
+                demo.send(body)
+                return
+            }
             try await app.api.send(item.id, body: body)
             await app.sendSucceeded()
         } catch {
@@ -222,18 +251,29 @@ struct ReviewView: View {
     private func autoSend() async {
         guard app.debugAutoSend, !item.isDone, let image else { return }
         let size = CanvasLayout.imageSize(pixels: image.size)
-        func line(_ a: CGPoint, _ b: CGPoint, at created: Date) -> PKStroke {
-            let points = (0...20).map { i -> PKStrokePoint in
-                let t = CGFloat(i) / 20
-                return PKStrokePoint(
-                    location: CGPoint(x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t),
+        func stroke(_ points: [CGPoint], at created: Date) -> PKStroke {
+            let controls = points.enumerated().map { i, point in
+                PKStrokePoint(
+                    location: point,
                     timeOffset: Double(i) * 0.01,
                     size: CGSize(width: 4, height: 4),
                     opacity: 1, force: 1, azimuth: 0, altitude: .pi / 2
                 )
             }
-            let path = PKStrokePath(controlPoints: points, creationDate: created)
+            let path = PKStrokePath(controlPoints: controls, creationDate: created)
             return PKStroke(ink: PKInk(.pen, color: Theme.light(Theme.accentUI)), path: path)
+        }
+        func line(_ a: CGPoint, _ b: CGPoint, at created: Date) -> PKStroke {
+            stroke((0...20).map { i in
+                let t = CGFloat(i) / 20
+                return CGPoint(x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t)
+            }, at: created)
+        }
+        func ellipse(center: CGPoint, rx: CGFloat, ry: CGFloat, at created: Date) -> PKStroke {
+            stroke((0...48).map { i in
+                let t = CGFloat(i) / 48 * 2 * .pi * 1.05
+                return CGPoint(x: center.x + rx * cos(t), y: center.y + ry * sin(t))
+            }, at: created)
         }
         try? await Task.sleep(for: .seconds(1))
         let now = Date()
@@ -242,10 +282,18 @@ struct ReviewView: View {
             SpokenSegment(text: "Make this line much thicker", start: first.addingTimeInterval(-0.5), end: first.addingTimeInterval(1.5)),
             SpokenSegment(text: "And move this note to the left", start: now.addingTimeInterval(-0.5), end: now.addingTimeInterval(1.5)),
         ])
-        canvas.canvas.drawing = PKDrawing(strokes: [
-            line(CGPoint(x: size.width * 0.1, y: size.height * 0.2), CGPoint(x: size.width * 0.5, y: size.height * 0.3), at: first),
-            line(CGPoint(x: size.width + 20, y: 40), CGPoint(x: size.width + 200, y: 120), at: now),
-        ])
+        if demo != nil {
+            canvas.canvas.drawing = PKDrawing(strokes: [
+                ellipse(center: CGPoint(x: size.width * 0.27, y: size.height * 0.4), rx: size.width * 0.22, ry: size.height * 0.11, at: first),
+                line(CGPoint(x: size.width + 30, y: 120), CGPoint(x: size.width + 260, y: 150), at: now),
+                line(CGPoint(x: size.width + 30, y: 170), CGPoint(x: size.width + 200, y: 190), at: now),
+            ])
+        } else {
+            canvas.canvas.drawing = PKDrawing(strokes: [
+                line(CGPoint(x: size.width * 0.1, y: size.height * 0.2), CGPoint(x: size.width * 0.5, y: size.height * 0.3), at: first),
+                line(CGPoint(x: size.width + 20, y: 40), CGPoint(x: size.width + 200, y: 120), at: now),
+            ])
+        }
         canvas.refresh()
         try? await Task.sleep(for: .seconds(app.debugAutoSendDelay > 0 ? app.debugAutoSendDelay : 2))
         await send()
@@ -256,17 +304,43 @@ struct ReviewView: View {
 private struct AskCard: View {
     let title: String
     let note: String
+    let link: URL?
+    let open: (URL) -> Void
     @State private var collapsed: Bool
 
-    init(title: String, note: String) {
+    init(title: String, note: String, link: URL?, open: @escaping (URL) -> Void) {
         self.title = title
         self.note = note
+        self.link = link
+        self.open = open
         _collapsed = State(initialValue: note.count > 150 || note.filter(\.isNewline).count >= 3 || title.count > 60)
     }
 
     private var expandable: Bool { !note.isEmpty || title.count > 30 }
 
     var body: some View {
+        VStack(alignment: .leading, spacing: Space.s8) {
+            toggle
+            if let link {
+                Button { open(link) } label: {
+                    Label("Open conversation", systemImage: "arrow.up.right.square")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(Theme.textSecondary)
+                        .frame(minHeight: 28)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(Space.s12)
+        .padding(.leading, Space.s4)
+        .background(Theme.surface, in: RoundedRectangle.smooth(Radius.card))
+        .overlay(RoundedRectangle.smooth(Radius.card).stroke(Theme.separator, lineWidth: 1))
+        .shadow(color: .black.opacity(0.12), radius: 12, y: 4)
+        .frame(maxWidth: 420)
+    }
+
+    private var toggle: some View {
         Button {
             guard expandable else { return }
             withAnimation(.snappy(duration: 0.2)) { collapsed.toggle() }
@@ -298,14 +372,9 @@ private struct AskCard: View {
                         .frame(minWidth: 24, minHeight: 24)
                 }
             }
-            .padding(Space.s12)
-            .padding(.leading, Space.s4)
-            .background(Theme.surface, in: RoundedRectangle.smooth(Radius.card))
-            .overlay(RoundedRectangle.smooth(Radius.card).stroke(Theme.separator, lineWidth: 1))
-            .shadow(color: .black.opacity(0.12), radius: 12, y: 4)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .frame(maxWidth: 420)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(title)
         .accessibilityValue(note.isEmpty ? "" : (collapsed ? "Collapsed. \(note)" : note))

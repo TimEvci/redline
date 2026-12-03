@@ -22,25 +22,8 @@ struct RedlineApp: App {
 
     @ViewBuilder
     private var root: some View {
-        #if DEBUG
-        if let url = model.debugSetupURL, !url.isEmpty {
-            SetupView(initialURL: url, onSave: { model.serverURL = $0 })
-        } else {
-            main
-        }
-        #else
-        main
-        #endif
-    }
-
-    @ViewBuilder
-    private var main: some View {
-        if model.serverURL.isEmpty {
-            SetupView(initialURL: model.pairingURL ?? "", onSave: {
-                model.pairingURL = nil
-                model.serverURL = $0
-            })
-            .id(model.pairingURL)
+        if model.onboarding {
+            OnboardingView()
         } else {
             InboxView()
         }

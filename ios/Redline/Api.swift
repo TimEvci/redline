@@ -22,6 +22,10 @@ struct Item: Codable, Identifiable, Hashable, Sendable {
     let imageUrl: String
     let annotatedUrl: String?
     let reviewedAt: String?
+    var project: String? = nil
+    var agent: String? = nil
+    var branch: String? = nil
+    var link: String? = nil
 
     var isDone: Bool { status == "done" }
 
@@ -70,6 +74,19 @@ struct Review: Codable, Sendable {
     let marks: [Mark]
 }
 
+struct Facet: Codable, Hashable, Sendable {
+    let name: String
+    let pending: Int
+    let total: Int
+}
+
+struct Facets: Codable, Hashable, Sendable {
+    let projects: [Facet]
+    let agents: [Facet]
+
+    var isEmpty: Bool { projects.isEmpty && agents.isEmpty }
+}
+
 struct DeviceBody: Codable, Sendable {
     let token: String
     let environment: String
@@ -97,6 +114,7 @@ enum IsoDate {
 
 struct ApiError: LocalizedError {
     let message: String
+    var status: Int? = nil
     var errorDescription: String? { message }
 }
 
@@ -119,9 +137,9 @@ struct Api: Sendable {
         guard let http = response as? HTTPURLResponse else { throw ApiError(message: "No response from server.") }
         guard (200..<300).contains(http.statusCode) else {
             if http.statusCode == 404 {
-                throw ApiError(message: "Nothing answered at that path (404). Check the address and any path prefix.")
+                throw ApiError(message: "Nothing answered at that path (404). Check the address and any path prefix.", status: 404)
             }
-            throw ApiError(message: "The server returned \(http.statusCode). Check that it is a Redline server.")
+            throw ApiError(message: "The server returned \(http.statusCode). Check that it is a Redline server.", status: http.statusCode)
         }
         return data
     }
@@ -136,8 +154,23 @@ struct Api: Sendable {
         return health
     }
 
-    func items() async throws -> [Item] {
-        try JSONDecoder().decode([Item].self, from: try await get("/api/items"))
+    func items(project: String? = nil, agent: String? = nil) async throws -> [Item] {
+        var allowed = CharacterSet.urlQueryAllowed
+        allowed.remove(charactersIn: "&+=#?")
+        func pair(_ name: String, _ value: String?) -> String? {
+            value.flatMap { $0.addingPercentEncoding(withAllowedCharacters: allowed) }.map { "\(name)=\($0)" }
+        }
+        let query = [pair("project", project), pair("agent", agent)].compactMap { $0 }.joined(separator: "&")
+        let path = query.isEmpty ? "/api/items" : "/api/items?\(query)"
+        return try JSONDecoder().decode([Item].self, from: try await get(path))
+    }
+
+    func facets() async throws -> Facets? {
+        do {
+            return try JSONDecoder().decode(Facets.self, from: try await get("/api/facets"))
+        } catch let error as ApiError where error.status == 404 {
+            return nil
+        }
     }
 
     func image(_ item: Item) async throws -> Data {
