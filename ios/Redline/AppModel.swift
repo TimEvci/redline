@@ -27,6 +27,7 @@ final class AppModel {
             Task { await postDevice() }
         }
     }
+    var pairingURL: String?
     private(set) var items: [Item] = []
     private(set) var state: LoadState = .loading
     private(set) var toast: Toast?
@@ -80,6 +81,20 @@ final class AppModel {
         }
         #endif
         serverURL = defaults.string(forKey: Self.urlKey) ?? ""
+        #if DEBUG
+        if let raw = defaults.string(forKey: "RedlineDebugOpenURL"), let url = URL(string: raw) {
+            handleConnect(url)
+        }
+        #endif
+    }
+
+    func handleConnect(_ link: URL) {
+        guard link.scheme == "redline", link.host() == "connect",
+              let target = URLComponents(url: link, resolvingAgainstBaseURL: false)?
+                .queryItems?.first(where: { $0.name == "url" })?.value,
+              !target.isEmpty
+        else { return }
+        pairingURL = target
     }
 
     func refresh() async {

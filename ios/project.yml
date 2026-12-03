@@ -33,6 +33,10 @@ targets:
       properties:
         CFBundleDisplayName: Redline
         UILaunchScreen: {}
+        CFBundleURLTypes:
+          - CFBundleURLName: dev.tevci.redline
+            CFBundleURLSchemes:
+              - redline
         UIRequiresFullScreen: false
         NSAppTransportSecurity:
           NSAllowsArbitraryLoads: true

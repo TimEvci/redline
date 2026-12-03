@@ -1,5 +1,6 @@
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
+import { withEnvFile } from "./envfile.ts";
 import type { ApnsConfig } from "./push.ts";
 
 export type Config = { home: string; port: number; host: string; basePath: string; url: string; apns?: ApnsConfig };
@@ -10,7 +11,8 @@ const normalizeBase = (p: string) => {
   return trimmed.startsWith("/") ? trimmed : `/${trimmed}`;
 };
 
-export const loadConfig = (env: Record<string, string | undefined> = process.env): Config => {
+export const loadConfig = (source: Record<string, string | undefined> = process.env): Config => {
+  const env = withEnvFile(source);
   const port = Number(env.REDLINE_PORT ?? 4848);
   const host = env.REDLINE_HOST ?? "127.0.0.1";
   const { REDLINE_APNS_KEY_PATH: keyPath, REDLINE_APNS_KEY_ID: keyId, REDLINE_APNS_TEAM_ID: teamId } = env;

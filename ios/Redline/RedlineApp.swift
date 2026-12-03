@@ -16,6 +16,7 @@ struct RedlineApp: App {
                 .environment(model)
                 .modifier(ToastHost(toast: model.toast))
                 .tint(Theme.text)
+                .onOpenURL { model.handleConnect($0) }
         }
     }
 
@@ -35,7 +36,11 @@ struct RedlineApp: App {
     @ViewBuilder
     private var main: some View {
         if model.serverURL.isEmpty {
-            SetupView(initialURL: "", onSave: { model.serverURL = $0 })
+            SetupView(initialURL: model.pairingURL ?? "", onSave: {
+                model.pairingURL = nil
+                model.serverURL = $0
+            })
+            .id(model.pairingURL)
         } else {
             InboxView()
         }

@@ -1,9 +1,13 @@
 #!/usr/bin/env bun
+import { mkdir, rm } from "node:fs/promises";
+import { dirname, join, resolve } from "node:path";
 import pkg from "../../package.json" with { type: "json" };
 import { startServer } from "./api.ts";
 import { createClient } from "./client.ts";
 import { loadConfig } from "./config.ts";
+import { checkHealth, discoverFromTailscale, pairLink, qrText, serveHint } from "./pair.ts";
 import { createDeviceStore, createPusher } from "./push.ts";
+import { bootout, bootstrap, buildPlist, isLoaded, plistPath, serviceLabel } from "./service.ts";
 
 const USAGE = `redline ${pkg.version}
 
@@ -13,10 +17,13 @@ Usage:
   redline request --url <url> [--width W] [--title T] [--note N] [--timeout SECONDS] [--out DIR]
   redline list [--json]
   redline push-test [--title T]
+  redline pair [--json]
+  redline service install [--dry-run] | uninstall | status
   redline mcp
   redline --help | --version
 
-Env: REDLINE_HOME, REDLINE_PORT, REDLINE_HOST, REDLINE_BASE_PATH, REDLINE_URL, REDLINE_APNS_KEY_PATH, REDLINE_APNS_KEY_ID, REDLINE_APNS_TEAM_ID, REDLINE_APNS_TOPIC`;
+Env file: <REDLINE_HOME>/env (KEY=VALUE lines; real env wins)
+Env: REDLINE_HOME, REDLINE_PUBLIC_URL, REDLINE_SERVICE_LABEL, REDLINE_PORT, REDLINE_HOST, REDLINE_BASE_PATH, REDLINE_URL, REDLINE_APNS_KEY_PATH, REDLINE_APNS_KEY_ID, REDLINE_APNS_TEAM_ID, REDLINE_APNS_TOPIC`;
 
 const config = loadConfig();
 
@@ -97,11 +104,71 @@ const pushTest = async (args: string[]) => {
   if (results.some((r) => r.status !== 200)) process.exit(1);
 };
 
+const pair = async (args: string[]) => {
+  const url =
+    (process.env.REDLINE_PUBLIC_URL ?? "").trim().replace(/\/+$/, "") || (await discoverFromTailscale(config.port));
+  if (!url) {
+    return die(`No Tailscale serve path points at port ${config.port}. Run: ${serveHint(config.port)}`);
+  }
+  const link = pairLink(url);
+  const healthy = await checkHealth(url);
+  if (args.includes("--json")) {
+    console.log(JSON.stringify({ url, link, healthy }));
+    return;
+  }
+  console.log(await qrText(link));
+  console.log(`Link: ${link}`);
+  console.log(`URL:  ${url}`);
+  if (!healthy) console.error(`Warning: ${url}/api/health did not answer. Check \`redline service status\`.`);
+};
+
+const service = async (args: string[]) => {
+  const [sub, ...flags] = args;
+  const label = serviceLabel(process.env);
+  const path = plistPath(label);
+  const status = async () => {
+    const loaded = await isLoaded(label);
+    const healthy = await checkHealth(config.url);
+    console.log(`label:   ${label}`);
+    console.log(`loaded:  ${loaded ? "yes" : "no"}`);
+    console.log(`health:  ${healthy ? "ok" : "no answer"} (${config.url})`);
+    console.log(`port:    ${config.port}`);
+    return loaded && healthy;
+  };
+  if (sub === "install") {
+    const plist = buildPlist({
+      label,
+      bun: process.execPath,
+      cli: resolve(import.meta.dir, "cli.ts"),
+      logPath: join(config.home, "server.log"),
+      env: process.env,
+    });
+    if (flags.includes("--dry-run")) {
+      console.log(plist);
+      return;
+    }
+    await mkdir(dirname(path), { recursive: true });
+    await mkdir(config.home, { recursive: true });
+    await Bun.write(path, plist);
+    await run(bootstrap(label, path));
+    for (let i = 0; i < 20 && !(await checkHealth(config.url)); i++) await Bun.sleep(500);
+    if (!(await status())) process.exit(1);
+  } else if (sub === "uninstall") {
+    await bootout(label);
+    await rm(path, { force: true });
+    console.log(`Removed ${label}`);
+  } else if (sub === "status") {
+    if (!(await status())) process.exit(1);
+  } else die("Usage: redline service install [--dry-run] | uninstall | status");
+};
+
 const [cmd, ...rest] = process.argv.slice(2);
 if (cmd === "serve") serve();
 else if (cmd === "request") await request(rest);
 else if (cmd === "list") await list(rest);
 else if (cmd === "push-test") await pushTest(rest);
+else if (cmd === "pair") await pair(rest);
+else if (cmd === "service") await service(rest);
 else if (cmd === "mcp") await (await import("./mcp.ts")).startMcp(config);
 else if (cmd === "--version" || cmd === "-v") console.log(pkg.version);
 else if (cmd === undefined || cmd === "--help" || cmd === "-h") console.log(USAGE);

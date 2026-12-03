@@ -42,13 +42,20 @@ struct InboxView: View {
         }
         .sheet(isPresented: $showSettings) {
             SetupView(
-                initialURL: model.serverURL,
+                initialURL: model.pairingURL ?? model.serverURL,
                 onCancel: { showSettings = false },
                 onSave: {
                     if $0 != model.serverURL { model.serverURL = $0 }
                     showSettings = false
                 }
             )
+            .id(model.pairingURL)
+        }
+        .onChange(of: showSettings) { _, shown in
+            if !shown { model.pairingURL = nil }
+        }
+        .onChange(of: model.pairingURL, initial: true) { _, link in
+            if link != nil { showSettings = true }
         }
         .task(id: model.serverURL) { await model.poll() }
         .task(id: model.serverURL) { await model.syncPush() }

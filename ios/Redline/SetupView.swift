@@ -37,7 +37,7 @@ struct SetupView: View {
                             .disabled(trimmed.isEmpty || test == .testing)
                         result
                     }
-                    Text("Start it on your Mac with `redline serve`.")
+                    Text("On your Mac, run `redline pair` and scan the code.\nNot running yet? Start it with `redline serve`.")
                         .font(.footnote)
                         .foregroundStyle(Theme.textTertiary)
                     if onCancel == nil, typeSize.isAccessibilitySize { continueButton }
