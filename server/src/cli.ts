@@ -16,7 +16,7 @@ const USAGE = `redline ${pkg.version}
 
 Usage:
   redline serve
-  redline request <image> [--title T] [--note N] [--timeout SECONDS] [--out DIR] [ORIGIN]
+  redline request <image|file.md> [--title T] [--note N] [--timeout SECONDS] [--out DIR] [ORIGIN]
   redline request --url <url> [--width W] [--title T] [--note N] [--timeout SECONDS] [--out DIR] [ORIGIN]
   redline list [--json]
   redline push-test [--title T]
@@ -61,8 +61,9 @@ const request = async (args: string[]) => {
   const url = flag(args, "--url");
   const imagePath = args[0];
   const hasImage = imagePath !== undefined && !imagePath.startsWith("--");
-  if (url && hasImage) return die("Give an image path or --url, not both.");
-  if (!url && !hasImage) return die("Usage: redline request <image> | --url <url> [--title T] [--note N]");
+  const isMarkdown = hasImage && /\.(md|markdown)$/i.test(imagePath);
+  if (url && hasImage) return die("Give a file path or --url, not both.");
+  if (!url && !hasImage) return die("Usage: redline request <image|file.md> | --url <url> [--title T] [--note N]");
   const width = flag(args, "--width");
   if (url && width !== undefined && !(Number(width) > 0)) return die("--width must be a positive number");
   const timeout = Number(flag(args, "--timeout") ?? 3600);
@@ -79,7 +80,7 @@ const request = async (args: string[]) => {
   const origin = resolveOrigin({ cwd: process.cwd(), env: process.env, overrides });
   const item = await run(
     client.createReview({
-      ...(url ? { url } : { imagePath }),
+      ...(url ? { url } : isMarkdown ? { markdownPath: imagePath } : { imagePath }),
       ...(width !== undefined ? { width: Number(width) } : {}),
       ...(title !== undefined ? { title } : {}),
       ...(note !== undefined ? { note } : {}),

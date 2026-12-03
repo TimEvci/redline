@@ -142,6 +142,8 @@ export const createStore = (home: string) => {
     imageUrl: `/api/items/${rec.id}/image`,
     hasElements: existsSync(join(dir(rec.id), "elements.json")),
     ...(rec.source ? { source: rec.source } : {}),
+    ...(rec.kind ? { kind: rec.kind } : {}),
+    ...(rec.pages ? { pages: rec.pages } : {}),
     ...pickOrigin(rec),
     ...(review ? { annotatedUrl: `/api/items/${rec.id}/annotated`, reviewedAt: review.reviewedAt } : {}),
   });
@@ -151,7 +153,7 @@ export const createStore = (home: string) => {
       title: string,
       note: string,
       bytes: Uint8Array,
-      extra: { elements?: Element[]; url?: string } & Origin = {},
+      extra: { elements?: Element[]; url?: string; kind?: "document"; pages?: number } & Origin = {},
     ): Promise<Item | null> {
       const info = readImageInfo(bytes);
       if (!info) return null;
@@ -166,6 +168,8 @@ export const createStore = (home: string) => {
         imageSize: info.size,
         ...pickOrigin(extra),
         ...(extra.url ? { source: { url: extra.url } } : {}),
+        ...(extra.kind ? { kind: extra.kind } : {}),
+        ...(extra.pages ? { pages: extra.pages } : {}),
       };
       if (extra.elements)
         await writeFile(join(dir(id), "elements.json"), JSON.stringify(extra.elements), { mode: 0o600 });

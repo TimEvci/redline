@@ -65,6 +65,8 @@ export const createHandler = (
           ...(body.link ? { link: body.link } : {}),
           ...(body.elements ? { elements: body.elements } : {}),
           ...(body.url ? { url: body.url } : {}),
+          ...(body.kind ? { kind: body.kind } : {}),
+          ...(body.pages ? { pages: body.pages } : {}),
         });
         if (!item) return fail("image must be PNG or JPEG", 400);
         if (pusher) {

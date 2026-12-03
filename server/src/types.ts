@@ -16,6 +16,8 @@ export type Item = Origin & {
   reviewedAt?: string;
   source?: Source;
   hasElements: boolean;
+  kind?: "document";
+  pages?: number;
 };
 
 export type Source = { url: string };
@@ -27,9 +29,12 @@ export type ItemRecord = Origin & {
   createdAt: string;
   imageSize: Size;
   source?: Source;
+  kind?: "document";
+  pages?: number;
 };
 
-export type Element = { selector: string; role: string; text: string; rect: Rect };
+export type ElementSource = { file: string; lineStart: number; lineEnd: number };
+export type Element = { selector: string; role: string; text: string; rect: Rect; source?: ElementSource };
 export type MatchedElement = Element & { score: number };
 
 export type Stroke = {
@@ -81,6 +86,8 @@ export type NewItemBody = Origin & {
   image: string;
   elements?: Element[];
   url?: string;
+  kind?: "document";
+  pages?: number;
 };
 
 export const isRecord = (v: unknown): v is Record<string, unknown> =>
@@ -88,8 +95,11 @@ export const isRecord = (v: unknown): v is Record<string, unknown> =>
 const isNum = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
 export const isSize = (v: unknown): v is Size => isRecord(v) && isNum(v.w) && isNum(v.h);
 export const isRect = (v: unknown): v is Rect => isRecord(v) && isNum(v.x) && isNum(v.y) && isNum(v.w) && isNum(v.h);
+const isElementSource = (v: unknown): v is ElementSource =>
+  isRecord(v) && typeof v.file === "string" && Number.isInteger(v.lineStart) && Number.isInteger(v.lineEnd);
 export const isElement = (v: unknown): v is Element =>
   isRecord(v) &&
+  (v.source === undefined || isElementSource(v.source)) &&
   typeof v.selector === "string" &&
   typeof v.role === "string" &&
   typeof v.text === "string" &&
@@ -242,6 +252,10 @@ export const parseNewItemBody = (v: unknown): NewItemBody | null => {
   if (v.elements !== undefined) {
     if (!Array.isArray(v.elements) || v.elements.length > ELEMENTS_MAX || !v.elements.every(isElement)) return null;
   }
+  if (v.kind !== undefined && v.kind !== "document") return null;
+  if (v.pages !== undefined && (!Number.isInteger(v.pages) || (v.pages as number) < 1 || (v.pages as number) > 1000)) {
+    return null;
+  }
   const origin = parseOrigin(v);
   if (!origin) return null;
   return {
@@ -251,6 +265,8 @@ export const parseNewItemBody = (v: unknown): NewItemBody | null => {
     image: v.image,
     ...(v.elements ? { elements: v.elements } : {}),
     ...(v.url ? { url: v.url } : {}),
+    ...(v.kind ? { kind: v.kind } : {}),
+    ...(typeof v.pages === "number" ? { pages: v.pages } : {}),
   };
 };
 

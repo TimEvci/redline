@@ -89,6 +89,7 @@ test("lists the three tools", async () => {
   const request = tools.find((t) => t.name === "request_review");
   expect(request?.description).toContain("Apple Pencil");
   expect(request?.description).toContain("Prefer url");
+  expect(request?.description).toContain("markdown_path");
   expect(request?.description).toContain("said:");
 });
 
@@ -126,6 +127,39 @@ test("request_review rejects both image_path and url", async () => {
   expect(result.isError).toBe(true);
   expect(textOf(result)).toContain("exactly one");
 });
+
+test("request_review rejects none or several sources", async () => {
+  const md = join(home, "plan.md");
+  writeFileSync(md, "# Plan\n");
+  const several = await client.callTool({
+    name: "request_review",
+    arguments: { image_path: src, markdown_path: md, title: "Two" },
+  });
+  expect(several.isError).toBe(true);
+  expect(textOf(several)).toContain("exactly one");
+  const none = await client.callTool({ name: "request_review", arguments: { title: "None" } });
+  expect(none.isError).toBe(true);
+  expect(textOf(none)).toContain("markdown_path");
+});
+
+test("request_review with markdown_path shows source lines", async () => {
+  const md = join(home, "spec.md");
+  writeFileSync(md, "# Spec\n\nFirst paragraph.\n\n## Rollout\n\nShip it.\n");
+  const call = client.callTool({
+    name: "request_review",
+    arguments: { markdown_path: md, title: "Spec", timeout_s: 60 },
+  });
+  const item = await waitForPending("Spec");
+  const elements = (await (await fetch(`${url}/api/items/${item.id}/elements`)).json()) as {
+    text: string;
+    rect: Rect;
+  }[];
+  const rollout = elements.find((e) => e.text === "Rollout");
+  await postReview(item, [stroke("h", rollout?.rect ?? { x: 0, y: 0, w: 1, h: 1 })]);
+  const text = textOf(await call);
+  expect(text).toContain("spec.md:5\u20135");
+  expect(text).not.toContain(`${home}/spec.md`);
+}, 70_000);
 
 test("request_review reports a missing image as a tool error", async () => {
   const result = await client.callTool({

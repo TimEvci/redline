@@ -5,19 +5,21 @@ description: Ask the user for visual feedback with Apple Pencil in the Redline a
 
 # Redline
 
-Send an image or a URL to the user's iPad. They draw on it with Apple Pencil in the Redline app. You get the annotated image and the marks back.
+Send an image, a Markdown file or a URL to the user's iPad. They draw on it with Apple Pencil in the Redline app. You get the annotated image and the marks back.
 
 ## Ask for a review
 
 1. Get the input.
    - For a running web UI: pass its URL with `--url`. Redline takes the screenshot and maps marks to DOM elements.
-   - For anything else: make a PNG. For a Markdown plan, render it to PNG first. Check what tools exist on the machine. Do not assume.
+   - For a Markdown plan or spec: pass the `.md` file directly. Redline renders it, and each mark maps to source lines like `plan.md:14–18`. Do not render it to PNG.
+   - For anything else: make a PNG. Check what tools exist on the machine. Do not assume.
 2. Run this in the background (for example Bash with `run_in_background: true`):
    `redline request <png> --title "<short title>" --note "<what to look at>"`
+   For Markdown: `redline request plan.md --note "<what to look at>"`. The title defaults to the first `#` heading.
    For a URL: `redline request --url <url> [--width <px>] --title ... --note ...`
    Redline fills in the project, agent and branch. Add `--link <url>` when you have a URL back to this conversation.
    Then wait for the task (for example with `t3_background_wait`). Tell the user in one line that the review is waiting in Redline on their iPad.
-3. When the command ends, it prints one JSON line: `id`, `title`, `annotated`, `review`, `strokes`, `marks`, `speech`. Read the annotated PNG and the `review` JSON. Read handwriting from the image. For URL reviews, each mark lists the elements it touches.
+3. When the command ends, it prints one JSON line: `id`, `title`, `annotated`, `review`, `strokes`, `marks`, `speech`. Read the annotated PNG and the `review` JSON. Read handwriting from the image. For URL and Markdown reviews, each mark lists the elements it touches. For Markdown, each element has `source` with `file`, `lineStart` and `lineEnd`: edit those lines.
 4. Read the marks with this convention:
    - red mark: change this
    - cross: remove this
@@ -27,7 +29,7 @@ Send an image or a URL to the user's iPad. They draw on it with Apple Pencil in 
 5. The user may also talk while they draw. Marks come back as numbered steps ("Step 1", "Step 2") in the order the user drew and spoke. A `voice` step (`bbox: null`, no strokes) is what the user said between marks. Treat it as an instruction at that point in the order. Spoken text appears as `said:` lines under its step, and in `review.json` as `speech` and `step` on each mark. Text that fits no step is in `unplacedSpeech`. The words explain the marks. They are a raw on-device transcript, so they often mishear code words and names. Clean them up from context: the elements under the step, names in the code, and the text in the image. Before you act, restate your reading of each step in one line.
 6. List each step and what you will do about it. Then act. If a step is unclear, ask the user.
 
-MCP clients can call `request_review` from `redline mcp` instead of running the command. Pass `link` when you have a URL back to the conversation.
+MCP clients can call `request_review` from `redline mcp` instead of running the command. Give one of `image_path`, `url` or `markdown_path`. Pass `link` when you have a URL back to the conversation.
 
 ## Connect an iPad
 

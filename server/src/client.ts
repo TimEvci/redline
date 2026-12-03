@@ -1,7 +1,9 @@
-import { mkdir } from "node:fs/promises";
-import { basename, join, resolve } from "node:path";
+import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { basename, isAbsolute, join, relative, resolve } from "node:path";
 import { capture } from "./capture.ts";
 import type { Config } from "./config.ts";
+import { renderMarkdown } from "./markdown.ts";
 import { type Item, isRecord, type Origin, type Review } from "./types.ts";
 
 export class RedlineError extends Error {}
@@ -12,6 +14,7 @@ const OUTAGE_GRACE_MS = 120_000;
 export type ReviewedItem = Item & { review: Review };
 export type CreateReviewInput = Origin & {
   imagePath?: string;
+  markdownPath?: string;
   url?: string;
   title?: string;
   note?: string;
@@ -21,6 +24,7 @@ export type ListFilter = { status?: Item["status"]; project?: string; agent?: st
 export type WaitOptions = { timeoutS: number; onTick?: (elapsedMs: number) => void; signal?: AbortSignal };
 
 const POLL_MS = 1000;
+const MARKDOWN_WIDTH = 880;
 
 const errorText = async (res: Response) => {
   const body: unknown = await res.json().catch(() => null);
@@ -40,8 +44,43 @@ export const createClient = (config: Pick<Config, "url" | "home">) => {
     }
   };
 
-  const loadSource = async ({ imagePath, url, width }: CreateReviewInput) => {
-    if (imagePath && url) throw new RedlineError("Give an image path or a url, not both.");
+  const sourceName = (path: string) => {
+    const rel = relative(process.cwd(), resolve(path));
+    return rel === "" || rel.startsWith("..") || isAbsolute(rel) ? basename(path) : rel;
+  };
+
+  const loadMarkdown = async (markdownPath: string) => {
+    const file = Bun.file(resolve(markdownPath));
+    if (!(await file.exists())) throw new RedlineError(`Markdown file not found: ${markdownPath}`);
+    const { html, title } = renderMarkdown(await file.text());
+    const dir = await mkdtemp(join(tmpdir(), "redline-md-"));
+    try {
+      const page = join(dir, "page.html");
+      await Bun.write(page, html);
+      const shot = await capture(`file://${page}`, {
+        width: MARKDOWN_WIDTH,
+        sourceFile: sourceName(markdownPath),
+      }).catch((e: unknown) => {
+        throw new RedlineError(message(e));
+      });
+      return {
+        image: shot.png,
+        title: title ?? basename(markdownPath),
+        elements: shot.elements,
+        document: { kind: "document" as const, pages: shot.pages ?? 1 },
+      };
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  };
+
+  const loadSource = async ({ imagePath, markdownPath, url, width }: CreateReviewInput) => {
+    if ([imagePath, markdownPath, url].filter(Boolean).length > 1) {
+      throw new RedlineError("Give one of an image path, a markdown path or a url.");
+    }
+    if (markdownPath) {
+      return loadMarkdown(markdownPath);
+    }
     if (url) {
       if (width !== undefined && !(width > 0)) throw new RedlineError("width must be a positive number");
       const shot = await capture(url, width === undefined ? {} : { width }).catch((e: unknown) => {
@@ -49,7 +88,7 @@ export const createClient = (config: Pick<Config, "url" | "home">) => {
       });
       return { image: shot.png, title: shot.title || url, elements: shot.elements, url };
     }
-    if (!imagePath) throw new RedlineError("Give an image path or a url.");
+    if (!imagePath) throw new RedlineError("Give an image path, a markdown path or a url.");
     const file = Bun.file(resolve(imagePath));
     if (!(await file.exists())) throw new RedlineError(`Image not found: ${imagePath}`);
     return { image: new Uint8Array(await file.arrayBuffer()), title: basename(imagePath) };
@@ -68,7 +107,8 @@ export const createClient = (config: Pick<Config, "url" | "home">) => {
         ...(input.branch !== undefined ? { branch: input.branch } : {}),
         ...(input.link !== undefined ? { link: input.link } : {}),
         image: Buffer.from(source.image).toString("base64"),
-        ...("elements" in source ? { elements: source.elements, url: source.url } : {}),
+        ...("document" in source ? source.document : {}),
+        ...("elements" in source ? { elements: source.elements, ...("url" in source ? { url: source.url } : {}) } : {}),
       }),
     });
     if (!res.ok) throw new RedlineError(`Request failed: ${await errorText(res)}`);

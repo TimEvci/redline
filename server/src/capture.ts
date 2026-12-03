@@ -1,15 +1,15 @@
 import { chromium } from "playwright-core";
 import type { Element as PageElement } from "./types.ts";
 
-export type CaptureOptions = { width?: number; scale?: number };
-export type Capture = { png: Uint8Array; elements: PageElement[]; title: string };
+export type CaptureOptions = { width?: number; scale?: number; sourceFile?: string };
+export type Capture = { png: Uint8Array; elements: PageElement[]; title: string; pages?: number };
 
 const NETWORK_IDLE_CAP_MS = 15_000;
 const ELEMENTS_CAP = 3000;
 
 const MISSING_BROWSER = "Chromium not found. Run: bunx playwright install chromium";
 
-const collectElements = ({ scale, cap }: { scale: number; cap: number }): PageElement[] => {
+const collectElements = ({ scale, cap, file }: { scale: number; cap: number; file: string }): PageElement[] => {
   const MEANINGFUL =
     "a,button,input,select,textarea,label,img,svg[role],h1,h2,h3,h4,h5,h6,p,li,td,th,[role],[aria-label],[data-testid]";
   const SKIP = new Set(["HTML", "BODY", "HEAD", "SCRIPT", "STYLE", "NOSCRIPT", "META", "LINK", "TITLE"]);
@@ -83,7 +83,13 @@ const collectElements = ({ scale, cap }: { scale: number; cap: number }): PageEl
     if (!el.matches(MEANINGFUL) && !hasOwnText(el)) continue;
     const rect = el.getBoundingClientRect();
     if (!isVisible(el, rect)) continue;
+    const block = el.closest("[data-line-start]");
+    const lineStart = Number(block?.getAttribute("data-line-start"));
+    const lineEnd = Number(block?.getAttribute("data-line-end"));
     out.push({
+      ...(block && Number.isInteger(lineStart) && Number.isInteger(lineEnd)
+        ? { source: { file, lineStart, lineEnd } }
+        : {}),
       selector: selectorOf(el),
       role: roleOf(el),
       text: textOf(el),
@@ -112,9 +118,10 @@ export const capture = async (url: string, opts: CaptureOptions = {}): Promise<C
     await page.goto(url, { waitUntil: "load" });
     await page.waitForLoadState("networkidle", { timeout: NETWORK_IDLE_CAP_MS }).catch(() => undefined);
     const title = await page.title();
-    const elements = await page.evaluate(collectElements, { scale, cap: ELEMENTS_CAP });
+    const elements = await page.evaluate(collectElements, { scale, cap: ELEMENTS_CAP, file: opts.sourceFile ?? "" });
     const png = await page.screenshot({ fullPage: true, type: "png" });
-    return { png: new Uint8Array(png), elements, title };
+    const sheets = await page.locator(".sheet").count();
+    return { png: new Uint8Array(png), elements, title, ...(sheets > 0 ? { pages: sheets } : {}) };
   } finally {
     await browser.close();
   }

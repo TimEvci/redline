@@ -25,7 +25,7 @@ This call blocks until the human sends. It can take many minutes. If it times ou
 
 Pass link when you have a URL back to your conversation, so the human can jump to it.
 
-Give exactly one of image_path or url. Prefer url for a web page. Redline opens the page in a headless browser, takes a full-page screenshot and maps each mark to the DOM elements under it. Use image_path for anything else.
+Give exactly one of image_path, url or markdown_path. Prefer markdown_path for plans and specs: Redline renders the Markdown file, and each step maps to source lines such as plan.md:14-18. Prefer url for a web page. Redline opens the page in a headless browser, takes a full-page screenshot and maps each mark to the DOM elements under it. Use image_path for anything else.
 
 How to read the result:
 - The image shows the human's drawing on top of your image. Read their handwriting from the image.
@@ -34,7 +34,7 @@ How to read the result:
 - An arrow means move this.
 - The text lists steps in the order the reviewer made them: "Step 1", "Step 2" and so on. A step is one mark plus what the reviewer said, or only what they said. Work through them in that order.
 - A "voice" step has no mark. It is what the reviewer said between marks. Treat it as an instruction at that point in the order.
-- A "mark" step lists the page elements it covers, best match first, as selector, role, text and score. Elements only appear for url captures.
+- A "mark" step lists the page elements it covers, best match first, as selector, role, text and score. Elements only appear for url and markdown_path reviews. For markdown_path, each element line starts with file:lines, the source lines to edit.
 - The reviewer may speak while they draw. What they said appears as "said:" lines under the step. Spoken words explain the marks.
 - The speech is a raw on-device transcript. It often mishears code words, names and selectors. Clean it up from context: the page elements under the step, names in the code and files you work on, and the text in the image. Before you act, restate your reading of each step in one line, so the reviewer can catch a wrong guess.
 - Legacy: older app versions had a right margin for notes. A "margin" step is a note written there, and a circled number points to the margin note with that number.
@@ -52,7 +52,8 @@ const describeMark = (mark: Mark) => {
       : `Step ${mark.step}: ${mark.kind}, bbox ${rect(mark.bbox)}, ${mark.strokeIds.length} stroke(s)`,
   ];
   for (const e of mark.elements.slice(0, TOP_ELEMENTS)) {
-    lines.push(`  - ${e.selector} (${e.role}) "${e.text}" score ${e.score.toFixed(2)}`);
+    const where = e.source ? `${e.source.file}:${e.source.lineStart}\u2013${e.source.lineEnd}` : e.selector;
+    lines.push(`  - ${where} (${e.role}) "${e.text}" score ${e.score.toFixed(2)}`);
   }
   for (const said of mark.speech) lines.push(`  said: "${said}"`);
   return lines.join("\n");
@@ -141,6 +142,10 @@ export const startMcp = async (config: Config) => {
       inputSchema: {
         image_path: z.string().optional().describe("Path to a PNG or JPEG file on this machine."),
         url: z.string().optional().describe("A web page URL. Redline captures it and maps marks to DOM elements."),
+        markdown_path: z
+          .string()
+          .optional()
+          .describe("Path to a Markdown file. Redline renders it and maps marks to source lines."),
         title: z.string().describe("Short title the human sees in their inbox."),
         note: z.string().optional().describe("What you want the human to look at."),
         project: z.string().optional().describe("Project name. Default: the git repo or folder name of this process."),
@@ -157,7 +162,9 @@ export const startMcp = async (config: Config) => {
     },
     (args, extra) =>
       guarded(async () => {
-        if (!args.image_path === !args.url) return toolError("Give exactly one of image_path or url.");
+        if ([args.image_path, args.url, args.markdown_path].filter(Boolean).length !== 1) {
+          return toolError("Give exactly one of image_path, url or markdown_path.");
+        }
         const origin = resolveOrigin({
           cwd: process.cwd(),
           env: process.env,
@@ -170,7 +177,11 @@ export const startMcp = async (config: Config) => {
           },
         });
         const item = await client.createReview({
-          ...(args.url ? { url: args.url } : { imagePath: args.image_path }),
+          ...(args.url
+            ? { url: args.url }
+            : args.markdown_path
+              ? { markdownPath: args.markdown_path }
+              : { imagePath: args.image_path }),
           title: args.title,
           ...(args.note ? { note: args.note } : {}),
           ...origin,
