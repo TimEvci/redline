@@ -9,21 +9,166 @@ struct ReviewView: View {
         let send: (ReviewBody) -> Void
     }
 
+    private static let panelWidth: CGFloat = 300
+    private static let smallDetent = PresentationDetent.height(232)
+
     let item: Item
     var demo: Demo?
 
     @Environment(AppModel.self) private var app
     @Environment(\.openURL) private var openURL
+    @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var canvas = CanvasModel()
+    @State private var steps: StepsModel
+    @State private var replay = ReplayModel()
     @State private var image: UIImage?
     @State private var loadError: String?
     @State private var sending = false
     @State private var sendError: String?
     @State private var voice = VoiceNotes()
+    @State private var resay = VoiceNotes()
+    @State private var resayingID: UUID?
+    @State private var resayFinishing = false
+    @State private var panelOpen: Bool
+    @State private var detent = Self.smallDetent
+    @State private var stepToast: Toast?
+    @State private var toastTask: Task<Void, Never>?
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    init(item: Item, demo: Demo? = nil) {
+        self.item = item
+        self.demo = demo
+        _steps = State(initialValue: (item.isDone ? ReplayArchive.model(for: item.id) : nil) ?? StepsModel())
+        _panelOpen = State(initialValue: UIDevice.current.userInterfaceIdiom == .pad)
+    }
+
+    private var sidePanel: Bool { UIDevice.current.userInterfaceIdiom == .pad && sizeClass == .regular }
+
+    private var hasPanel: Bool { item.isDone ? !steps.steps.isEmpty : true }
+
+    private var showSide: Bool { hasPanel && sidePanel && panelOpen }
+
+    private var activeVoice: VoiceNotes { resayingID == nil ? voice : resay }
+
+    private var voiceAlert: VoiceAlert? { voice.alert ?? resay.alert }
+
     var body: some View {
+        HStack(spacing: 0) {
+            stage
+            if showSide {
+                Rectangle().fill(Theme.separator).frame(width: 1).ignoresSafeArea(edges: .bottom)
+                panel(compact: false)
+                    .frame(width: Self.panelWidth)
+                    .transition(reduceMotion ? .opacity : .move(edge: .trailing).combined(with: .opacity))
+            }
+        }
+        .background(Theme.surfaceSunken.ignoresSafeArea())
+        .animation(reduceMotion ? .easeOut(duration: 0.15) : .snappy(duration: 0.2), value: showSide)
+        .animation(.easeOut(duration: 0.2), value: canvas.zoom.isOffFit)
+        .animation(.easeOut(duration: 0.2), value: voice.phase)
+        .animation(.easeOut(duration: 0.2), value: resay.phase)
+        .animation(.easeOut(duration: 0.2), value: replay.caption)
+        .onChange(of: voice.spoken) { _, spoken in
+            canvas.speech = spoken
+            refreshSteps()
+        }
+        .onChange(of: canvas.revision) {
+            if replay.mode != .off { replay.stop() }
+            steps.selectedID = nil
+            refreshSteps()
+        }
+        .onChange(of: steps.selectedID) { applyHighlight() }
+        .onChange(of: replay.mode) { _, mode in
+            if mode != .off { steps.selectedID = nil }
+        }
+        .onChange(of: resay.phase) { _, phase in
+            if phase == .idle, resayingID != nil, !resayFinishing { resayingID = nil }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            guard phase != .active else { return }
+            replay.stop()
+            Task {
+                await voice.stop()
+                await resay.stop()
+            }
+        }
+        .onDisappear {
+            replay.stop()
+            voice.discard()
+            resay.discard()
+            toastTask?.cancel()
+        }
+        .navigationBarTitleDisplayMode(.inline)
+        .navigationBarBackButtonHidden(true)
+        .background(SwipeBackEnabler())
+        .toolbar {
+            ToolbarItem(placement: .topBarLeading) {
+                Button { if let demo { demo.close() } else { app.selection = nil } } label: {
+                    HStack(spacing: Space.s4) {
+                        Image(systemName: "chevron.backward").fontWeight(.semibold)
+                        Text(demo == nil ? "Inbox" : "Back")
+                    }
+                }
+                .accessibilityLabel(demo == nil ? "Inbox" : "Back")
+            }
+            if item.isDone {
+                ToolbarItem(placement: .principal) { header }
+                if hasPanel { ToolbarItem(placement: .topBarTrailing) { panelToggle } }
+            }
+            if !item.isDone { reviewToolbar }
+        }
+        .sheet(isPresented: Binding(
+            get: { hasPanel && !sidePanel && panelOpen },
+            set: { if !$0 { panelOpen = false } }
+        )) {
+            panel(compact: detent == Self.smallDetent)
+                .presentationDetents([Self.smallDetent, .large], selection: $detent)
+                .presentationBackgroundInteraction(.enabled(upThrough: Self.smallDetent))
+                .presentationDragIndicator(.visible)
+                .presentationBackground(Theme.surface)
+        }
+        .alert(
+            "Couldn\u{2019}t send",
+            isPresented: Binding(get: { sendError != nil }, set: { if !$0 { sendError = nil } })
+        ) {
+            Button("Try again") { Task { await send() } }
+            Button("Keep editing", role: .cancel) {}
+        } message: {
+            Text(sendError ?? "")
+        }
+        .alert(
+            voiceAlert?.title ?? "",
+            isPresented: Binding(
+                get: { voiceAlert != nil },
+                set: { if !$0 { voice.alert = nil; resay.alert = nil } }
+            ),
+            presenting: voiceAlert
+        ) { alert in
+            if case .permission = alert {
+                Button("Open Settings") {
+                    if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+                }
+                Button("Not now", role: .cancel) {}
+            } else {
+                Button("OK", role: .cancel) {}
+            }
+        } message: { alert in
+            Text(alert.message)
+        }
+        .task {
+            replay.canvas = canvas
+            canvas.onBeginDrawing = { [steps] in steps.selectedID = nil }
+            canvas.onReplayTouch = { [replay] in replay.stop() }
+            await loadImage()
+            #if DEBUG
+            if app.debugPanel { panelOpen = true }
+            await autoSend()
+            #endif
+        }
+    }
+
+    private var stage: some View {
         ZStack(alignment: .topLeading) {
             Theme.surfaceSunken.ignoresSafeArea()
             content
@@ -32,6 +177,7 @@ struct ReviewView: View {
                     .padding(Space.s16)
             }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .overlay(alignment: .bottomLeading) {
             if image != nil, canvas.zoom.isOffFit {
                 Button { canvas.zoom.fit() } label: {
@@ -49,66 +195,40 @@ struct ReviewView: View {
             }
         }
         .overlay(alignment: .bottom) {
-            if voice.phase == .preparing || voice.phase == .listening {
-                VoiceCapsule(notes: voice)
+            if activeVoice.phase == .preparing || activeVoice.phase == .listening {
+                VoiceCapsule(notes: activeVoice)
+                    .padding(.bottom, Space.s48 * 2)
+                    .transition(.opacity)
+            } else if replay.mode != .off, let caption = replay.caption {
+                CaptionCapsule(text: caption)
+                    .id(caption)
                     .padding(.bottom, Space.s48 * 2)
                     .transition(.opacity)
             }
         }
-        .animation(.easeOut(duration: 0.2), value: canvas.zoom.isOffFit)
-        .animation(.easeOut(duration: 0.2), value: voice.phase)
-        .onChange(of: voice.spoken) { _, spoken in canvas.speech = spoken }
-        .onChange(of: scenePhase) { _, phase in
-            if phase != .active { Task { await voice.stop() } }
-        }
-        .onDisappear { voice.discard() }
-        .navigationBarTitleDisplayMode(.inline)
-        .navigationBarBackButtonHidden(true)
-        .background(SwipeBackEnabler())
-        .toolbar {
-            ToolbarItem(placement: .topBarLeading) {
-                Button { if let demo { demo.close() } else { app.selection = nil } } label: {
-                    HStack(spacing: Space.s4) {
-                        Image(systemName: "chevron.backward").fontWeight(.semibold)
-                        Text(demo == nil ? "Inbox" : "Back")
-                    }
-                }
-                .accessibilityLabel(demo == nil ? "Inbox" : "Back")
-            }
-            if item.isDone { ToolbarItem(placement: .principal) { header } }
-            if !item.isDone { reviewToolbar }
-        }
-        .alert(
-            "Couldn\u{2019}t send",
-            isPresented: Binding(get: { sendError != nil }, set: { if !$0 { sendError = nil } })
-        ) {
-            Button("Try again") { Task { await send() } }
-            Button("Keep editing", role: .cancel) {}
-        } message: {
-            Text(sendError ?? "")
-        }
-        .alert(
-            voice.alert?.title ?? "",
-            isPresented: Binding(get: { voice.alert != nil }, set: { if !$0 { voice.alert = nil } }),
-            presenting: voice.alert
-        ) { alert in
-            if case .permission = alert {
-                Button("Open Settings") {
-                    if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
-                }
-                Button("Not now", role: .cancel) {}
-            } else {
-                Button("OK", role: .cancel) {}
-            }
-        } message: { alert in
-            Text(alert.message)
-        }
-        .task {
-            await loadImage()
-            #if DEBUG
-            await autoSend()
-            #endif
-        }
+    }
+
+    private func panel(compact: Bool) -> some View {
+        StepsPanel(
+            steps: steps,
+            replay: replay,
+            editable: !item.isDone,
+            compact: compact,
+            resay: resayControl,
+            toast: stepToast,
+            onSelect: select,
+            onDelete: deleteStep
+        )
+    }
+
+    private var resayControl: ResayControl? {
+        guard voice.phase != .unavailable else { return nil }
+        return ResayControl(active: resayingID, busy: voice.phase != .idle || resayingID != nil, start: toggleResay)
+    }
+
+    private var panelToggle: some View {
+        Button { panelOpen.toggle() } label: { Image(systemName: "list.number") }
+            .accessibilityLabel(panelOpen ? "Hide steps" : "Show steps")
     }
 
     private var header: some View {
@@ -174,12 +294,13 @@ struct ReviewView: View {
             if voice.phase != .unavailable {
                 Button { voice.toggle() } label: { micIcon }
                     .accessibilityLabel(voice.phase == .listening ? "Stop voice notes" : voice.phase == .preparing ? "Cancel voice notes" : "Start voice notes")
-                    .disabled(sending)
+                    .disabled(sending || resayingID != nil)
             }
-            Button { Haptics.light(); canvas.undo() } label: { Image(systemName: "arrow.uturn.backward") }
+            panelToggle
+            Button { Haptics.light(); replay.stop(); canvas.undo() } label: { Image(systemName: "arrow.uturn.backward") }
                 .accessibilityLabel("Undo")
                 .disabled(!canvas.canUndo || sending)
-            Button { Haptics.light(); canvas.redo() } label: { Image(systemName: "arrow.uturn.forward") }
+            Button { Haptics.light(); replay.stop(); canvas.redo() } label: { Image(systemName: "arrow.uturn.forward") }
                 .accessibilityLabel("Redo")
                 .disabled(!canvas.canRedo || sending)
             Button { Task { await send() } } label: { Text("Send") }
@@ -203,6 +324,79 @@ struct ReviewView: View {
         }
     }
 
+    private func refreshSteps() {
+        guard !item.isDone else { return }
+        steps.update(drawing: canvas.canvas.drawing, speech: voice.spoken)
+        replay.load(steps.timeline)
+    }
+
+    private func select(_ id: UUID) {
+        if replay.mode != .off {
+            replay.seek(toStep: id)
+        } else {
+            Haptics.selection()
+            steps.selectedID = steps.selectedID == id ? nil : id
+        }
+    }
+
+    private func applyHighlight() {
+        guard let id = steps.selectedID, let step = steps.steps.first(where: { $0.id == id }) else {
+            canvas.clearHighlight()
+            return
+        }
+        let all = steps.drawing.strokes
+        let chosen = Set(step.strokeIndexes)
+        canvas.showHighlight(
+            selected: step.strokeIndexes.map { all[$0] },
+            others: all.indices.filter { !chosen.contains($0) }.map { all[$0] }
+        )
+        canvas.zoom.zoom(to: step.rect)
+    }
+
+    private func deleteStep(_ id: UUID) {
+        guard let step = steps.steps.first(where: { $0.id == id }) else { return }
+        replay.stop()
+        steps.selectedID = nil
+        steps.dismiss(step)
+        canvas.replaceDrawing(steps.drawing(without: step), actionName: CanvasModel.deleteActionName)
+        Haptics.light()
+        showStepToast("Deleted step \(step.number)")
+    }
+
+    private func showStepToast(_ message: String) {
+        toastTask?.cancel()
+        stepToast = Toast(message: message, actionTitle: "Undo") { [canvas] in
+            if canvas.canUndoDeletion { canvas.undo() }
+            stepToast = nil
+            Haptics.light()
+        }
+        toastTask = Task {
+            try? await Task.sleep(for: .seconds(4))
+            guard !Task.isCancelled else { return }
+            stepToast = nil
+        }
+    }
+
+    private func toggleResay(_ id: UUID) {
+        if resayingID == id {
+            Task { await finishResay(id) }
+        } else if resayingID == nil, voice.phase == .idle {
+            replay.stop()
+            resayingID = id
+            resay.toggle()
+        }
+    }
+
+    private func finishResay(_ id: UUID) async {
+        resayFinishing = true
+        await resay.stop()
+        let lines = resay.spoken.sorted { $0.start < $1.start }.map(\.text)
+        resay.discard()
+        resayingID = nil
+        resayFinishing = false
+        if !lines.isEmpty { steps.setLines(lines, for: id) }
+    }
+
     private func loadImage() async {
         loadError = nil
         if demo != nil {
@@ -210,16 +404,26 @@ struct ReviewView: View {
                 loadError = "The sample image is missing."
                 return
             }
-            image = Composer.normalized(sample)
+            show(Composer.normalized(sample))
             return
         }
         do {
-            let data = item.isDone ? try await app.api.annotated(item) : try await app.api.image(item)
+            let replayable = item.isDone && !steps.steps.isEmpty
+            let data = item.isDone && !replayable ? try await app.api.annotated(item) : try await app.api.image(item)
             guard let decoded = UIImage(data: data) else { throw ApiError(message: "The image is unreadable.") }
-            image = Composer.normalized(decoded)
+            show(Composer.normalized(decoded))
         } catch {
             loadError = Plain.message(error)
         }
+    }
+
+    private func show(_ loaded: UIImage) {
+        image = loaded
+        steps.configure(pixelWidth: loaded.size.width)
+        guard item.isDone, !steps.steps.isEmpty else { return }
+        canvas.canvas.drawing = steps.drawing
+        canvas.refresh()
+        replay.load(steps.timeline)
     }
 
     private func send() async {
@@ -227,11 +431,16 @@ struct ReviewView: View {
         sending = true
         defer { sending = false }
         do {
+            replay.stop()
             await voice.stop(haptic: false)
-            let body = try Composer.body(image: image, drawing: canvas.canvas.drawing, speech: voice.speech)
+            refreshSteps()
+            let body = try Composer.body(image: image, drawing: canvas.canvas.drawing, speech: voice.speech, plan: steps.plan())
             #if DEBUG
             if let json = try? JSONEncoder().encode(body.speech) {
                 Logger(subsystem: "dev.tevci.redline", category: "voice").debug("speech: \(String(decoding: json, as: UTF8.self))")
+            }
+            if let json = try? JSONEncoder().encode(body.steps) {
+                Logger(subsystem: "dev.tevci.redline", category: "voice").debug("steps: \(String(decoding: json, as: UTF8.self))")
             }
             #endif
             if let demo {
@@ -240,6 +449,7 @@ struct ReviewView: View {
                 return
             }
             try await app.api.send(item.id, body: body)
+            ReplayArchive.keep(steps, for: item.id)
             await app.sendSucceeded()
         } catch {
             Haptics.error()
@@ -255,7 +465,7 @@ struct ReviewView: View {
             let controls = points.enumerated().map { i, point in
                 PKStrokePoint(
                     location: point,
-                    timeOffset: Double(i) * 0.01,
+                    timeOffset: Double(i) * 0.03,
                     size: CGSize(width: 4, height: 4),
                     opacity: 1, force: 1, azimuth: 0, altitude: .pi / 2
                 )
@@ -285,16 +495,30 @@ struct ReviewView: View {
         if demo != nil {
             canvas.canvas.drawing = PKDrawing(strokes: [
                 ellipse(center: CGPoint(x: size.width * 0.27, y: size.height * 0.4), rx: size.width * 0.22, ry: size.height * 0.11, at: first),
-                line(CGPoint(x: size.width + 30, y: 120), CGPoint(x: size.width + 260, y: 150), at: now),
-                line(CGPoint(x: size.width + 30, y: 170), CGPoint(x: size.width + 200, y: 190), at: now),
+                line(CGPoint(x: size.width * 0.58, y: size.height * 0.62), CGPoint(x: size.width * 0.9, y: size.height * 0.72), at: now),
+                line(CGPoint(x: size.width * 0.9, y: size.height * 0.62), CGPoint(x: size.width * 0.58, y: size.height * 0.72), at: now.addingTimeInterval(1)),
             ])
         } else {
             canvas.canvas.drawing = PKDrawing(strokes: [
                 line(CGPoint(x: size.width * 0.1, y: size.height * 0.2), CGPoint(x: size.width * 0.5, y: size.height * 0.3), at: first),
-                line(CGPoint(x: size.width + 20, y: 40), CGPoint(x: size.width + 200, y: 120), at: now),
+                line(CGPoint(x: size.width * 0.3, y: size.height * 0.7), CGPoint(x: size.width * 0.7, y: size.height * 0.75), at: now),
             ])
         }
         canvas.refresh()
+        if app.debugReplay {
+            Task {
+                try? await Task.sleep(for: .seconds(1))
+                refreshSteps()
+                replay.play()
+            }
+        }
+        if app.debugHighlight > 0 {
+            Task {
+                try? await Task.sleep(for: .milliseconds(500))
+                refreshSteps()
+                if app.debugHighlight <= steps.steps.count { steps.selectedID = steps.steps[app.debugHighlight - 1].id }
+            }
+        }
         try? await Task.sleep(for: .seconds(app.debugAutoSendDelay > 0 ? app.debugAutoSendDelay : 2))
         await send()
     }

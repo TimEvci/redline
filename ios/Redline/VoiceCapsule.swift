@@ -50,3 +50,25 @@ struct VoiceCapsule: View {
         }
     }
 }
+
+struct CaptionCapsule: View {
+    let text: String
+
+    var body: some View {
+        Text(text)
+            .font(.footnote)
+            .foregroundStyle(Theme.text)
+            .multilineTextAlignment(.center)
+            .lineLimit(2)
+            .padding(.horizontal, Space.s16)
+            .padding(.vertical, Space.s8)
+            .frame(minHeight: 36)
+            .background(Theme.surface, in: Capsule())
+            .overlay(Capsule().stroke(Theme.separator, lineWidth: 1))
+            .shadow(color: .black.opacity(0.12), radius: 12, y: 4)
+            .frame(maxWidth: 420)
+            .padding(.horizontal, Space.s16)
+            .allowsHitTesting(false)
+            .accessibilityLabel("Caption: \(text)")
+    }
+}

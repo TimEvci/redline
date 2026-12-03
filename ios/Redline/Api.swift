@@ -57,6 +57,8 @@ struct ReviewBody: Codable, Sendable {
     let canvasSize: Size
     let strokes: [Stroke]
     let speech: [SpeechSegment]?
+    let steps: [StepBody]?
+    let notes: [String]?
 }
 
 struct Mark: Codable, Sendable {

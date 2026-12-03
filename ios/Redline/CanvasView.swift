@@ -12,6 +12,21 @@ final class ZoomModel {
         guard let scroll else { return }
         scroll.setZoomScale(scroll.minimumZoomScale, animated: true)
     }
+
+    func zoom(to rect: CGRect) {
+        guard let scroll, let content = scroll.delegate?.viewForZooming?(in: scroll)?.bounds else { return }
+        let minimum = CGSize(width: content.width * 0.3, height: content.height * 0.3)
+        var target = rect.insetBy(dx: -48, dy: -48)
+        if target.width < minimum.width { target = target.insetBy(dx: (target.width - minimum.width) / 2, dy: 0) }
+        if target.height < minimum.height { target = target.insetBy(dx: 0, dy: (target.height - minimum.height) / 2) }
+        scroll.zoom(to: target.intersection(content), animated: true)
+    }
+}
+
+enum OverlayMode {
+    case none
+    case highlight
+    case replay
 }
 
 @MainActor
@@ -22,13 +37,22 @@ final class CanvasModel {
     private(set) var hasDrawing = false
     private(set) var canUndo = false
     private(set) var canRedo = false
+    private(set) var revision = 0
     @ObservationIgnored weak var badgeHost: UIView?
     @ObservationIgnored private var badges: [UIView] = []
+    @ObservationIgnored private var badgesHidden = false
+    @ObservationIgnored var overlay: OverlayLayer?
+    @ObservationIgnored var catcher: PencilCatcher?
+    @ObservationIgnored private(set) var overlayMode = OverlayMode.none
+    @ObservationIgnored var editable = true
+    @ObservationIgnored var onBeginDrawing: (() -> Void)?
+    @ObservationIgnored var onReplayTouch: (() -> Void)?
     @ObservationIgnored var speech: [SpokenSegment] = [] {
         didSet { layoutBadges() }
     }
 
     func refresh() {
+        revision += 1
         hasDrawing = !canvas.drawing.strokes.isEmpty
         canUndo = canvas.undoManager?.canUndo ?? false
         canRedo = canvas.undoManager?.canRedo ?? false
@@ -58,6 +82,7 @@ final class CanvasModel {
             badge.layer.borderWidth = 1
             badge.layer.borderColor = Theme.separatorUI.resolvedColor(with: host.traitCollection).cgColor
             badge.isUserInteractionEnabled = false
+            badge.isHidden = badgesHidden
             badge.isAccessibilityElement = false
             let icon = UIImageView(image: UIImage(
                 systemName: "bubble.left.fill",
@@ -74,6 +99,149 @@ final class CanvasModel {
 
     func undo() { canvas.undoManager?.undo(); refresh() }
     func redo() { canvas.undoManager?.redo(); refresh() }
+
+    var canUndoDeletion: Bool {
+        canvas.undoManager?.canUndo == true && canvas.undoManager?.undoActionName == Self.deleteActionName
+    }
+
+    static let deleteActionName = "Delete Step"
+
+    func replaceDrawing(_ drawing: PKDrawing, actionName: String) {
+        Self.swap(canvas, to: drawing, actionName: actionName)
+    }
+
+    private static func swap(_ canvas: PKCanvasView, to drawing: PKDrawing, actionName: String) {
+        let previous = canvas.drawing
+        canvas.drawing = drawing
+        canvas.undoManager?.registerUndo(withTarget: canvas) { target in
+            MainActor.assumeIsolated { swap(target, to: previous, actionName: actionName) }
+        }
+        canvas.undoManager?.setActionName(actionName)
+        canvas.delegate?.canvasViewDrawingDidChange?(canvas)
+    }
+
+    func showHighlight(selected: [PKStroke], others: [PKStroke]) {
+        guard overlayMode != .replay else { return }
+        overlay?.showHighlight(selected: selected, others: others)
+        overlayMode = .highlight
+    }
+
+    func clearHighlight() {
+        guard overlayMode == .highlight else { return }
+        overlay?.hide()
+        overlayMode = .none
+    }
+
+    func beginReplay() {
+        overlay?.hide()
+        overlayMode = .replay
+        canvas.isUserInteractionEnabled = false
+        catcher?.isUserInteractionEnabled = true
+        setBadgesHidden(true)
+    }
+
+    func showReplay(_ frame: ReplayFrame, in timeline: ReplayTimeline) {
+        guard overlayMode == .replay else { return }
+        overlay?.showReplay(key: frame.completed, done: { timeline.strokes(at: frame.completed) }, partial: frame.partial)
+    }
+
+    func endReplay() {
+        guard overlayMode == .replay else { return }
+        overlay?.hide()
+        overlayMode = .none
+        canvas.isUserInteractionEnabled = editable
+        catcher?.isUserInteractionEnabled = false
+        setBadgesHidden(false)
+    }
+
+    private func setBadgesHidden(_ hidden: Bool) {
+        badgesHidden = hidden
+        badges.forEach { $0.isHidden = hidden }
+    }
+}
+
+@MainActor
+final class OverlayLayer: UIView {
+    private let page: UIImageView
+    private let back = PKCanvasView()
+    private let front = PKCanvasView()
+    private let trail = UIImageView()
+    private var backKey: [Int]?
+    var zoom: CGFloat = 1
+
+    init(image: UIImage, size: CGSize) {
+        page = UIImageView(image: image)
+        super.init(frame: CGRect(origin: .zero, size: size))
+        backgroundColor = Theme.paperUI
+        isUserInteractionEnabled = false
+        isHidden = true
+        page.frame = bounds
+        addSubview(page)
+        for canvas in [back, front] {
+            canvas.frame = bounds
+            canvas.backgroundColor = .clear
+            canvas.isOpaque = false
+            canvas.isScrollEnabled = false
+            canvas.isUserInteractionEnabled = false
+            addSubview(canvas)
+        }
+        trail.isUserInteractionEnabled = false
+        addSubview(trail)
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    func showHighlight(selected: [PKStroke], others: [PKStroke]) {
+        back.drawing = PKDrawing(strokes: others)
+        back.alpha = 0.25
+        backKey = nil
+        front.drawing = PKDrawing(strokes: selected)
+        trail.image = nil
+        isHidden = false
+    }
+
+    func showReplay(key: [Int], done: () -> [PKStroke], partial: [PKStroke]) {
+        if isHidden || key != backKey {
+            back.alpha = 1
+            back.drawing = PKDrawing(strokes: done())
+            front.drawing = PKDrawing()
+            backKey = key
+        }
+        if partial.isEmpty {
+            trail.image = nil
+        } else {
+            let drawing = PKDrawing(strokes: partial)
+            let rect = drawing.bounds.insetBy(dx: -4, dy: -4)
+            let scale = min(8, max(1, traitCollection.displayScale * zoom))
+            var rendered = UIImage()
+            UITraitCollection(userInterfaceStyle: .light).performAsCurrent {
+                rendered = drawing.image(from: rect, scale: scale)
+            }
+            trail.frame = rect
+            trail.image = rendered
+        }
+        isHidden = false
+    }
+
+    func hide() {
+        isHidden = true
+        trail.image = nil
+        back.drawing = PKDrawing()
+        front.drawing = PKDrawing()
+        backKey = nil
+    }
+}
+
+final class PencilCatcher: UIView {
+    var onPencil: (() -> Void)?
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+        if touches.contains(where: { $0.type == .pencil }) {
+            onPencil?()
+        } else {
+            super.touchesBegan(touches, with: event)
+        }
+    }
 }
 
 enum CanvasLayout {
@@ -82,11 +250,6 @@ enum CanvasLayout {
     static func imageSize(pixels: CGSize) -> CGSize {
         let k = scale(forPixelWidth: pixels.width)
         return CGSize(width: pixels.width / k, height: pixels.height / k)
-    }
-
-    static func contentSize(pixels: CGSize) -> CGSize {
-        let size = imageSize(pixels: pixels)
-        return CGSize(width: size.width * 1.4, height: size.height)
     }
 }
 
@@ -110,8 +273,7 @@ struct CanvasView: UIViewRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator(model: model) }
 
     func makeUIView(context: Context) -> ZoomScrollView {
-        let imageSize = CanvasLayout.imageSize(pixels: image.size)
-        let content = interactive ? CanvasLayout.contentSize(pixels: image.size) : imageSize
+        let content = CanvasLayout.imageSize(pixels: image.size)
         let scroll = ZoomScrollView()
         scroll.backgroundColor = Theme.surfaceSunkenUI
         scroll.delegate = context.coordinator
@@ -129,33 +291,33 @@ struct CanvasView: UIViewRepresentable {
         container.layer.shadowPath = UIBezierPath(rect: container.bounds).cgPath
 
         let imageView = UIImageView(image: image)
-        imageView.frame = CGRect(origin: .zero, size: imageSize)
+        imageView.frame = CGRect(origin: .zero, size: content)
         container.addSubview(imageView)
 
+        let canvas = model.canvas
+        canvas.frame = container.bounds
+        canvas.backgroundColor = .clear
+        canvas.isOpaque = false
+        canvas.isScrollEnabled = false
+        canvas.isUserInteractionEnabled = interactive
+        canvas.drawingPolicy = UIDevice.current.userInterfaceIdiom == .pad ? .pencilOnly : .anyInput
+        let pen = PKToolPickerInkingItem(type: .pen, color: Theme.light(Theme.accentUI), width: PKInkingTool.InkType.pen.validWidthRange.upperBound)
+        canvas.tool = pen.inkingTool
+        canvas.delegate = context.coordinator
+        container.addSubview(canvas)
+        model.badgeHost = container
+        model.editable = interactive
+
+        let overlay = OverlayLayer(image: image, size: content)
+        container.addSubview(overlay)
+        let catcher = PencilCatcher(frame: container.bounds)
+        catcher.isUserInteractionEnabled = false
+        catcher.onPencil = { [weak model] in model?.onReplayTouch?() }
+        container.addSubview(catcher)
+        model.overlay = overlay
+        model.catcher = catcher
+
         if interactive {
-            let margin = content.width - imageSize.width
-            let hairline = UIView(frame: CGRect(x: imageSize.width, y: 0, width: 1, height: content.height))
-            hairline.backgroundColor = Theme.light(Theme.separatorUI)
-            container.addSubview(hairline)
-            let label = UILabel()
-            label.text = "Notes"
-            label.font = .systemFont(ofSize: 15, weight: .medium)
-            label.textColor = Theme.light(Theme.textTertiaryUI).withAlphaComponent(0.7)
-            label.frame = CGRect(x: imageSize.width + 20, y: 16, width: margin - 40, height: 22)
-            container.addSubview(label)
-
-            let canvas = model.canvas
-            canvas.frame = container.bounds
-            canvas.backgroundColor = .clear
-            canvas.isOpaque = false
-            canvas.isScrollEnabled = false
-            canvas.drawingPolicy = UIDevice.current.userInterfaceIdiom == .pad ? .pencilOnly : .anyInput
-            let pen = PKToolPickerInkingItem(type: .pen, color: Theme.light(Theme.accentUI), width: PKInkingTool.InkType.pen.validWidthRange.upperBound)
-            canvas.tool = pen.inkingTool
-            canvas.delegate = context.coordinator
-            container.addSubview(canvas)
-            model.badgeHost = container
-
             let picker = PKToolPicker(toolItems: [
                 pen,
                 PKToolPickerInkingItem(type: .marker, color: .systemYellow),
@@ -214,9 +376,12 @@ struct CanvasView: UIViewRepresentable {
 
         func canvasViewDrawingDidChange(_ canvasView: PKCanvasView) { model.refresh() }
 
+        func canvasViewDidBeginUsingTool(_ canvasView: PKCanvasView) { model.onBeginDrawing?() }
+
         func scrollViewDidZoom(_ scrollView: UIScrollView) {
             center()
             publishFit()
+            model.overlay?.zoom = scrollView.zoomScale
         }
 
         func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }

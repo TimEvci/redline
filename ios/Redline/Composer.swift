@@ -12,10 +12,10 @@ enum Composer {
         }
     }
 
-    static func body(image: UIImage, drawing: PKDrawing, speech: [SpeechSegment]? = nil) throws -> ReviewBody {
+    static func body(image: UIImage, drawing: PKDrawing, speech: [SpeechSegment]? = nil, plan: SendPlan? = nil) throws -> ReviewBody {
         let pixels = image.size
         let k = CanvasLayout.scale(forPixelWidth: pixels.width)
-        let content = CanvasLayout.contentSize(pixels: pixels)
+        let content = CanvasLayout.imageSize(pixels: pixels)
         let rect = CGRect(origin: .zero, size: content)
 
         let format = UIGraphicsImageRendererFormat()
@@ -24,7 +24,7 @@ enum Composer {
         let rendered = UIGraphicsImageRenderer(size: content, format: format).image { ctx in
             Theme.paperUI.setFill()
             ctx.fill(rect)
-            image.draw(in: CGRect(origin: .zero, size: CanvasLayout.imageSize(pixels: pixels)))
+            image.draw(in: rect)
             var ink = UIImage()
             UITraitCollection(userInterfaceStyle: .light).performAsCurrent {
                 ink = drawing.image(from: rect, scale: k)
@@ -33,12 +33,14 @@ enum Composer {
         }
         guard let png = rendered.pngData() else { throw ApiError(message: "Could not encode the image.") }
 
-        let strokes = drawing.strokes.map { stroke -> Stroke in
+        let planned = plan.flatMap { $0.strokeIDs.count == drawing.strokes.count ? $0 : nil }
+        let ids = planned?.strokeIDs
+        let strokes = drawing.strokes.enumerated().map { index, stroke -> Stroke in
             let widths = stroke.path.map { Double($0.size.width) }
             let average = widths.isEmpty ? 0 : widths.reduce(0, +) / Double(widths.count)
             let b = stroke.renderBounds
             return Stroke(
-                id: UUID().uuidString,
+                id: (ids?[index] ?? UUID()).uuidString,
                 tool: stroke.ink.inkType.rawValue,
                 color: hex(stroke.ink.color),
                 width: average * Double(k),
@@ -51,7 +53,9 @@ enum Composer {
             imageSize: Size(w: pixels.width, h: pixels.height),
             canvasSize: Size(w: content.width * k, h: content.height * k),
             strokes: strokes,
-            speech: speech?.isEmpty == false ? speech : nil
+            speech: speech?.isEmpty == false ? speech : nil,
+            steps: planned.flatMap { $0.steps.isEmpty ? nil : $0.steps },
+            notes: planned.flatMap { $0.notes.isEmpty ? nil : $0.notes }
         )
     }
 

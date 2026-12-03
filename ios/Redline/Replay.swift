@@ -1,0 +1,291 @@
+import Observation
+import PencilKit
+import QuartzCore
+import UIKit
+
+enum ClockLabel {
+    static func text(_ seconds: TimeInterval) -> String {
+        let whole = max(0, Int(seconds.rounded(.down)))
+        return String(format: "%d:%02d", whole / 60, whole % 60)
+    }
+}
+
+struct ReplayClock {
+    private struct Span {
+        let start: Double
+        let end: Double
+        let replayStart: Double
+    }
+
+    private let spans: [Span]
+    private let maxGap: Double
+    let total: Double
+
+    init(intervals: [(start: Double, end: Double)], maxGap: Double = 2) {
+        self.maxGap = maxGap
+        var merged: [(start: Double, end: Double)] = []
+        for interval in intervals.sorted(by: { $0.start < $1.start }) {
+            if let last = merged.last, interval.start <= last.end {
+                merged[merged.count - 1].end = max(last.end, interval.end)
+            } else {
+                merged.append(interval)
+            }
+        }
+        var built: [Span] = []
+        var cursor = 0.0
+        for (n, interval) in merged.enumerated() {
+            if n > 0 { cursor += min(maxGap, interval.start - merged[n - 1].end) }
+            built.append(Span(start: interval.start, end: interval.end, replayStart: cursor))
+            cursor += interval.end - interval.start
+        }
+        spans = built
+        total = cursor
+    }
+
+    func replay(forReal real: Double) -> Double {
+        guard let i = spans.lastIndex(where: { $0.start <= real }) else { return 0 }
+        let span = spans[i]
+        if real <= span.end { return span.replayStart + (real - span.start) }
+        guard i + 1 < spans.count else { return total }
+        let gap = spans[i + 1].start - span.end
+        return span.replayStart + (span.end - span.start) + (real - span.end) / gap * min(maxGap, gap)
+    }
+
+    func real(forReplay replay: Double) -> Double {
+        guard let i = spans.lastIndex(where: { $0.replayStart <= replay }) else { return 0 }
+        let span = spans[i]
+        let length = span.end - span.start
+        if replay <= span.replayStart + length { return span.start + replay - span.replayStart }
+        guard i + 1 < spans.count else { return span.end }
+        let gap = spans[i + 1].start - span.end
+        let compressed = min(maxGap, gap)
+        guard compressed > 0 else { return spans[i + 1].start }
+        return span.end + (replay - span.replayStart - length) / compressed * gap
+    }
+}
+
+struct ReplayFrame {
+    let completed: [Int]
+    let partial: [PKStroke]
+    let caption: String?
+    let stepID: UUID?
+}
+
+struct ReplayTimeline {
+    private struct Item {
+        let stroke: PKStroke
+        let start: Double
+        let end: Double
+    }
+
+    private struct Caption {
+        let text: String
+        let start: Double
+        let end: Double
+    }
+
+    private static let captionTail = 0.5
+
+    let origin: Date?
+    let clock: ReplayClock
+    private let items: [Item]
+    private let captions: [Caption]
+    private let stepStarts: [(id: UUID, offset: Double)]
+
+    var total: Double { clock.total }
+
+    init(strokes: [PKStroke], infos: [(start: Date, end: Date)], steps: [Step], general: [GeneralNote]) {
+        let origin = infos.map(\.start).min()
+        self.origin = origin
+        guard let origin else {
+            items = []
+            captions = []
+            stepStarts = []
+            clock = ReplayClock(intervals: [])
+            return
+        }
+        func offset(_ date: Date) -> Double { max(0, date.timeIntervalSince(origin)) }
+        func clean(_ text: String) -> String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
+        let tail = Self.captionTail
+
+        items = strokes.indices
+            .sorted { (infos[$0].start, $0) < (infos[$1].start, $1) }
+            .map { Item(stroke: strokes[$0], start: offset(infos[$0].start), end: offset(infos[$0].end)) }
+
+        var found: [Caption] = []
+        for step in steps {
+            if step.edited {
+                let lines = step.lines.map(clean).filter { !$0.isEmpty }
+                guard !lines.isEmpty else { continue }
+                let from = offset(step.spoken.map(\.start).min() ?? step.start)
+                let to = offset(step.spoken.map(\.end).max() ?? step.end.addingTimeInterval(2))
+                let share = max(0.5, to - from) / Double(lines.count)
+                for (i, line) in lines.enumerated() {
+                    found.append(Caption(text: line, start: from + share * Double(i), end: from + share * Double(i + 1) + tail))
+                }
+            } else {
+                for (segment, line) in zip(step.spoken, step.lines) where !clean(line).isEmpty {
+                    found.append(Caption(text: clean(line), start: offset(segment.start), end: offset(segment.end) + tail))
+                }
+            }
+        }
+        for note in general where !clean(note.text).isEmpty {
+            found.append(Caption(text: clean(note.text), start: offset(note.segment.start), end: offset(note.segment.end) + tail))
+        }
+        captions = found.sorted { $0.start < $1.start }
+        stepStarts = steps.map { (id: $0.id, offset: offset($0.start)) }
+
+        let intervals = items.map { (start: $0.start, end: $0.end) } + captions.map { (start: $0.start, end: $0.end) }
+        clock = ReplayClock(intervals: intervals)
+    }
+
+    func strokes(at indexes: [Int]) -> [PKStroke] { indexes.map { items[$0].stroke } }
+
+    func replayTime(ofStep id: UUID) -> Double? {
+        stepStarts.first { $0.id == id }.map { clock.replay(forReal: $0.offset) }
+    }
+
+    func frame(at replay: Double) -> ReplayFrame {
+        let real = clock.real(forReplay: replay)
+        var completed: [Int] = []
+        var partial: [PKStroke] = []
+        for (i, item) in items.enumerated() {
+            if item.end <= real {
+                completed.append(i)
+            } else if item.start <= real, let cut = Self.slice(item.stroke, upTo: real - item.start) {
+                partial.append(cut)
+            }
+        }
+        return ReplayFrame(
+            completed: completed,
+            partial: partial,
+            caption: captions.last { $0.start <= real && real <= $0.end }?.text,
+            stepID: (stepStarts.last { $0.offset <= real } ?? stepStarts.first)?.id
+        )
+    }
+
+    private static func slice(_ stroke: PKStroke, upTo offset: Double) -> PKStroke? {
+        let points = stroke.path.filter { $0.timeOffset <= offset }
+        guard !points.isEmpty else { return nil }
+        let path = PKStrokePath(controlPoints: points, creationDate: stroke.path.creationDate)
+        return PKStroke(ink: stroke.ink, path: path, transform: stroke.transform, mask: stroke.mask)
+    }
+}
+
+@MainActor
+private final class DisplayLinkTarget: NSObject {
+    var onTick: ((CADisplayLink) -> Void)?
+
+    @objc func tick(_ link: CADisplayLink) { onTick?(link) }
+}
+
+@MainActor
+@Observable
+final class ReplayModel {
+    enum Mode { case off, playing, held }
+
+    private(set) var mode: Mode = .off
+    private(set) var playhead: Double = 0
+    private(set) var total: Double = 0
+    private(set) var available = false
+    private(set) var caption: String?
+    private(set) var currentStepID: UUID?
+
+    @ObservationIgnored weak var canvas: CanvasModel?
+    @ObservationIgnored private var timeline: ReplayTimeline?
+    @ObservationIgnored private var link: CADisplayLink?
+    @ObservationIgnored private let target = DisplayLinkTarget()
+    @ObservationIgnored private var lastTick: CFTimeInterval = 0
+    @ObservationIgnored private var resumeAfterScrub = false
+
+    func load(_ timeline: ReplayTimeline?) {
+        self.timeline = timeline
+        total = timeline?.total ?? 0
+        available = timeline != nil
+        playhead = min(playhead, total)
+        if timeline == nil { stop() } else if mode != .off { render() }
+    }
+
+    func toggle() {
+        if mode == .playing { stop() } else { play() }
+    }
+
+    func play() {
+        guard timeline != nil else { return }
+        if playhead >= total - 0.001 { playhead = 0 }
+        enter()
+        mode = .playing
+        startLink()
+        render()
+    }
+
+    func stop() {
+        stopLink()
+        guard mode != .off else { return }
+        mode = .off
+        caption = nil
+        currentStepID = nil
+        canvas?.endReplay()
+    }
+
+    func seek(to seconds: Double) {
+        guard timeline != nil else { return }
+        enter()
+        if mode == .off { mode = .held }
+        playhead = min(max(0, seconds), total)
+        render()
+    }
+
+    func seek(toStep id: UUID) {
+        guard let seconds = timeline?.replayTime(ofStep: id) else { return }
+        seek(to: seconds)
+    }
+
+    func scrub(began: Bool) {
+        if began {
+            resumeAfterScrub = mode == .playing
+            stopLink()
+            enter()
+            mode = .held
+        } else if resumeAfterScrub {
+            resumeAfterScrub = false
+            if playhead >= total - 0.001 { stop(); return }
+            mode = .playing
+            startLink()
+        }
+    }
+
+    private func enter() {
+        if mode == .off { canvas?.beginReplay() }
+    }
+
+    private func startLink() {
+        stopLink()
+        lastTick = CACurrentMediaTime()
+        target.onTick = { [weak self] link in self?.tick(link) }
+        let created = CADisplayLink(target: target, selector: #selector(DisplayLinkTarget.tick(_:)))
+        created.add(to: .main, forMode: .common)
+        link = created
+    }
+
+    private func stopLink() {
+        link?.invalidate()
+        link = nil
+    }
+
+    private func tick(_ link: CADisplayLink) {
+        let delta = min(0.1, max(0, link.timestamp - lastTick))
+        lastTick = link.timestamp
+        playhead = min(total, playhead + delta)
+        render()
+        if playhead >= total { stop() }
+    }
+
+    private func render() {
+        guard let timeline else { return }
+        let frame = timeline.frame(at: playhead)
+        canvas?.showReplay(frame, in: timeline)
+        if frame.caption != caption { caption = frame.caption }
+        if frame.stepID != currentStepID { currentStepID = frame.stepID }
+    }
+}

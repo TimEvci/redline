@@ -59,6 +59,9 @@ final class AppModel {
     let debugOpenItem = UserDefaults.standard.string(forKey: "RedlineDebugOpenItem")
     let debugOnboardingPage = UserDefaults.standard.integer(forKey: "RedlineDebugOnboardingPage")
     let debugSample = UserDefaults.standard.bool(forKey: "RedlineDebugSample")
+    let debugReplay = UserDefaults.standard.bool(forKey: "RedlineDebugReplay")
+    let debugPanel = UserDefaults.standard.bool(forKey: "RedlineDebugPanel")
+    let debugHighlight = UserDefaults.standard.integer(forKey: "RedlineDebugHighlight")
     let debugAllPermissions = UserDefaults.standard.bool(forKey: "RedlineDebugAllPermissions")
     let debugDisclosure = UserDefaults.standard.bool(forKey: "RedlineDebugDisclosure")
     private var debugOpened = false
