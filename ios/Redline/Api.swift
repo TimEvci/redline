@@ -63,10 +63,17 @@ struct Review: Codable, Sendable {
     let marks: [Mark]
 }
 
+struct DeviceBody: Codable, Sendable {
+    let token: String
+    let environment: String
+    let name: String
+}
+
 struct Health: Codable, Sendable {
     let ok: Bool
     let name: String
     let version: String
+    let push: Bool?
 }
 
 enum IsoDate {
@@ -142,6 +149,14 @@ struct Api: Sendable {
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.httpBody = try JSONEncoder().encode(body)
         return try JSONDecoder().decode(Review.self, from: try await perform(req, timeout: 60))
+    }
+
+    func registerDevice(token: String, environment: String, name: String) async throws {
+        var req = URLRequest(url: try url("/api/devices"))
+        req.httpMethod = "POST"
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.httpBody = try JSONEncoder().encode(DeviceBody(token: token, environment: environment, name: name))
+        _ = try await perform(req)
     }
 
     func delete(_ id: String) async throws {

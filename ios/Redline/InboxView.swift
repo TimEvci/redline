@@ -3,10 +3,21 @@ import SwiftUI
 struct InboxView: View {
     @Environment(AppModel.self) private var model
     @State private var showSettings = false
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         NavigationStack {
-            content
+            VStack(spacing: 0) {
+                if model.showPushCard {
+                    PushCard(turnOn: { Task { await model.enablePush() } }, notNow: { model.dismissPushCard() })
+                        .padding(.horizontal, Space.screen)
+                        .padding(.top, Space.s8)
+                        .padding(.bottom, Space.s12)
+                        .transition(.opacity)
+                }
+                content
+            }
+                .animation(.easeOut(duration: 0.2), value: model.showPushCard)
                 .frame(maxWidth: 720)
                 .frame(maxWidth: .infinity)
                 .background(Theme.surfaceSunken.ignoresSafeArea())
@@ -40,6 +51,10 @@ struct InboxView: View {
             )
         }
         .task(id: model.serverURL) { await model.poll() }
+        .task(id: model.serverURL) { await model.syncPush() }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { Task { await model.syncPush() } }
+        }
     }
 
     @ViewBuilder
@@ -105,6 +120,33 @@ struct InboxView: View {
                         .tint(Theme.danger)
                 }
         }
+    }
+}
+
+private struct PushCard: View {
+    let turnOn: () -> Void
+    let notNow: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Space.s12) {
+            VStack(alignment: .leading, spacing: Space.s4) {
+                Text("Know when a review waits")
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(Theme.text)
+                    .accessibilityAddTraits(.isHeader)
+                Text("Get a notification when an agent asks for your review.")
+                    .font(.subheadline)
+                    .foregroundStyle(Theme.textSecondary)
+            }
+            HStack(spacing: Space.s12) {
+                Button("Turn on", action: turnOn).buttonStyle(PrimaryButtonStyle())
+                Button("Not now", action: notNow).buttonStyle(SecondaryButtonStyle())
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(Space.s16)
+        .background(Theme.surface, in: RoundedRectangle.smooth(Radius.card))
+        .overlay(RoundedRectangle.smooth(Radius.card).stroke(Theme.separator, lineWidth: 1))
     }
 }
 

@@ -2,7 +2,9 @@ import SwiftUI
 
 @main
 struct RedlineApp: App {
-    @State private var model = AppModel()
+    @UIApplicationDelegateAdaptor(AppDelegate.self) private var delegate
+
+    private var model: AppModel { delegate.model }
 
     init() {
         NavigationStyle.install()

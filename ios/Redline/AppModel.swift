@@ -1,6 +1,9 @@
 import Foundation
 import Observation
+import OSLog
 import SwiftUI
+import UIKit
+import UserNotifications
 
 enum LoadState: Equatable {
     case loading
@@ -20,12 +23,20 @@ final class AppModel {
             items = []
             selection = nil
             state = .loading
+            pushAvailable = false
+            Task { await postDevice() }
         }
     }
     private(set) var items: [Item] = []
     private(set) var state: LoadState = .loading
     private(set) var toast: Toast?
     var selection: Item.ID?
+    private(set) var pushAvailable = false
+    private(set) var authorization: UNAuthorizationStatus = .notDetermined
+    private(set) var pushCardDismissed = UserDefaults.standard.bool(forKey: "pushCardDismissed")
+
+    @ObservationIgnored private var deviceToken: String?
+    @ObservationIgnored private let log = Logger(subsystem: "dev.tevci.redline", category: "push")
 
     private var hidden: Set<String> = []
     @ObservationIgnored private var pendingDeletes: [String: Task<Void, Never>] = [:]
@@ -37,6 +48,8 @@ final class AppModel {
     let debugLoadDelay = UserDefaults.standard.double(forKey: "RedlineDebugLoadDelay")
     let debugOpenDone = UserDefaults.standard.bool(forKey: "RedlineDebugOpenDone")
     let debugSetupURL = UserDefaults.standard.string(forKey: "RedlineDebugSetupURL")
+    let debugOpenItem = UserDefaults.standard.string(forKey: "RedlineDebugOpenItem")
+    private var debugOpened = false
     private var autoOpened = false
     private var loadDelayed = false
     #endif
@@ -93,12 +106,76 @@ final class AppModel {
                     selection = first.id
                 }
             }
+            if !debugOpened, let id = debugOpenItem {
+                debugOpened = true
+                Task { await open(itemId: id) }
+            }
             #endif
         } catch is CancellationError {
             return
         } catch {
             guard requested == serverURL else { return }
             state = .failed(Plain.message(error))
+        }
+    }
+
+    var showPushCard: Bool {
+        pushAvailable && authorization == .notDetermined && !pushCardDismissed
+    }
+
+    var pushEnabled: Bool {
+        authorization == .authorized || authorization == .provisional || authorization == .ephemeral
+    }
+
+    func syncPush(register: Bool = false) async {
+        let settings = await UNUserNotificationCenter.current().notificationSettings()
+        authorization = settings.authorizationStatus
+        if register, pushEnabled { UIApplication.shared.registerForRemoteNotifications() }
+        guard !serverURL.isEmpty else { return }
+        let requested = serverURL
+        let available = (try? await api.health().push) ?? false
+        if requested == serverURL { pushAvailable = available }
+    }
+
+    func enablePush() async {
+        do {
+            _ = try await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])
+        } catch {
+            log.error("Authorization request failed: \(error.localizedDescription)")
+        }
+        await syncPush(register: true)
+    }
+
+    func dismissPushCard() {
+        UserDefaults.standard.set(true, forKey: "pushCardDismissed")
+        pushCardDismissed = true
+    }
+
+    func didRegister(token: Data) async {
+        deviceToken = token.map { String(format: "%02x", $0) }.joined()
+        await postDevice()
+    }
+
+    func postDevice() async {
+        guard let token = deviceToken, !serverURL.isEmpty else { return }
+        #if DEBUG
+        let environment = "sandbox"
+        #else
+        let environment = "production"
+        #endif
+        do {
+            try await api.registerDevice(token: token, environment: environment, name: UIDevice.current.name)
+        } catch {
+            log.error("Device registration failed: \(error.localizedDescription)")
+        }
+    }
+
+    func open(itemId: String) async {
+        await refresh()
+        if items.contains(where: { $0.id == itemId }) {
+            selection = itemId
+        } else {
+            show("That review is no longer here.")
         }
     }
 

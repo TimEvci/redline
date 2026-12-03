@@ -30,6 +30,7 @@ struct SetupView: View {
                 VStack(alignment: .leading, spacing: Space.s24) {
                     header
                     LabeledField(label: "Server address", placeholder: "https://mac.example.ts.net/redline", text: $url)
+                    if onCancel != nil { NotificationsRow() }
                     VStack(alignment: .leading, spacing: Space.s12) {
                         Button { Task { await runTest() } } label: { Text("Test connection") }
                             .buttonStyle(SecondaryButtonStyle(fullWidth: true))
@@ -133,6 +134,43 @@ struct SetupView: View {
         } catch {
             guard candidate == trimmed else { return }
             test = .failure(Plain.message(error))
+        }
+    }
+}
+
+private struct NotificationsRow: View {
+    @Environment(AppModel.self) private var model
+
+    private var status: (text: String, color: Color) {
+        if !model.pushAvailable { return ("Not available on this server", Theme.textTertiary) }
+        if model.pushEnabled { return ("On", Theme.success) }
+        return ("Off", Theme.textTertiary)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Space.s8) {
+            Text("Notifications")
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(Theme.textSecondary)
+            HStack(spacing: Space.s12) {
+                StatusLabel(text: status.text, color: status.color)
+                    .font(.body)
+                    .foregroundStyle(Theme.text)
+                Spacer(minLength: 0)
+                if model.pushAvailable, model.authorization == .denied {
+                    Button("Open Settings") {
+                        if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+                    }
+                    .font(.subheadline.weight(.semibold))
+                } else if model.pushAvailable, model.authorization == .notDetermined {
+                    Button("Turn on") { Task { await model.enablePush() } }
+                        .font(.subheadline.weight(.semibold))
+                }
+            }
+            .padding(Space.s12)
+            .frame(minHeight: 48)
+            .background(Theme.surface, in: RoundedRectangle.smooth(Radius.field))
+            .overlay(RoundedRectangle.smooth(Radius.field).stroke(Theme.separator, lineWidth: 1))
         }
     }
 }
