@@ -165,30 +165,34 @@ test("request_review with a url maps marks to page elements", async () => {
   expect(text).toContain('"Save"');
 }, 70_000);
 
-test.skipIf(!Bun.which("sips"))("request_review downscales an annotated image with a side over 7000 px", async () => {
-  const wide = makePng(7001, 8);
-  const widePath = join(home, "wide.png");
-  writeFileSync(widePath, wide);
-  const call = client.callTool({
-    name: "request_review",
-    arguments: { image_path: widePath, title: "Wide", timeout_s: 30 },
-  });
-  const item = await waitForPending("Wide");
-  const res = await fetch(`${url}/api/items/${item.id}/review`, {
-    method: "POST",
-    body: JSON.stringify({
-      annotatedPng: wide.toString("base64"),
-      imageSize: item.imageSize,
-      canvasSize: { w: 200, h: 200 },
-      strokes: [stroke("a", { x: 20, y: 0, w: 60, h: 8 })],
-    }),
-  });
-  expect(res.status).toBe(200);
-  const result = await call;
-  const preview = join(home, "items", item.id, "annotated-preview.png");
-  expect(existsSync(preview)).toBe(true);
-  expect(textOf(result)).toContain(preview);
-  const image = contentOf(result).find((c) => c.type === "image");
-  const bytes = new Uint8Array(Buffer.from(image?.data ?? "", "base64"));
-  expect(readImageInfo(bytes)?.size.w).toBe(2000);
-}, 40_000);
+test.skipIf(!Bun.which("sips"))(
+  "request_review downscales an annotated image with a side over 7000 px",
+  async () => {
+    const wide = makePng(7001, 8);
+    const widePath = join(home, "wide.png");
+    writeFileSync(widePath, wide);
+    const call = client.callTool({
+      name: "request_review",
+      arguments: { image_path: widePath, title: "Wide", timeout_s: 30 },
+    });
+    const item = await waitForPending("Wide");
+    const res = await fetch(`${url}/api/items/${item.id}/review`, {
+      method: "POST",
+      body: JSON.stringify({
+        annotatedPng: wide.toString("base64"),
+        imageSize: item.imageSize,
+        canvasSize: { w: 200, h: 200 },
+        strokes: [stroke("a", { x: 20, y: 0, w: 60, h: 8 })],
+      }),
+    });
+    expect(res.status).toBe(200);
+    const result = await call;
+    const preview = join(home, "items", item.id, "annotated-preview.png");
+    expect(existsSync(preview)).toBe(true);
+    expect(textOf(result)).toContain(preview);
+    const image = contentOf(result).find((c) => c.type === "image");
+    const bytes = new Uint8Array(Buffer.from(image?.data ?? "", "base64"));
+    expect(readImageInfo(bytes)?.size.w).toBe(2000);
+  },
+  40_000,
+);
