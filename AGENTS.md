@@ -6,7 +6,7 @@ Redline lets a coding agent ask a human for a review. The agent posts an image, 
 
 - `server/src/`: Bun + TypeScript.
   - `api.ts`, `store.ts`, `types.ts`, `config.ts`, `envfile.ts`: HTTP API, file storage, types, env config.
-  - `capture.ts`: Playwright URL capture with an element map. `marks.ts`: stroke-to-element matching.
+  - `capture.ts`: Playwright URL capture with an element map. `marks.ts`: stroke-to-element matching. `speech.ts`: attaches spoken notes to marks. `origin.ts`: fills project, agent and branch for a request.
   - `client.ts`: HTTP client shared by the CLI and MCP. `cli.ts`: the CLI. `mcp.ts`: the MCP server (`redline mcp`).
   - `push.ts`: APNs and the device store. `pair.ts`: pairing link, QR and Tailscale discovery. `service.ts`: launchd service.
 - `server/test/`: tests.
