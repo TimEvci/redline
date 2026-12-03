@@ -26,7 +26,6 @@ Override any of them with `--project`, `--agent`, `--branch` and `--link` on `re
 
 Voice notes: the app records your voice and turns it into text on the device. Double-tap the Apple Pencil (2nd generation or Pro) to start or stop, or tap the voice pill. The timeline shows each step's ink and voice blocks. You can say a step again or delete it. You never type: the agent cleans up misheard words from context. Speech with no mark nearby becomes a voice step. The app sends the steps in order, with the final text. The server uses that grouping as it is. A voice step comes back as a mark with `kind: "voice"`, no strokes and `bbox: null`. Old clients send raw speech with times instead. The server then groups strokes by distance and attaches each piece of text to the mark you were drawing around that time, within 3 seconds. The transcript is raw, so the agent fixes misheard code words from context and restates each step before it acts.
 
-![Talking while you review: the voice pill and live transcript](images/ipad-voice-dark.png)
 
 ## Push notifications (optional)
 
