@@ -19,7 +19,7 @@ Defined in `ios/Redline/Theme.swift` as adaptive `Color`s. Use only these.
 |---|---|---|---|
 | `bg` | `#F5F5F6` | `#111214` | Screen background |
 | `surface` | `#FFFFFF` | `#1A1B1E` | Rows, cards, fields |
-| `surfaceSunken` | `#ECECEE` | `#0B0C0D` | Canvas backdrop around the paper, sidebar |
+| `surfaceSunken` | `#ECECEE` | `#0B0C0D` | Canvas backdrop around the paper, timeline lanes |
 | `separator` | `#E2E2E5` | `#2A2B2F` | Hairlines |
 | `text` | `#16171A` | `#EDEDEF` | Primary text |
 | `textSecondary` | `#565861` | `#A3A5AC` | Notes, labels |
@@ -30,6 +30,8 @@ Defined in `ios/Redline/Theme.swift` as adaptive `Color`s. Use only these.
 | `warning` | `#A76A12` | `#D6A24E` | "Waiting" status dot |
 | `danger` | `#C0352B` | `#E8695C` | Errors, delete |
 | `paper` | `#FFFFFF` | `#FFFFFF` | The review page, always white |
+| `inkTint` | `#F6D3D0` | `#4A2421` | Ink blocks on the timeline |
+| `voiceTint` | `#DFE0E4` | `#2E3035` | Voice blocks on the timeline |
 
 A status always shows a dot and a word, never color alone.
 
@@ -70,7 +72,9 @@ A status always shows a dot and a word, never color alone.
 - **Item row:** a 56 pt thumbnail, the title, the note (2 lines), and a meta line with the status and relative time.
 - **Empty state:** the Redline stroke drawn once (trim animation), a serif headline, one sentence, and one next action.
 - **Voice pill:** a 48 pt `surface` circle with a `mic` at the bottom of the canvas. While listening it opens into a capsule: a `text` circle with three level bars, the live transcript, and a stop symbol. No red.
-- **Step row:** the words first (`.subheadline`, `text`), then a meta line ("2 strokes · 0:04" or "Voice · 0:12"). A mark step has a filled `text` number circle; a voice step has a hollow one. A selected row shows mic, keyboard and delete actions. The same graphite numbers sit on the page at the top right of each mark.
+- **Timeline:** a `surface` region under the page with a hairline top border, like a video editor. The header row has a 36 pt `text` play circle, the selected step ("Step 2 · “words”"), "Say again" and "Delete" for the selected step, and the elapsed time in mono. Below it sit two lanes, "Ink" and "Voice", under a time ruler. Each mark step is one `inkTint` block from its first stroke to its last (at least 28 pt). Each spoken segment is one `voiceTint` block at its real time. Blocks show the step number. The axis is the replay clock, so gaps over 2 s are compressed. A selected block gets a 2 pt `text` border and the others dim to 45%. The playhead is a 2 pt `accent` line with a square handle. Drag on empty lane space to scrub. Wider content scrolls sideways, and the playhead stays in view during play. The page keeps the graphite step numbers at the top right of each mark.
+- **Timeline motion:** while the Pencil draws or the mic listens, the timeline slides off the bottom (cross-fade with Reduce Motion). It comes back 1.2 s after the last stroke ends with the mic off, on a finger tap at the bottom edge, or when replay starts. The page area does not resize, so a stroke never moves under the Pencil. The Steps toolbar button minimises the timeline to a 44 pt bar (play, a mini track with step ticks, time). That choice persists per device class.
+- **Pencil double-tap:** records voice by default, the same as the mic pill. Settings offers "Use system setting", which follows the iPadOS choice (eraser, last tool, or the tool palette). With the tool palette open, PencilKit owns the double-tap.
 - **Tool palette:** hidden by default. The red pen draws from the first touch. The nav toggle shows the system palette, and closing it arms the red pen again.
 - **Skeleton:** rows with a `surface` fill and a gentle opacity pulse. Never a centred spinner.
 

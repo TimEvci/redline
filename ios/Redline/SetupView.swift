@@ -22,6 +22,7 @@ struct SetupView: View {
                     }
                     ConnectForm(model: connect)
                     NotificationsRow()
+                    if UIDevice.current.userInterfaceIdiom == .pad { PencilTapRow() }
                     sampleButton
                     Text("On your Mac, run `redline pair`, then scan the code. Or ask your agent to send you the pairing link.")
                         .font(.footnote)
@@ -106,5 +107,63 @@ private struct NotificationsRow: View {
             .background(Theme.surface, in: RoundedRectangle.smooth(Radius.field))
             .overlay(RoundedRectangle.smooth(Radius.field).stroke(Theme.separator, lineWidth: 1))
         }
+    }
+}
+
+enum PencilTapAction: String {
+    case record
+    case system
+
+    static let key = "pencilDoubleTap"
+
+    var title: String {
+        switch self {
+        case .record: "Record voice"
+        case .system: "Use system setting"
+        }
+    }
+}
+
+private struct PencilTapRow: View {
+    @AppStorage(PencilTapAction.key) private var action = PencilTapAction.record
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Space.s8) {
+            Text("Apple Pencil double-tap")
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(Theme.textSecondary)
+                .accessibilityAddTraits(.isHeader)
+            VStack(spacing: 0) {
+                choice(.record)
+                Rectangle().fill(Theme.separator).frame(height: 1).padding(.leading, Space.s12)
+                choice(.system)
+            }
+            .background(Theme.surface, in: RoundedRectangle.smooth(Radius.field))
+            .overlay(RoundedRectangle.smooth(Radius.field).stroke(Theme.separator, lineWidth: 1))
+        }
+    }
+
+    private func choice(_ option: PencilTapAction) -> some View {
+        Button {
+            Haptics.selection()
+            action = option
+        } label: {
+            HStack(spacing: Space.s12) {
+                Text(option.title)
+                    .font(.body)
+                    .foregroundStyle(Theme.text)
+                Spacer(minLength: 0)
+                if action == option {
+                    Image(systemName: "checkmark")
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(Theme.text)
+                }
+            }
+            .padding(.horizontal, Space.s12)
+            .frame(minHeight: 48)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(action == option ? .isSelected : [])
     }
 }

@@ -39,6 +39,7 @@ final class CanvasModel {
     private(set) var canRedo = false
     private(set) var revision = 0
     private(set) var toolsVisible = false
+    private(set) var isDrawing = false
     @ObservationIgnored weak var badgeHost: UIView?
     @ObservationIgnored private var badges: [UUID: StepBadge] = [:]
     @ObservationIgnored private var badgesHidden = false
@@ -48,8 +49,15 @@ final class CanvasModel {
     @ObservationIgnored var editable = true
     @ObservationIgnored var onBeginDrawing: (() -> Void)?
     @ObservationIgnored var onReplayTouch: (() -> Void)?
+    @ObservationIgnored var onTapPage: (() -> Void)?
+    @ObservationIgnored var onPencilTap: (() -> Void)?
     @ObservationIgnored var picker: PKToolPicker?
     @ObservationIgnored var pen: PKToolPickerItem?
+    @ObservationIgnored var eraser: PKToolPickerItem?
+    @ObservationIgnored var pencilInteraction: UIPencilInteraction?
+    @ObservationIgnored private var lastItem: PKToolPickerItem?
+    @ObservationIgnored private var currentItem: PKToolPickerItem?
+    @ObservationIgnored private var beforeEraser: PKToolPickerItem?
     @ObservationIgnored var reduceMotion = false
     @ObservationIgnored var zoomScale: CGFloat = 1 {
         didSet { badges.values.forEach { $0.zoom = zoomScale } }
@@ -72,6 +80,41 @@ final class CanvasModel {
     func toolsDidChange(_ visible: Bool) {
         if !visible, let pen { picker?.selectedToolItem = pen }
         if toolsVisible != visible { toolsVisible = visible }
+        pencilInteraction?.isEnabled = !visible
+    }
+
+    func setDrawing(_ drawing: Bool) {
+        if isDrawing != drawing { isDrawing = drawing }
+    }
+
+    func toolDidChange() {
+        guard let item = picker?.selectedToolItem, item !== currentItem else { return }
+        lastItem = currentItem
+        currentItem = item
+    }
+
+    func switchEraser() {
+        guard let picker, let eraser else { return }
+        if picker.selectedToolItem === eraser {
+            picker.selectedToolItem = beforeEraser ?? pen ?? eraser
+        } else {
+            beforeEraser = picker.selectedToolItem
+            picker.selectedToolItem = eraser
+        }
+    }
+
+    func switchPrevious() {
+        guard let picker, let lastItem else { return }
+        picker.selectedToolItem = lastItem
+    }
+
+    func runPreferredTapAction() {
+        switch UIPencilInteraction.preferredTapAction {
+        case .switchEraser: switchEraser()
+        case .switchPrevious: switchPrevious()
+        case .showColorPalette, .showInkAttributes, .showContextualPalette: setTools(!toolsVisible)
+        default: break
+        }
     }
 
     func showBadges(_ marks: [(id: UUID, number: Int, rect: CGRect)]) {
@@ -374,10 +417,11 @@ struct CanvasView: UIViewRepresentable {
         model.catcher = catcher
 
         if interactive {
+            let eraser = PKToolPickerEraserItem(type: .vector)
             let picker = PKToolPicker(toolItems: [
                 pen,
                 PKToolPickerInkingItem(type: .marker, color: .systemYellow),
-                PKToolPickerEraserItem(type: .vector),
+                eraser,
                 PKToolPickerLassoItem(),
                 PKToolPickerRulerItem(),
             ])
@@ -387,6 +431,12 @@ struct CanvasView: UIViewRepresentable {
             picker.addObserver(context.coordinator)
             model.picker = picker
             model.pen = pen
+            model.eraser = eraser
+            model.toolDidChange()
+
+            let pencil = UIPencilInteraction(delegate: context.coordinator)
+            scroll.addInteraction(pencil)
+            model.pencilInteraction = pencil
         }
 
         scroll.addSubview(container)
@@ -404,6 +454,13 @@ struct CanvasView: UIViewRepresentable {
         doubleTap.delegate = context.coordinator
         doubleTap.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.direct.rawValue)]
         if UIDevice.current.userInterfaceIdiom == .pad { scroll.addGestureRecognizer(doubleTap) }
+
+        let tap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.tap(_:)))
+        tap.cancelsTouchesInView = false
+        tap.delegate = context.coordinator
+        tap.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.direct.rawValue)]
+        if UIDevice.current.userInterfaceIdiom == .pad { tap.require(toFail: doubleTap) }
+        scroll.addGestureRecognizer(tap)
         return scroll
     }
 
@@ -416,7 +473,7 @@ struct CanvasView: UIViewRepresentable {
     }
 
     @MainActor
-    final class Coordinator: NSObject, UIScrollViewDelegate, UIGestureRecognizerDelegate, PKCanvasViewDelegate, PKToolPickerObserver {
+    final class Coordinator: NSObject, UIScrollViewDelegate, UIGestureRecognizerDelegate, PKCanvasViewDelegate, PKToolPickerObserver, UIPencilInteractionDelegate {
         let model: CanvasModel
         var container: UIView?
         var scroll: UIScrollView?
@@ -429,9 +486,22 @@ struct CanvasView: UIViewRepresentable {
 
         func canvasViewDrawingDidChange(_ canvasView: PKCanvasView) { model.refresh() }
 
-        func canvasViewDidBeginUsingTool(_ canvasView: PKCanvasView) { model.onBeginDrawing?() }
+        func canvasViewDidBeginUsingTool(_ canvasView: PKCanvasView) {
+            model.setDrawing(true)
+            model.onBeginDrawing?()
+        }
+
+        func canvasViewDidEndUsingTool(_ canvasView: PKCanvasView) { model.setDrawing(false) }
 
         func toolPickerVisibilityDidChange(_ toolPicker: PKToolPicker) { model.toolsDidChange(toolPicker.isVisible) }
+
+        func toolPickerSelectedToolItemDidChange(_ toolPicker: PKToolPicker) { model.toolDidChange() }
+
+        func pencilInteraction(_ interaction: UIPencilInteraction, didReceiveTap tap: UIPencilInteraction.Tap) {
+            model.onPencilTap?()
+        }
+
+        @objc func tap(_ gesture: UITapGestureRecognizer) { model.onTapPage?() }
 
         func scrollViewDidZoom(_ scrollView: UIScrollView) {
             center()

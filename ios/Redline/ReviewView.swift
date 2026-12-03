@@ -9,15 +9,11 @@ struct ReviewView: View {
         let send: (ReviewBody) -> Void
     }
 
-    private static let wideWidth: CGFloat = 1000
-    private static let smallDetent = PresentationDetent.height(200)
-
     let item: Item
     var demo: Demo?
 
     @Environment(AppModel.self) private var app
     @Environment(\.openURL) private var openURL
-    @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var canvas = CanvasModel()
     @State private var steps: StepsModel
     @State private var replay = ReplayModel()
@@ -29,15 +25,16 @@ struct ReviewView: View {
     @State private var resay = VoiceNotes()
     @State private var resayingID: UUID?
     @State private var resayFinishing = false
-    @State private var sheetOpen = false
-    @State private var width: CGFloat = 0
-    @State private var detent = Self.smallDetent
     @State private var stepToast: Toast?
     @State private var toastTask: Task<Void, Never>?
     @State private var askCollapsed = false
     @State private var askAutoCollapsed = false
-    @AppStorage("stepsOpenWide") private var openWide = true
-    @AppStorage("stepsOpenNarrow") private var openNarrow = false
+    @AppStorage("timelineMinimizedPad") private var minimizedPad = false
+    @AppStorage("timelineMinimizedPhone") private var minimizedPhone = false
+    @AppStorage(PencilTapAction.key) private var pencilAction = PencilTapAction.record
+    @State private var timelineAway = false
+    @State private var returnTask: Task<Void, Never>?
+    @State private var pencilAnnounce = false
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -47,30 +44,20 @@ struct ReviewView: View {
         _steps = State(initialValue: (item.isDone ? ReplayArchive.model(for: item.id) : nil) ?? StepsModel())
     }
 
-    private var sidePanel: Bool { UIDevice.current.userInterfaceIdiom == .pad && sizeClass == .regular }
+    private var isPad: Bool { UIDevice.current.userInterfaceIdiom == .pad }
 
-    private var wide: Bool { width >= Self.wideWidth }
+    private var hasTimeline: Bool { item.isDone ? !steps.steps.isEmpty : true }
 
-    private var panelWidth: CGFloat { wide ? 300 : 280 }
-
-    private var hasPanel: Bool { item.isDone ? !steps.steps.isEmpty : true }
-
-    private var panelOpen: Bool {
-        guard sidePanel else { return sheetOpen }
-        return wide ? openWide : openNarrow
+    private var minimized: Bool {
+        get { isPad ? minimizedPad : minimizedPhone }
+        nonmutating set { if isPad { minimizedPad = newValue } else { minimizedPhone = newValue } }
     }
 
-    private func setPanel(_ open: Bool) {
-        if !sidePanel {
-            sheetOpen = open
-        } else if wide {
-            openWide = open
-        } else {
-            openNarrow = open
-        }
-    }
+    private var timelineHeight: CGFloat { minimized ? TimelineView.collapsedHeight : (isPad ? 190 : 170) }
 
-    private var showSide: Bool { hasPanel && sidePanel && panelOpen }
+    private var showTimeline: Bool { hasTimeline && !timelineAway && !(!isPad && canvas.toolsVisible) }
+
+    private var busy: Bool { canvas.isDrawing || voiceActive }
 
     private var activeVoice: VoiceNotes { resayingID == nil ? voice : resay }
 
@@ -85,24 +72,26 @@ struct ReviewView: View {
     private var bottomInset: CGFloat { canvas.toolsVisible ? 120 : Space.s24 }
 
     private var layout: some View {
-        HStack(spacing: 0) {
+        ZStack(alignment: .bottom) {
             stage
-            if showSide {
-                Rectangle().fill(Theme.separator).frame(width: 1).ignoresSafeArea(edges: .bottom)
-                panel(compact: false)
-                    .frame(width: panelWidth)
-                    .transition(reduceMotion ? .opacity : .move(edge: .trailing).combined(with: .opacity))
+                .padding(.bottom, hasTimeline ? timelineHeight : 0)
+            if timelineAway, hasTimeline {
+                Color.clear
+                    .frame(height: Space.s32)
+                    .contentShape(Rectangle())
+                    .onTapGesture { bringTimelineBack() }
+                    .accessibilityElement()
+                    .accessibilityLabel("Show timeline")
+                    .accessibilityAddTraits(.isButton)
+                    .accessibilityAction { bringTimelineBack() }
+            }
+            if showTimeline {
+                timeline
+                    .transition(reduceMotion ? .opacity : .move(edge: .bottom))
             }
         }
         .background(Theme.surfaceSunken.ignoresSafeArea())
-        .background {
-            GeometryReader { geo in
-                Color.clear
-                    .onAppear { width = geo.size.width }
-                    .onChange(of: geo.size.width) { _, new in width = new }
-            }
-        }
-        .animation(reduceMotion ? .easeOut(duration: 0.15) : .snappy(duration: 0.2), value: showSide)
+        .animation(reduceMotion ? .easeOut(duration: 0.2) : .snappy(duration: 0.2), value: showTimeline)
         .animation(.easeOut(duration: 0.2), value: canvas.zoom.isOffFit)
         .animation(.easeOut(duration: 0.2), value: replay.caption)
         .animation(.easeOut(duration: 0.2), value: showPill)
@@ -121,16 +110,20 @@ struct ReviewView: View {
             .onChange(of: steps.revision) { syncBadges() }
             .onChange(of: steps.selectedID) { applyHighlight() }
             .onChange(of: replay.mode) { _, mode in
-                if mode != .off { steps.selectedID = nil }
+                if mode != .off {
+                    steps.selectedID = nil
+                    bringTimelineBack()
+                }
             }
+            .onChange(of: busy) { _, now in
+                if now { sendTimelineAway() } else { scheduleTimelineReturn() }
+            }
+            .onChange(of: canvas.isDrawing) { _, drawing in
+                if drawing { sendTimelineAway() }
+            }
+            .onChange(of: voice.phase) { old, new in announcePencil(from: old, to: new) }
             .onChange(of: resay.phase) { _, phase in
                 if phase == .idle, resayingID != nil, !resayFinishing { resayingID = nil }
-            }
-            .onChange(of: canvas.toolsVisible) { _, visible in
-                if visible, !sidePanel { sheetOpen = false }
-            }
-            .onChange(of: sheetOpen) { _, open in
-                if open { canvas.setTools(false) }
             }
             .onChange(of: scenePhase) { _, phase in
                 guard phase != .active else { return }
@@ -145,6 +138,7 @@ struct ReviewView: View {
                 voice.discard()
                 resay.discard()
                 toastTask?.cancel()
+                returnTask?.cancel()
             }
     }
 
@@ -165,19 +159,9 @@ struct ReviewView: View {
                 }
                 if item.isDone {
                     ToolbarItem(placement: .principal) { header }
-                    if hasPanel { ToolbarItem(placement: .topBarTrailing) { panelToggle } }
+                    if hasTimeline { ToolbarItem(placement: .topBarTrailing) { timelineToggle } }
                 }
                 if !item.isDone { reviewToolbar }
-            }
-            .sheet(isPresented: Binding(
-                get: { hasPanel && !sidePanel && sheetOpen },
-                set: { if !$0 { sheetOpen = false } }
-            )) {
-                panel(compact: detent == Self.smallDetent)
-                    .presentationDetents([Self.smallDetent, .large], selection: $detent)
-                    .presentationBackgroundInteraction(.enabled(upThrough: Self.smallDetent))
-                    .presentationDragIndicator(.visible)
-                    .presentationBackground(Theme.surface)
             }
             .alert(
                 "Couldn\u{2019}t send",
@@ -212,10 +196,12 @@ struct ReviewView: View {
                 canvas.reduceMotion = reduceMotion
                 canvas.onBeginDrawing = { [steps] in steps.selectedID = nil }
                 canvas.onReplayTouch = { [replay] in replay.stop() }
+                canvas.onTapPage = { [steps] in steps.selectedID = nil }
+                canvas.onPencilTap = { pencilTap() }
                 await loadImage()
                 #if DEBUG
-                if app.debugPanel { setPanel(true) }
                 debugVoice()
+                debugPencilTap()
                 await autoSend()
                 #endif
             }
@@ -270,17 +256,19 @@ struct ReviewView: View {
         }
     }
 
-    private func panel(compact: Bool) -> some View {
-        StepsPanel(
+    private var timeline: some View {
+        TimelineView(
             steps: steps,
             replay: replay,
             editable: !item.isDone,
-            compact: compact,
+            collapsed: minimized,
+            height: timelineHeight,
             resay: resayControl,
             toast: stepToast,
             onSelect: select,
             onDelete: deleteStep,
-            onPlay: { Task { await togglePlay() } }
+            onPlay: { Task { await togglePlay() } },
+            onExpand: { minimized = false }
         )
     }
 
@@ -296,9 +284,12 @@ struct ReviewView: View {
             .contentShape(Circle())
     }
 
-    private var panelToggle: some View {
-        Button { setPanel(!panelOpen) } label: { toolbarIcon("list.number", on: panelOpen) }
-            .accessibilityLabel(panelOpen ? "Hide steps" : "Show steps")
+    private var timelineToggle: some View {
+        Button {
+            minimized.toggle()
+            bringTimelineBack()
+        } label: { toolbarIcon("list.number", on: !minimized) }
+            .accessibilityLabel(minimized ? "Expand timeline" : "Minimize timeline")
     }
 
     private var header: some View {
@@ -361,7 +352,7 @@ struct ReviewView: View {
     @ToolbarContentBuilder
     private var reviewToolbar: some ToolbarContent {
         ToolbarItemGroup(placement: .topBarTrailing) {
-            panelToggle
+            timelineToggle
             Button { canvas.setTools(!canvas.toolsVisible) } label: {
                 toolbarIcon(canvas.toolsVisible ? "pencil.tip.crop.circle.fill" : "pencil.tip.crop.circle")
             }
@@ -412,6 +403,48 @@ struct ReviewView: View {
         }
         if voice.phase == .idle { replay.stop() }
         voice.toggle()
+    }
+
+    private func sendTimelineAway() {
+        returnTask?.cancel()
+        returnTask = nil
+        if !timelineAway { timelineAway = true }
+    }
+
+    private func scheduleTimelineReturn() {
+        returnTask?.cancel()
+        returnTask = Task {
+            try? await Task.sleep(for: .milliseconds(1200))
+            guard !Task.isCancelled else { return }
+            timelineAway = false
+        }
+    }
+
+    private func bringTimelineBack() {
+        returnTask?.cancel()
+        returnTask = nil
+        if timelineAway { timelineAway = false }
+    }
+
+    private func pencilTap() {
+        guard !item.isDone, image != nil, !sending else { return }
+        if pencilAction == .system || voice.phase == .unavailable {
+            canvas.runPreferredTapAction()
+            return
+        }
+        pencilAnnounce = true
+        tapPill()
+    }
+
+    private func announcePencil(from old: VoicePhase, to new: VoicePhase) {
+        guard pencilAnnounce, new != .preparing else { return }
+        pencilAnnounce = false
+        guard UIAccessibility.isVoiceOverRunning else { return }
+        if new == .listening {
+            AccessibilityNotification.Announcement("Recording voice notes").post()
+        } else if old == .listening {
+            AccessibilityNotification.Announcement("Stopped").post()
+        }
     }
 
     private func togglePlay() async {
@@ -575,6 +608,18 @@ struct ReviewView: View {
         case "listening":
             voice.debugShow(.listening, settled: "Make the header calmer and", volatile: "drop the second", level: 0.7)
         default: break
+        }
+    }
+
+    private func debugPencilTap() {
+        guard app.debugPencilTap else { return }
+        Task {
+            try? await Task.sleep(for: .seconds(2))
+            if VoiceNotes.isSupported || pencilAction == .system {
+                pencilTap()
+            } else {
+                voice.debugShow(.listening, settled: "Make the header calmer and", volatile: "drop the second", level: 0.7)
+            }
         }
     }
 

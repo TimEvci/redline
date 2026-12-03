@@ -143,6 +143,11 @@ struct ReplayTimeline {
 
     func strokes(at indexes: [Int]) -> [PKStroke] { indexes.map { items[$0].stroke } }
 
+    func replayTime(of date: Date) -> Double {
+        guard let origin else { return 0 }
+        return clock.replay(forReal: max(0, date.timeIntervalSince(origin)))
+    }
+
     func replayTime(ofStep id: UUID) -> Double? {
         stepStarts.first { $0.id == id }.map { clock.replay(forReal: $0.offset) }
     }
@@ -222,7 +227,7 @@ final class ReplayModel {
 
     func play() {
         guard timeline != nil else { return }
-        if playhead >= total - 0.001 { playhead = 0 }
+        if mode == .off || playhead >= total - 0.001 { playhead = 0 }
         enter()
         mode = .playing
         startLink()

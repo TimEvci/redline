@@ -30,6 +30,8 @@ enum Theme {
     static let warningUI = adaptive(0xA76A12, 0xD6A24E)
     static let dangerUI = adaptive(0xC0352B, 0xE8695C)
     static let paperUI = adaptive(0xFFFFFF, 0xFFFFFF)
+    static let inkTintUI = adaptive(0xF6D3D0, 0x4A2421)
+    static let voiceTintUI = adaptive(0xDFE0E4, 0x2E3035)
 
     static let bg = Color(bgUI)
     static let surface = Color(surfaceUI)
@@ -44,6 +46,8 @@ enum Theme {
     static let warning = Color(warningUI)
     static let danger = Color(dangerUI)
     static let paper = Color(paperUI)
+    static let inkTint = Color(inkTintUI)
+    static let voiceTint = Color(voiceTintUI)
 
     static func light(_ color: UIColor) -> UIColor {
         color.resolvedColor(with: UITraitCollection(userInterfaceStyle: .light))
