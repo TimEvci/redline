@@ -242,7 +242,7 @@ private struct ConnectPage: View {
                 setupCard
             }
         } footer: {
-            EmptyView()
+            Color.clear.frame(height: 0)
         }
     }
 
