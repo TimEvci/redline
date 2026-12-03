@@ -1,0 +1,215 @@
+# Redline
+
+Your agent asks for a review. You draw on it with Apple Pencil. The agent gets your marks back, mapped to the exact DOM elements you pointed at.
+
+![Redline: an iPad review next to the agent's CLI call and the marks it gets back](docs/images/hero.png)
+
+- An agent posts a screenshot, a plan, or a live URL. It shows up in the Redline app on your iPad or iPhone.
+- You draw on it with Apple Pencil and tap Send.
+- The agent gets the annotated image and your marks. For a URL, each mark lists the elements under it: selector, role, text, and a match score.
+
+## How it works
+
+```mermaid
+sequenceDiagram
+    participant A as Agent
+    participant S as Redline server (Mac)
+    participant P as APNs
+    participant I as iPad app
+    A->>S: request review (image or URL)
+    S->>S: capture page and element map
+    S->>P: push (optional)
+    P->>I: notification
+    I->>S: fetch the image
+    I->>S: send strokes and annotated PNG
+    S->>S: match strokes to elements
+    S-->>A: annotated image, marks, elements
+```
+
+## 60-second setup
+
+You need:
+
+- A Mac with [Bun](https://bun.sh).
+- [Tailscale](https://tailscale.com) on the Mac and on the iPad or iPhone.
+- An iPad or iPhone.
+- Xcode, for now. There is no App Store build yet.
+- A paid Apple developer account. You need it for push notifications only.
+
+Install the server:
+
+```sh
+git clone https://github.com/TimEvci/redline.git
+cd redline
+bun install
+bun link
+redline service install
+tailscale serve --bg --https=443 --set-path /redline http://127.0.0.1:4848
+```
+
+`redline service install` runs the server as a launchd agent. URL capture needs a Chromium. If capture says "Chromium not found", run `bunx playwright-core install chromium-headless-shell`.
+
+Build the app:
+
+```sh
+cp ios/Local.xcconfig.example ios/Local.xcconfig
+```
+
+Set `DEVELOPMENT_TEAM` in `ios/Local.xcconfig` to your team id. Then:
+
+```sh
+cd ios && xcodegen generate
+open Redline.xcodeproj
+```
+
+Pick your device in Xcode and run the app. The device needs Developer Mode on.
+
+Pair the app with your Mac:
+
+```sh
+redline pair
+```
+
+Scan the QR code with the iPad camera. The app opens with the server address filled in and tested.
+
+![The Redline inbox on iPad](docs/images/ipad-inbox.png)
+
+## Use it from your agent
+
+### CLI
+
+```sh
+redline request --url http://localhost:3000/pricing --title "Pricing page" --note "Make the Team plan stand out"
+```
+
+For an image, pass a path: `redline request shot.png --title "Shot"`. The command waits until you tap Send. It then prints one JSON line with `id`, `title`, `annotated`, `review`, `strokes` and `marks`.
+
+### MCP
+
+`redline mcp` runs a stdio MCP server. It has three tools: `request_review`, `get_review` and `list_reviews`.
+
+Claude Code:
+
+```sh
+claude mcp add redline -- redline mcp
+```
+
+Codex (`~/.codex/config.toml`):
+
+```toml
+[mcp_servers.redline]
+command = "redline"
+args = ["mcp"]
+```
+
+Cursor (`.cursor/mcp.json` in a project, or `~/.cursor/mcp.json` for all projects):
+
+```json
+{
+  "mcpServers": {
+    "redline": {
+      "command": "redline",
+      "args": ["mcp"]
+    }
+  }
+}
+```
+
+### Agent skill
+
+`.agents/skills/redline` teaches an agent when to ask for a review, how to read the marks, and how to pair a new device. Link it into your agent's skills folder, for example:
+
+```sh
+ln -s "$PWD/.agents/skills/redline" ~/.agents/skills/redline
+```
+
+## Marks convention
+
+- Red means change this.
+- A cross means remove this.
+- An arrow means move this.
+- A circled number points to the margin note with that number.
+
+![A review in the iPhone app](docs/images/iphone-review.png)
+
+## Push notifications (optional)
+
+Without push, the app still works. You open it and pull to refresh. With push, a new review rings your device.
+
+1. In the Apple developer portal, open Certificates, Identifiers & Profiles, then Keys.
+2. Create a key and turn on Apple Push Notifications service (APNs). Download the `.p8` file. Apple lets you download it once.
+3. Note the key id and your team id.
+4. Put the key outside the repo. Create `~/.redline/env`:
+
+```sh
+REDLINE_APNS_KEY_PATH=~/.redline/apns/AuthKey_XXXXXXXXXX.p8
+REDLINE_APNS_KEY_ID=XXXXXXXXXX
+REDLINE_APNS_TEAM_ID=XXXXXXXXXX
+```
+
+5. Restart the service: `redline service uninstall && redline service install`.
+6. Open the app and allow notifications. Then run `redline push-test`.
+
+The server reads `~/.redline/env` on start. Real environment variables win over the file. `.p8` files and `.env*` files are git-ignored.
+
+## Configuration
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `REDLINE_HOME` | `~/.redline` | Where items, devices, the env file and the log live. |
+| `REDLINE_PORT` | `4848` | Server port. |
+| `REDLINE_HOST` | `127.0.0.1` | Address the server binds to. |
+| `REDLINE_BASE_PATH` | empty | Path prefix the server strips from requests, for example `/redline`. The server works with or without the prefix, so you rarely need this. |
+| `REDLINE_URL` | `http://127.0.0.1:<port>` | Where the CLI and MCP server find the server. |
+| `REDLINE_PUBLIC_URL` | found from `tailscale serve` | The address `redline pair` gives to the app. |
+| `REDLINE_SERVICE_LABEL` | `dev.tevci.redline` | The launchd label for `redline service`. |
+| `REDLINE_APNS_KEY_PATH` | unset | Path to the APNs `.p8` key. Push needs all three of key path, key id and team id. |
+| `REDLINE_APNS_KEY_ID` | unset | APNs key id. |
+| `REDLINE_APNS_TEAM_ID` | unset | Apple team id. |
+| `REDLINE_APNS_TOPIC` | `dev.tevci.redline` | The app bundle id. |
+| `REDLINE_APNS_HOST` | Apple's APNs host | Test use only. Points the client at a fake APNs server. |
+
+## HTTP API
+
+All paths work behind any prefix.
+
+| Method and path | Purpose |
+|---|---|
+| `GET /api/health` | Health check. Returns name, version and push state. |
+| `GET /api/items?status=pending\|done` | List items, newest first. |
+| `POST /api/items` | Create an item: title, note, base64 image, optional URL and elements. |
+| `GET /api/items/:id` | One item. |
+| `DELETE /api/items/:id` | Delete an item. |
+| `GET /api/items/:id/image` | The original image. |
+| `GET /api/items/:id/elements` | The element map from the capture. |
+| `POST /api/items/:id/review` | Send strokes and the annotated PNG. Returns the marks. One review per item. |
+| `GET /api/items/:id/annotated` | The annotated PNG. |
+| `POST /api/devices` | Register a device for push. |
+| `DELETE /api/devices/:token` | Remove a device. |
+
+## Security
+
+The server has no auth. It binds to `127.0.0.1`. Do not expose it to the public internet. Reach it only through Tailscale or another private network. Anyone who can reach the server can read your reviews and create new ones.
+
+## Development
+
+```sh
+bun install
+bun run check
+```
+
+`bun run check` runs typecheck, lint and tests. URL capture tests need Chromium (`bunx playwright-core install chromium-headless-shell`).
+
+iOS build:
+
+```sh
+cd ios
+xcodegen generate
+xcodebuild -project Redline.xcodeproj -scheme Redline -destination 'generic/platform=iOS' build
+```
+
+See [docs/architecture.md](docs/architecture.md) and [docs/decisions.md](docs/decisions.md). The look is in [DESIGN.md](DESIGN.md). To rebuild the hero image, run `bun design/hero/render.ts`.
+
+## License
+
+MIT. See [LICENSE](LICENSE).

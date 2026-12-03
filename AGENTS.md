@@ -4,10 +4,17 @@ Redline lets a coding agent ask a human for a review. The agent posts an image, 
 
 ## Layout
 
-- `server/src/`: Bun + TypeScript server (`api.ts`, `store.ts`, `types.ts`, `config.ts`, `capture.ts` for Playwright URL capture with an element map, `marks.ts` for stroke-to-element matching), the HTTP client (`client.ts`, shared by the CLI and MCP), the MCP server (`mcp.ts`, run with `redline mcp`) and the CLI (`cli.ts`).
+- `server/src/`: Bun + TypeScript.
+  - `api.ts`, `store.ts`, `types.ts`, `config.ts`, `envfile.ts`: HTTP API, file storage, types, env config.
+  - `capture.ts`: Playwright URL capture with an element map. `marks.ts`: stroke-to-element matching.
+  - `client.ts`: HTTP client shared by the CLI and MCP. `cli.ts`: the CLI. `mcp.ts`: the MCP server (`redline mcp`).
+  - `push.ts`: APNs and the device store. `pair.ts`: pairing link, QR and Tailscale discovery. `service.ts`: launchd service.
 - `server/test/`: tests.
-- `ios/`: the iPad and iPhone app.
-- `docs/`: plan and decisions.
+- `ios/`: the SwiftUI and PencilKit app. `project.yml` is the XcodeGen source.
+- `design/icon/`, `design/hero/`: scripts that render the app icon and the README hero image.
+- `docs/`: `architecture.md`, `decisions.md`, `images/`, and `launch/` (blog, social and video drafts).
+- `.agents/skills/redline/`: the agent skill.
+- `.github/workflows/check.yml`: CI runs `bun run check`.
 
 ## Check
 
