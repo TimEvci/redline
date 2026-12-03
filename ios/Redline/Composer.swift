@@ -12,7 +12,7 @@ enum Composer {
         }
     }
 
-    static func body(image: UIImage, drawing: PKDrawing) throws -> ReviewBody {
+    static func body(image: UIImage, drawing: PKDrawing, speech: [SpeechSegment]? = nil) throws -> ReviewBody {
         let pixels = image.size
         let k = CanvasLayout.scale(forPixelWidth: pixels.width)
         let content = CanvasLayout.contentSize(pixels: pixels)
@@ -50,7 +50,8 @@ enum Composer {
             annotatedPng: png.base64EncodedString(),
             imageSize: Size(w: pixels.width, h: pixels.height),
             canvasSize: Size(w: content.width * k, h: content.height * k),
-            strokes: strokes
+            strokes: strokes,
+            speech: speech?.isEmpty == false ? speech : nil
         )
     }
 

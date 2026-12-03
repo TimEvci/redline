@@ -22,11 +22,54 @@ final class CanvasModel {
     private(set) var hasDrawing = false
     private(set) var canUndo = false
     private(set) var canRedo = false
+    @ObservationIgnored weak var badgeHost: UIView?
+    @ObservationIgnored private var badges: [UIView] = []
+    @ObservationIgnored var speech: [SpokenSegment] = [] {
+        didSet { layoutBadges() }
+    }
 
     func refresh() {
         hasDrawing = !canvas.drawing.strokes.isEmpty
         canUndo = canvas.undoManager?.canUndo ?? false
         canRedo = canvas.undoManager?.canRedo ?? false
+        layoutBadges()
+    }
+
+    private func layoutBadges() {
+        badges.forEach { $0.removeFromSuperview() }
+        badges = []
+        guard let host = badgeHost, !speech.isEmpty else { return }
+        let strokes = canvas.drawing.strokes
+        var perAnchor: [Int: Int] = [:]
+        for segment in speech {
+            let anchor = strokes.enumerated()
+                .filter { $0.element.path.creationDate <= segment.end }
+                .max { $0.element.path.creationDate < $1.element.path.creationDate }
+            guard let anchor else { continue }
+            let n = perAnchor[anchor.offset, default: 0]
+            perAnchor[anchor.offset] = n + 1
+            let size: CGFloat = 24
+            let bounds = anchor.element.renderBounds
+            let x = min(max(4, bounds.maxX + 4 + CGFloat(n) * (size + 4)), host.bounds.width - size - 4)
+            let y = min(max(4, bounds.minY - size - 4), host.bounds.height - size - 4)
+            let badge = UIView(frame: CGRect(x: x, y: y, width: size, height: size))
+            badge.backgroundColor = Theme.surfaceUI
+            badge.layer.cornerRadius = size / 2
+            badge.layer.borderWidth = 1
+            badge.layer.borderColor = Theme.separatorUI.resolvedColor(with: host.traitCollection).cgColor
+            badge.isUserInteractionEnabled = false
+            badge.isAccessibilityElement = false
+            let icon = UIImageView(image: UIImage(
+                systemName: "bubble.left.fill",
+                withConfiguration: UIImage.SymbolConfiguration(pointSize: 11, weight: .semibold)
+            ))
+            icon.tintColor = Theme.textSecondaryUI
+            icon.contentMode = .center
+            icon.frame = badge.bounds
+            badge.addSubview(icon)
+            host.addSubview(badge)
+            badges.append(badge)
+        }
     }
 
     func undo() { canvas.undoManager?.undo(); refresh() }
@@ -107,10 +150,11 @@ struct CanvasView: UIViewRepresentable {
             canvas.isOpaque = false
             canvas.isScrollEnabled = false
             canvas.drawingPolicy = UIDevice.current.userInterfaceIdiom == .pad ? .pencilOnly : .anyInput
-            let pen = PKToolPickerInkingItem(type: .pen, color: Theme.light(Theme.accentUI), width: 4)
+            let pen = PKToolPickerInkingItem(type: .pen, color: Theme.light(Theme.accentUI), width: PKInkingTool.InkType.pen.validWidthRange.upperBound)
             canvas.tool = pen.inkingTool
             canvas.delegate = context.coordinator
             container.addSubview(canvas)
+            model.badgeHost = container
 
             let picker = PKToolPicker(toolItems: [
                 pen,

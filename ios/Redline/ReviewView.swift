@@ -1,3 +1,4 @@
+import OSLog
 import PencilKit
 import SwiftUI
 import UIKit
@@ -11,6 +12,9 @@ struct ReviewView: View {
     @State private var loadError: String?
     @State private var sending = false
     @State private var sendError: String?
+    @State private var voice = VoiceNotes()
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         ZStack(alignment: .topLeading) {
@@ -37,7 +41,20 @@ struct ReviewView: View {
                 .transition(.opacity)
             }
         }
+        .overlay(alignment: .bottom) {
+            if voice.phase == .preparing || voice.phase == .listening {
+                VoiceCapsule(notes: voice)
+                    .padding(.bottom, Space.s48 * 2)
+                    .transition(.opacity)
+            }
+        }
         .animation(.easeOut(duration: 0.2), value: canvas.zoom.isOffFit)
+        .animation(.easeOut(duration: 0.2), value: voice.phase)
+        .onChange(of: voice.spoken) { _, spoken in canvas.speech = spoken }
+        .onChange(of: scenePhase) { _, phase in
+            if phase != .active { Task { await voice.stop() } }
+        }
+        .onDisappear { voice.discard() }
         .navigationBarTitleDisplayMode(.inline)
         .navigationBarBackButtonHidden(true)
         .background(SwipeBackEnabler())
@@ -62,6 +79,22 @@ struct ReviewView: View {
             Button("Keep editing", role: .cancel) {}
         } message: {
             Text(sendError ?? "")
+        }
+        .alert(
+            voice.alert?.title ?? "",
+            isPresented: Binding(get: { voice.alert != nil }, set: { if !$0 { voice.alert = nil } }),
+            presenting: voice.alert
+        ) { alert in
+            if case .permission = alert {
+                Button("Open Settings") {
+                    if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+                }
+                Button("Not now", role: .cancel) {}
+            } else {
+                Button("OK", role: .cancel) {}
+            }
+        } message: { alert in
+            Text(alert.message)
         }
         .task {
             await loadImage()
@@ -122,6 +155,11 @@ struct ReviewView: View {
     @ToolbarContentBuilder
     private var reviewToolbar: some ToolbarContent {
         ToolbarItemGroup(placement: .topBarTrailing) {
+            if voice.phase != .unavailable {
+                Button { voice.toggle() } label: { micIcon }
+                    .accessibilityLabel(voice.phase == .listening ? "Stop voice notes" : voice.phase == .preparing ? "Cancel voice notes" : "Start voice notes")
+                    .disabled(sending)
+            }
             Button { Haptics.light(); canvas.undo() } label: { Image(systemName: "arrow.uturn.backward") }
                 .accessibilityLabel("Undo")
                 .disabled(!canvas.canUndo || sending)
@@ -132,6 +170,20 @@ struct ReviewView: View {
                 .buttonStyle(PrimaryButtonStyle(isLoading: sending))
                 .disabled(!canvas.hasDrawing || image == nil)
                 .accessibilityLabel(sending ? "Sending" : "Send")
+        }
+    }
+
+    @ViewBuilder
+    private var micIcon: some View {
+        switch voice.phase {
+        case .preparing:
+            ProgressView().frame(width: 24, height: 24)
+        case .listening:
+            Image(systemName: "mic.fill")
+                .foregroundStyle(Theme.accent)
+                .symbolEffect(.pulse, isActive: !reduceMotion)
+        default:
+            Image(systemName: "mic")
         }
     }
 
@@ -151,7 +203,13 @@ struct ReviewView: View {
         sending = true
         defer { sending = false }
         do {
-            let body = try Composer.body(image: image, drawing: canvas.canvas.drawing)
+            await voice.stop(haptic: false)
+            let body = try Composer.body(image: image, drawing: canvas.canvas.drawing, speech: voice.speech)
+            #if DEBUG
+            if let json = try? JSONEncoder().encode(body.speech) {
+                Logger(subsystem: "dev.tevci.redline", category: "voice").debug("speech: \(String(decoding: json, as: UTF8.self))")
+            }
+            #endif
             try await app.api.send(item.id, body: body)
             await app.sendSucceeded()
         } catch {
@@ -164,7 +222,7 @@ struct ReviewView: View {
     private func autoSend() async {
         guard app.debugAutoSend, !item.isDone, let image else { return }
         let size = CanvasLayout.imageSize(pixels: image.size)
-        func line(_ a: CGPoint, _ b: CGPoint) -> PKStroke {
+        func line(_ a: CGPoint, _ b: CGPoint, at created: Date) -> PKStroke {
             let points = (0...20).map { i -> PKStrokePoint in
                 let t = CGFloat(i) / 20
                 return PKStrokePoint(
@@ -174,13 +232,19 @@ struct ReviewView: View {
                     opacity: 1, force: 1, azimuth: 0, altitude: .pi / 2
                 )
             }
-            let path = PKStrokePath(controlPoints: points, creationDate: Date())
+            let path = PKStrokePath(controlPoints: points, creationDate: created)
             return PKStroke(ink: PKInk(.pen, color: Theme.light(Theme.accentUI)), path: path)
         }
         try? await Task.sleep(for: .seconds(1))
+        let now = Date()
+        let first = now.addingTimeInterval(-4)
+        voice.inject([
+            SpokenSegment(text: "Make this line much thicker", start: first.addingTimeInterval(-0.5), end: first.addingTimeInterval(1.5)),
+            SpokenSegment(text: "And move this note to the left", start: now.addingTimeInterval(-0.5), end: now.addingTimeInterval(1.5)),
+        ])
         canvas.canvas.drawing = PKDrawing(strokes: [
-            line(CGPoint(x: 0, y: 0), CGPoint(x: size.width, y: size.height)),
-            line(CGPoint(x: size.width + 20, y: 40), CGPoint(x: size.width + 200, y: 120)),
+            line(CGPoint(x: size.width * 0.1, y: size.height * 0.2), CGPoint(x: size.width * 0.5, y: size.height * 0.3), at: first),
+            line(CGPoint(x: size.width + 20, y: 40), CGPoint(x: size.width + 200, y: 120), at: now),
         ])
         canvas.refresh()
         try? await Task.sleep(for: .seconds(app.debugAutoSendDelay > 0 ? app.debugAutoSendDelay : 2))

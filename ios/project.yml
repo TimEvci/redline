@@ -41,6 +41,8 @@ targets:
         NSAppTransportSecurity:
           NSAllowsArbitraryLoads: true
         NSCameraUsageDescription: Redline uses the camera to scan the pairing code from your Mac.
+        NSMicrophoneUsageDescription: Redline records your voice notes while you review. Audio stays on this device.
+        NSSpeechRecognitionUsageDescription: Redline turns your voice notes into text on this device.
         NSLocalNetworkUsageDescription: Redline talks to the review server on your network.
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait

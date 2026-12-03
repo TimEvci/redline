@@ -41,11 +41,18 @@ struct Stroke: Codable, Sendable {
     let createdAt: String?
 }
 
+struct SpeechSegment: Codable, Hashable, Sendable {
+    let text: String
+    let start: String
+    let end: String
+}
+
 struct ReviewBody: Codable, Sendable {
     let annotatedPng: String
     let imageSize: Size
     let canvasSize: Size
     let strokes: [Stroke]
+    let speech: [SpeechSegment]?
 }
 
 struct Mark: Codable, Sendable {
