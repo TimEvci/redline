@@ -16,7 +16,7 @@ struct SetupView: View {
                     header
                     if ScannerSupport.showButton {
                         Button { connect.showScanner = true } label: {
-                            Label("Scan pairing code", systemImage: "qrcode.viewfinder")
+                            Label { Text("Scan pairing code") } icon: { Image.icon("qrcode.viewfinder") }
                         }
                         .buttonStyle(SecondaryButtonStyle(fullWidth: true))
                     }
@@ -54,7 +54,7 @@ struct SetupView: View {
 
     private var sampleButton: some View {
         Button { showSample = true } label: {
-            Label("Try the sample review", systemImage: "pencil.tip")
+            Text("Try the sample review")
         }
         .buttonStyle(SecondaryButtonStyle(fullWidth: true))
     }
@@ -104,8 +104,8 @@ private struct NotificationsRow: View {
             }
             .padding(Space.s12)
             .frame(minHeight: 48)
-            .background(Theme.surface, in: RoundedRectangle.smooth(Radius.field))
-            .overlay(RoundedRectangle.smooth(Radius.field).stroke(Theme.separator, lineWidth: 1))
+            .background(Theme.surface, in: RoundedRectangle.smooth(Radius.card))
+            .hairlineBorder(RoundedRectangle.smooth(Radius.card))
         }
     }
 }
@@ -135,11 +135,11 @@ private struct PencilTapRow: View {
                 .accessibilityAddTraits(.isHeader)
             VStack(spacing: 0) {
                 choice(.record)
-                Rectangle().fill(Theme.separator).frame(height: 1).padding(.leading, Space.s12)
+                Rectangle().fill(Theme.separator).frame(height: Line.hairline).padding(.leading, Space.s12)
                 choice(.system)
             }
-            .background(Theme.surface, in: RoundedRectangle.smooth(Radius.field))
-            .overlay(RoundedRectangle.smooth(Radius.field).stroke(Theme.separator, lineWidth: 1))
+            .background(Theme.surface, in: RoundedRectangle.smooth(Radius.card))
+            .hairlineBorder(RoundedRectangle.smooth(Radius.card))
         }
     }
 
@@ -154,8 +154,8 @@ private struct PencilTapRow: View {
                     .foregroundStyle(Theme.text)
                 Spacer(minLength: 0)
                 if action == option {
-                    Image(systemName: "checkmark")
-                        .font(.body.weight(.semibold))
+                    Image.icon("checkmark")
+                        .font(.body)
                         .foregroundStyle(Theme.text)
                 }
             }

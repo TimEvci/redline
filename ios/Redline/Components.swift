@@ -117,7 +117,7 @@ struct SecondaryButtonStyle: ButtonStyle {
             .frame(minHeight: 44)
             .frame(maxWidth: fullWidth ? .infinity : nil)
             .background(Theme.surface, in: Capsule())
-            .overlay(Capsule().stroke(Theme.separator, lineWidth: 1))
+            .hairlineBorder(Capsule())
             .opacity(isEnabled ? 1 : 0.4)
             .scaleEffect(configuration.isPressed && !reduceMotion ? 0.97 : 1)
             .animation(.easeOut(duration: 0.15), value: configuration.isPressed)
@@ -130,7 +130,7 @@ struct StatusLabel: View {
     let color: Color
 
     var body: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: Space.s8) {
             Circle().fill(color).frame(width: 6, height: 6)
             Text(text)
         }
@@ -198,9 +198,7 @@ struct ToastView: View {
         }
         .padding(.horizontal, Space.s16)
         .padding(.vertical, Space.s12)
-        .background(Theme.surface, in: Capsule())
-        .overlay(Capsule().stroke(Theme.separator, lineWidth: 1))
-        .shadow(color: .black.opacity(0.18), radius: 12, y: 4)
+        .floating(in: Capsule())
         .padding(.horizontal, Space.s16)
     }
 }

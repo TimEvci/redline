@@ -20,7 +20,7 @@ struct InboxView: View {
                 .animation(.easeOut(duration: 0.2), value: model.showPushCard)
                 .frame(maxWidth: 720)
                 .frame(maxWidth: .infinity)
-                .background(Theme.surfaceSunken.ignoresSafeArea())
+                .background(Theme.bg.ignoresSafeArea())
                 .navigationTitle("Redline")
                 .toolbar {
                     if model.filterAvailable, let facets = model.facets {
@@ -31,7 +31,7 @@ struct InboxView: View {
                         }
                     }
                     ToolbarItem(placement: .topBarTrailing) {
-                        Button { showSettings = true } label: { Image(systemName: "gearshape") }
+                        Button { showSettings = true } label: { Image.icon("gearshape") }
                             .accessibilityLabel("Settings")
                     }
                 }
@@ -124,20 +124,22 @@ struct InboxView: View {
                 Section {
                     rows(waiting)
                 } header: {
-                    SectionHeader(title: "Waiting", count: waiting.count)
+                    SectionHeader(title: "Waiting", count: waiting.count, color: Theme.warning)
                 }
+                .listSectionSeparator(.hidden)
             }
             if !done.isEmpty {
                 Section {
                     rows(done)
                 } header: {
-                    SectionHeader(title: "Done", count: nil)
+                    SectionHeader(title: "Done", count: done.count, color: Theme.success)
                 }
+                .listSectionSeparator(.hidden)
             }
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
-        .background(Theme.surfaceSunken)
+        .background(Theme.bg)
         .refreshable { await model.refresh() }
     }
 
@@ -146,11 +148,11 @@ struct InboxView: View {
             Button { model.selection = item.id } label: {
                 ItemRow(item: item, api: model.api)
             }
-            .buttonStyle(.plain)
-                .listRowBackground(Theme.surfaceSunken)
-                .listRowSeparatorTint(Theme.separator)
+            .buttonStyle(RowButtonStyle())
+                .listRowBackground(Theme.bg)
+                .listRowSeparator(.hidden)
                 .swipeActions(edge: .trailing) {
-                    Button(role: .destructive) { model.delete(item) } label: { Label("Delete", systemImage: "trash") }
+                    Button(role: .destructive) { model.delete(item) } label: { Label { Text("Delete") } icon: { Image.icon("trash") } }
                         .tint(Theme.danger)
                 }
         }
@@ -180,7 +182,7 @@ private struct PushCard: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(Space.s16)
         .background(Theme.surface, in: RoundedRectangle.smooth(Radius.card))
-        .overlay(RoundedRectangle.smooth(Radius.card).stroke(Theme.separator, lineWidth: 1))
+        .hairlineBorder(RoundedRectangle.smooth(Radius.card))
     }
 }
 
@@ -239,7 +241,7 @@ private struct FilterMenu: View {
                 }
             }
         } label: {
-            Image(systemName: "line.3.horizontal.decrease")
+            Image.icon(project == nil && agent == nil ? "line.3.horizontal.decrease" : "line.3.horizontal.decrease.circle.fill")
         }
         .accessibilityLabel("Filter")
         .accessibilityValue(project == nil && agent == nil ? "Off" : "On")
@@ -248,7 +250,7 @@ private struct FilterMenu: View {
     private func entry(_ title: String, selected: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             if selected {
-                Label(title, systemImage: "checkmark")
+                Label { Text(title) } icon: { Image.icon("checkmark") }
             } else {
                 Text(title)
             }
@@ -289,25 +291,39 @@ private struct StateScroll<Content: View>: View {
                 .padding(.horizontal, Space.screen)
                 .padding(.vertical, Space.s48)
         }
-        .background(Theme.surfaceSunken)
+        .background(Theme.bg)
+    }
+}
+
+private struct RowButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .background {
+                RoundedRectangle.smooth(Radius.card)
+                    .fill(Theme.surface)
+                    .padding(.horizontal, -Space.s8)
+                    .opacity(configuration.isPressed ? 1 : 0)
+                    .animation(.easeOut(duration: 0.1), value: configuration.isPressed)
+            }
+            .contentShape(Rectangle())
     }
 }
 
 private struct SectionHeader: View {
     let title: String
-    let count: Int?
+    let count: Int
+    let color: Color
 
     var body: some View {
         HStack(spacing: Space.s8) {
+            Circle().fill(color).frame(width: 6, height: 6)
             Text(title)
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(Theme.textSecondary)
-            if let count {
-                Text("\(count)")
-                    .font(.subheadline)
-                    .monospacedDigit()
-                    .foregroundStyle(Theme.textTertiary)
-            }
+            Text("\(count)")
+                .font(.subheadline)
+                .monospacedDigit()
+                .foregroundStyle(Theme.textTertiary)
         }
         .textCase(nil)
         .accessibilityAddTraits(.isHeader)
@@ -323,8 +339,7 @@ private struct ItemRow: View {
 
     private var tail: String {
         ([time].filter { !$0.isEmpty } + [item.project, item.agent].compactMap { $0 })
-            .map { "\u{00B7} \($0)" }
-            .joined(separator: " ")
+            .joined(separator: " \u{00B7} ")
     }
 
     private var branch: some View {
@@ -337,15 +352,11 @@ private struct ItemRow: View {
     private var meta: some View {
         ViewThatFits(in: .horizontal) {
             HStack(spacing: Space.s8) {
-                item.statusLabel
                 if !tail.isEmpty { Text(tail).lineLimit(1) }
                 if item.branch != nil { branch.fixedSize() }
             }
             VStack(alignment: .leading, spacing: Space.s4) {
-                HStack(spacing: Space.s8) {
-                    item.statusLabel
-                    if !tail.isEmpty { Text(tail).lineLimit(1) }
-                }
+                if !tail.isEmpty { Text(tail).lineLimit(1) }
                 if item.branch != nil { branch }
             }
         }
@@ -367,13 +378,13 @@ private struct ItemRow: View {
                     Text(item.note)
                         .font(.subheadline)
                         .foregroundStyle(Theme.textSecondary)
-                        .lineLimit(2)
+                        .lineLimit(1)
                 }
                 meta
             }
             Spacer(minLength: 0)
         }
-        .padding(.vertical, Space.s8)
+        .padding(.vertical, Space.s12)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(
             ([item.title, item.isDone ? "Sent" : "Waiting", time, item.project, item.agent, item.branch]
@@ -389,7 +400,7 @@ private struct SkeletonList: View {
         VStack(spacing: 0) {
             ForEach(0..<4, id: \.self) { _ in
                 HStack(alignment: .top, spacing: Space.s12) {
-                    SkeletonBlock().frame(width: 56, height: 56)
+                    SkeletonBlock().frame(width: Thumbnail.width, height: Thumbnail.height)
                     VStack(alignment: .leading, spacing: Space.s8) {
                         SkeletonBlock(radius: 4).frame(height: 16)
                         SkeletonBlock(radius: 4).frame(height: 12).padding(.trailing, Space.s32)
@@ -402,7 +413,7 @@ private struct SkeletonList: View {
             Spacer(minLength: 0)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Theme.surfaceSunken)
+        .background(Theme.bg)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Loading")
     }
@@ -469,7 +480,7 @@ private struct EmptyInbox: View {
                     .padding(Space.s12)
                     .frame(maxWidth: .infinity)
                     .background(Theme.surface, in: RoundedRectangle.smooth(Radius.field))
-                    .overlay(RoundedRectangle.smooth(Radius.field).stroke(Theme.separator, lineWidth: 1))
+                    .hairlineBorder(RoundedRectangle.smooth(Radius.field))
                 Button {
                     UIPasteboard.general.string = Self.command
                     Haptics.selection()
@@ -479,12 +490,16 @@ private struct EmptyInbox: View {
                         copied = false
                     }
                 } label: {
-                    Label(copied ? "Copied" : "Copy", systemImage: copied ? "checkmark" : "doc.on.doc")
+                    Label {
+                        Text(copied ? "Copied" : "Copy")
+                    } icon: {
+                        Image.icon(copied ? "checkmark" : "doc.on.doc").contentTransition(.symbolEffect(.replace))
+                    }
                 }
                 .buttonStyle(SecondaryButtonStyle())
             }
             .padding(.top, Space.s8)
-            HStack(spacing: 6) {
+            HStack(spacing: Space.s8) {
                 Circle().fill(Theme.success).frame(width: 6, height: 6)
                 Text("Connected to \(host)")
                     .font(.mono(.footnote))

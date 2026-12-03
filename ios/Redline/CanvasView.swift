@@ -40,7 +40,16 @@ final class CanvasModel {
     private(set) var revision = 0
     private(set) var toolsVisible = false
     private(set) var isDrawing = false
-    @ObservationIgnored weak var badgeHost: UIView?
+    @ObservationIgnored weak var badgeHost: UIView? {
+        didSet {
+            guard badgeHost != nil, !latestMarks.isEmpty else { return }
+            setMarks(latestMarks, immediate: markImmediate)
+        }
+    }
+    @ObservationIgnored private var latestMarks: [(id: UUID, number: Int, rect: CGRect)] = []
+    @ObservationIgnored private var markImmediate = false
+    @ObservationIgnored private var placedRects: [UUID: CGRect] = [:]
+    @ObservationIgnored private var settleTask: Task<Void, Never>?
     @ObservationIgnored private var badges: [UUID: StepBadge] = [:]
     @ObservationIgnored private var badgesHidden = false
     @ObservationIgnored var overlay: OverlayLayer?
@@ -85,6 +94,12 @@ final class CanvasModel {
 
     func setDrawing(_ drawing: Bool) {
         if isDrawing != drawing { isDrawing = drawing }
+        if drawing {
+            settleTask?.cancel()
+            settleTask = nil
+        } else if hasMissingBadges {
+            scheduleSettle()
+        }
     }
 
     func toolDidChange() {
@@ -117,30 +132,65 @@ final class CanvasModel {
         }
     }
 
-    func showBadges(_ marks: [(id: UUID, number: Int, rect: CGRect)]) {
-        guard let host = badgeHost else { return }
+    private var hasMissingBadges: Bool { latestMarks.contains { badges[$0.id] == nil } }
+
+    func setMarks(_ marks: [(id: UUID, number: Int, rect: CGRect)], immediate: Bool) {
+        let rectsChanged = marks.map(\.rect) != latestMarks.map(\.rect) || marks.map(\.id) != latestMarks.map(\.id)
+        latestMarks = marks
+        markImmediate = immediate
+        guard badgeHost != nil else { return }
         let live = Set(marks.map(\.id))
         for (id, badge) in badges where !live.contains(id) {
-            badge.removeFromSuperview()
+            badge.fadeOut()
             badges[id] = nil
+            placedRects[id] = nil
         }
         for mark in marks {
-            let point = CGPoint(
-                x: min(max(mark.rect.maxX, 12), host.bounds.width - 12),
-                y: min(max(mark.rect.minY, 12), host.bounds.height - 12)
-            )
-            if let badge = badges[mark.id] {
-                badge.number = mark.number
-                badge.center = point
+            guard let badge = badges[mark.id] else { continue }
+            if placedRects[mark.id] == mark.rect {
+                badge.setNumber(mark.number, animated: !immediate)
             } else {
-                let badge = StepBadge(number: mark.number)
-                badge.center = point
-                badge.zoom = zoomScale
-                badge.isHidden = badgesHidden
-                host.addSubview(badge)
-                badges[mark.id] = badge
-                badge.pop(reduceMotion: reduceMotion)
+                badge.fadeOut()
+                badges[mark.id] = nil
+                placedRects[mark.id] = nil
             }
+        }
+        guard hasMissingBadges else { return }
+        if immediate {
+            settleTask?.cancel()
+            settleTask = nil
+            addMissingBadges(animated: false)
+        } else if !isDrawing, rectsChanged || settleTask == nil {
+            scheduleSettle()
+        }
+    }
+
+    private func scheduleSettle() {
+        settleTask?.cancel()
+        settleTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(1))
+            guard !Task.isCancelled, let self, !isDrawing else { return }
+            settleTask = nil
+            addMissingBadges(animated: true)
+        }
+    }
+
+    private func addMissingBadges(animated: Bool) {
+        guard let host = badgeHost else { return }
+        var index = 0
+        for mark in latestMarks.sorted(by: { $0.number < $1.number }) where badges[mark.id] == nil {
+            let badge = StepBadge(number: mark.number)
+            badge.center = CGPoint(
+                x: min(max(mark.rect.maxX + 6, 13), host.bounds.width - 13),
+                y: min(max(mark.rect.minY - 6, 13), host.bounds.height - 13)
+            )
+            badge.zoom = zoomScale
+            badge.isHidden = badgesHidden
+            host.addSubview(badge)
+            badges[mark.id] = badge
+            placedRects[mark.id] = mark.rect
+            if animated { badge.enter(delay: Double(index) * 0.06, reduceMotion: reduceMotion) }
+            index += 1
         }
     }
 
@@ -210,13 +260,10 @@ final class CanvasModel {
 
 @MainActor
 final class StepBadge: UIView {
-    private static let size: CGFloat = 20
+    private static let size: CGFloat = 22
     private let label = UILabel()
-    private var popped = false
 
-    var number: Int {
-        didSet { label.text = "\(number)" }
-    }
+    private(set) var number: Int
 
     var zoom: CGFloat = 1 {
         didSet { applyScale(1) }
@@ -227,6 +274,12 @@ final class StepBadge: UIView {
         super.init(frame: CGRect(x: 0, y: 0, width: Self.size, height: Self.size))
         backgroundColor = Theme.light(Theme.textUI)
         layer.cornerRadius = Self.size / 2
+        layer.borderWidth = 1.5
+        layer.borderColor = UIColor.white.cgColor
+        layer.shadowColor = UIColor.black.cgColor
+        layer.shadowOpacity = 0.2
+        layer.shadowRadius = 3
+        layer.shadowOffset = CGSize(width: 0, height: 1)
         isUserInteractionEnabled = false
         isAccessibilityElement = false
         label.text = "\(number)"
@@ -247,14 +300,36 @@ final class StepBadge: UIView {
         transform = CGAffineTransform(scaleX: s, y: s)
     }
 
-    func pop(reduceMotion: Bool) {
-        guard !popped else { return }
-        popped = true
+    func setNumber(_ value: Int, animated: Bool) {
+        guard value != number else { return }
+        number = value
+        let apply = { self.label.text = "\(value)" }
+        if animated {
+            UIView.transition(with: label, duration: 0.15, options: .transitionCrossDissolve, animations: apply)
+        } else {
+            apply()
+        }
+    }
+
+    func enter(delay: TimeInterval, reduceMotion: Bool) {
         alpha = 0
-        if !reduceMotion { applyScale(0.6) }
-        UIView.animate(withDuration: 0.18, delay: 0, options: [.curveEaseOut, .allowUserInteraction]) {
-            self.alpha = 1
-            self.applyScale(1)
+        if reduceMotion {
+            UIView.animate(withDuration: 0.2, delay: delay) { self.alpha = 1 }
+            return
+        }
+        applyScale(0.4)
+        UIView.animate(withDuration: 0.15, delay: delay) { self.alpha = 1 }
+        UIView.animate(
+            withDuration: 0.35, delay: delay, usingSpringWithDamping: 0.7, initialSpringVelocity: 0,
+            options: .allowUserInteraction
+        ) { self.applyScale(1) }
+    }
+
+    func fadeOut() {
+        UIView.animate(withDuration: 0.12, delay: 0, options: .curveEaseOut) {
+            self.alpha = 0
+        } completion: { _ in
+            self.removeFromSuperview()
         }
     }
 }

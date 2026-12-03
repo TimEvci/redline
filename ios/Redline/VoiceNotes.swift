@@ -62,9 +62,9 @@ final class VoiceNotes {
     private(set) var spoken: [SpokenSegment] = []
     private(set) var settledText = ""
     private(set) var volatileText = ""
-    private(set) var level: Double = 0
     var alert: VoiceAlert?
 
+    @ObservationIgnored let meter = LevelMeter()
     @ObservationIgnored private var session: (any VoiceSession)?
     @ObservationIgnored private var startTask: Task<Void, Never>?
     @ObservationIgnored private var stopTask: Task<Void, Never>?
@@ -130,7 +130,7 @@ final class VoiceNotes {
         await task.value
         session.detach()
         stopTask = nil
-        level = 0
+        meter.reset()
         volatileText = ""
         if haptic { Haptics.light() }
     }
@@ -147,7 +147,7 @@ final class VoiceNotes {
         spoken = []
         settledText = ""
         volatileText = ""
-        level = 0
+        meter.reset()
     }
 
     #if DEBUG
@@ -155,11 +155,11 @@ final class VoiceNotes {
         spoken.append(contentsOf: segments)
     }
 
-    func debugShow(_ phase: VoicePhase, settled: String = "", volatile: String = "", level: Double = 0) {
+    func debugShow(_ phase: VoicePhase, settled: String = "", volatile: String = "") {
         self.phase = phase
         settledText = settled
         volatileText = volatile
-        self.level = level
+        meter.simulate(phase == .listening)
     }
     #endif
 
@@ -178,9 +178,8 @@ final class VoiceNotes {
             guard !Task.isCancelled else { created.cancel(); return }
             created.onVolatile = { [weak self] text in self?.volatileText = text }
             created.onFinal = { [weak self] segment in self?.settle(segment) }
-            created.onLevel = { [weak self] value in self?.level = value }
             created.onInterrupted = { [weak self] in Task { await self?.stop() } }
-            try await created.begin()
+            try await created.begin(meter: meter)
             guard !Task.isCancelled else { created.detach(); created.cancel(); return }
             session = created
             phase = .listening
@@ -233,7 +232,6 @@ enum VoiceError: Error, Equatable {
 final class SpeechSession: VoiceSession {
     var onVolatile: ((String) -> Void)?
     var onFinal: ((SpokenSegment) -> Void)?
-    var onLevel: ((Double) -> Void)?
     var onInterrupted: (() -> Void)?
 
     private let transcriber: SpeechTranscriber
@@ -299,7 +297,7 @@ final class SpeechSession: VoiceSession {
         return await SpeechTranscriber.supportedLocale(equivalentTo: Locale(identifier: "en_US"))
     }
 
-    func begin() async throws {
+    func begin(meter: LevelMeter) async throws {
         let audio = AVAudioSession.sharedInstance()
         try audio.setCategory(.record, mode: .measurement)
         try audio.setAllowHapticsAndSystemSoundsDuringRecording(true)
@@ -312,10 +310,7 @@ final class SpeechSession: VoiceSession {
         try await analyzer.prepareToAnalyze(in: format)
 
         let (stream, continuation) = AsyncStream.makeStream(of: AnalyzerInput.self)
-        let levels: @Sendable (Double) -> Void = { [weak self] value in
-            Task { @MainActor in self?.onLevel?(value) }
-        }
-        guard let pipe = AudioPipe(input: input, output: format, continuation: continuation, onLevel: levels) else {
+        guard let pipe = AudioPipe(input: input, output: format, continuation: continuation, meter: meter) else {
             throw VoiceError.noAudioFormat
         }
         self.pipe = pipe
@@ -365,7 +360,6 @@ final class SpeechSession: VoiceSession {
     func detach() {
         onVolatile = nil
         onFinal = nil
-        onLevel = nil
         onInterrupted = nil
     }
 
@@ -425,19 +419,19 @@ final class AudioPipe: @unchecked Sendable {
     private let outputFormat: AVAudioFormat
     private let converter: AVAudioConverter?
     private let continuation: AsyncStream<AnalyzerInput>.Continuation
-    private let onLevel: @Sendable (Double) -> Void
+    private let meter: LevelMeter
     private let firstBuffer = OSAllocatedUnfairLock<Date?>(initialState: nil)
 
     init?(
         input: AVAudioFormat,
         output: AVAudioFormat,
         continuation: AsyncStream<AnalyzerInput>.Continuation,
-        onLevel: @escaping @Sendable (Double) -> Void
+        meter: LevelMeter
     ) {
         inputFormat = input
         outputFormat = output
         self.continuation = continuation
-        self.onLevel = onLevel
+        self.meter = meter
         if input == output {
             converter = nil
         } else {
@@ -464,7 +458,7 @@ final class AudioPipe: @unchecked Sendable {
                 : 0
             date = Date().addingTimeInterval(-max(0, age))
         }
-        onLevel(Self.level(of: buffer))
+        meter.push(buffer)
         guard let converted = convert(buffer) else { return }
         continuation.yield(AnalyzerInput(buffer: converted))
     }
@@ -487,15 +481,5 @@ final class AudioPipe: @unchecked Sendable {
         }
         guard status != .error, error == nil, out.frameLength > 0 else { return nil }
         return out
-    }
-
-    private static func level(of buffer: AVAudioPCMBuffer) -> Double {
-        guard let channel = buffer.floatChannelData?[0], buffer.frameLength > 0 else { return 0 }
-        var sum: Float = 0
-        for i in 0..<Int(buffer.frameLength) { sum += channel[i] * channel[i] }
-        let rms = (sum / Float(buffer.frameLength)).squareRoot()
-        guard rms > 0 else { return 0 }
-        let db = 20 * log10(Double(rms))
-        return min(1, max(0, (db + 50) / 50))
     }
 }

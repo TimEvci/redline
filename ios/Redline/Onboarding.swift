@@ -224,7 +224,7 @@ private struct ConnectPage: View {
         } footer: {
             if Self.camera {
                 Button { connect.showScanner = true } label: {
-                    Label("Scan pairing code", systemImage: "qrcode.viewfinder")
+                    Label { Text("Scan pairing code") } icon: { Image.icon("qrcode.viewfinder") }
                 }
                 .buttonStyle(PrimaryButtonStyle(isLoading: advancing, fullWidth: true))
                 .disabled(advancing)
@@ -251,7 +251,10 @@ private struct ConnectPage: View {
                 }
                 if let guide = Self.guide {
                     Link(destination: guide) {
-                        Label("Full setup guide", systemImage: "arrow.up.right.square")
+                        HStack(spacing: Space.s4) {
+                            Text("Full setup guide")
+                            Image.icon("arrow.up.right")
+                        }
                             .font(.subheadline.weight(.semibold))
                             .foregroundStyle(Theme.text)
                             .frame(minHeight: 44, alignment: .leading)
@@ -293,20 +296,24 @@ private struct CommandRow: View {
                         copied = false
                     }
                 } label: {
-                    Label(copied ? "Copied" : "Copy", systemImage: copied ? "checkmark" : "doc.on.doc")
+                    Label {
+                        Text(copied ? "Copied" : "Copy")
+                    } icon: {
+                        Image.icon(copied ? "checkmark" : "doc.on.doc").contentTransition(.symbolEffect(.replace))
+                    }
                         .font(.footnote.weight(.semibold))
                         .foregroundStyle(Theme.text)
                         .padding(.horizontal, Space.s12)
                         .frame(minHeight: 36)
                         .background(Theme.bg, in: Capsule())
-                        .overlay(Capsule().stroke(Theme.separator, lineWidth: 1))
+                        .hairlineBorder(Capsule())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(copied ? "Copied" : "Copy \(command)")
             }
             .padding(Space.s12)
             .background(Theme.surface, in: RoundedRectangle.smooth(Radius.field))
-            .overlay(RoundedRectangle.smooth(Radius.field).stroke(Theme.separator, lineWidth: 1))
+            .hairlineBorder(RoundedRectangle.smooth(Radius.field))
         }
     }
 }
@@ -321,7 +328,7 @@ enum PermissionKind: CaseIterable {
         switch self {
         case .notifications: "bell"
         case .microphone: "mic"
-        case .camera: "qrcode.viewfinder"
+        case .camera: "camera"
         }
     }
 
@@ -403,7 +410,7 @@ private struct PermissionsPage: View {
                     }
                 }
                 .background(Theme.surface, in: RoundedRectangle.smooth(Radius.card))
-                .overlay(RoundedRectangle.smooth(Radius.card).stroke(Theme.separator, lineWidth: 1))
+                .hairlineBorder(RoundedRectangle.smooth(Radius.card))
             }
         } footer: {
             Button(action: finish) { Text("Continue") }
@@ -455,7 +462,7 @@ private struct PermissionRow: View {
         let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: Space.s12)) : AnyLayout(HStackLayout(alignment: .center, spacing: Space.s12))
         layout {
             HStack(alignment: .top, spacing: Space.s12) {
-                Image(systemName: kind.symbol)
+                Image.icon(kind.symbol)
                     .font(.title3)
                     .foregroundStyle(Theme.textSecondary)
                     .frame(width: 28, height: 28)

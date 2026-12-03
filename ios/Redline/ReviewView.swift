@@ -13,7 +13,7 @@ struct ReviewView: View {
     var demo: Demo?
 
     @Environment(AppModel.self) private var app
-    @Environment(\.openURL) private var openURL
+    @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var canvas = CanvasModel()
     @State private var steps: StepsModel
     @State private var replay = ReplayModel()
@@ -27,8 +27,6 @@ struct ReviewView: View {
     @State private var resayFinishing = false
     @State private var stepToast: Toast?
     @State private var toastTask: Task<Void, Never>?
-    @State private var askCollapsed = false
-    @State private var askAutoCollapsed = false
     @AppStorage("timelineMinimizedPad") private var minimizedPad = false
     @AppStorage("timelineMinimizedPhone") private var minimizedPhone = false
     @AppStorage(PencilTapAction.key) private var pencilAction = PencilTapAction.record
@@ -105,7 +103,6 @@ struct ReviewView: View {
                 if replay.mode != .off { replay.stop() }
                 steps.selectedID = nil
                 refreshSteps()
-                collapseAskOnce()
             }
             .onChange(of: steps.revision) { syncBadges() }
             .onChange(of: steps.selectedID) { applyHighlight() }
@@ -157,10 +154,8 @@ struct ReviewView: View {
                     }
                     .accessibilityLabel(demo == nil ? "Inbox" : "Back")
                 }
-                if item.isDone {
-                    ToolbarItem(placement: .principal) { header }
-                    if hasTimeline { ToolbarItem(placement: .topBarTrailing) { timelineToggle } }
-                }
+                principalHeader
+                if item.isDone, hasTimeline { ToolbarItem(placement: .topBarTrailing) { timelineToggle } }
                 if !item.isDone { reviewToolbar }
             }
             .alert(
@@ -211,27 +206,17 @@ struct ReviewView: View {
         ZStack(alignment: .topLeading) {
             Theme.surfaceSunken.ignoresSafeArea()
             content
-            if !item.isDone, image != nil {
-                AskCard(
-                    title: item.title,
-                    note: item.note,
-                    link: item.link.flatMap(Self.openableLink),
-                    collapsed: $askCollapsed
-                ) { openURL($0) }
-                    .padding(Space.s16)
-            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .overlay(alignment: .bottomLeading) {
             if image != nil, canvas.zoom.isOffFit {
                 Button { canvas.zoom.fit() } label: {
-                    Label("Fit", systemImage: "arrow.down.right.and.arrow.up.left")
+                    Label { Text("Fit") } icon: { Image.icon("arrow.down.right.and.arrow.up.left") }
                         .font(.footnote.weight(.semibold))
                         .foregroundStyle(Theme.textSecondary)
                         .padding(.horizontal, Space.s12)
                         .frame(minHeight: 36)
-                        .background(Theme.surface, in: Capsule())
-                        .overlay(Capsule().stroke(Theme.separator, lineWidth: 1))
+                        .floating(in: Capsule())
                 }
                 .accessibilityLabel("Fit to screen")
                 .padding(Space.s16)
@@ -277,42 +262,26 @@ struct ReviewView: View {
         return ResayControl(active: resayingID, busy: voice.phase != .idle || resayingID != nil, start: toggleResay)
     }
 
-    private func toolbarIcon(_ name: String, on: Bool = false) -> some View {
-        Image(systemName: name)
-            .frame(width: 36, height: 36)
-            .background(Circle().fill(on ? Theme.surface : .clear))
-            .contentShape(Circle())
-    }
-
     private var timelineToggle: some View {
         Button {
             minimized.toggle()
             bringTimelineBack()
-        } label: { toolbarIcon("list.number", on: !minimized) }
+        } label: { Image.icon("rectangle.bottomthird.inset.filled") }
             .accessibilityLabel(minimized ? "Expand timeline" : "Minimize timeline")
     }
 
-    private var header: some View {
-        VStack(spacing: 2) {
-            Text(item.title)
-                .font(.display(.title3))
-                .foregroundStyle(Theme.text)
-                .lineLimit(1)
-            if item.isDone {
-                HStack(spacing: 6) {
-                    item.statusLabel
-                    if let date = item.displayDate { Text("\u{00B7} \(date.relativeLabel)") }
-                    if let origin = item.originLabel { Text("\u{00B7} \(origin)").lineLimit(1) }
-                    if let branch = item.branch {
-                        Text(branch).font(.mono(.footnote)).lineLimit(1).truncationMode(.middle)
-                    }
-                }
-                .font(.footnote)
-                .foregroundStyle(Theme.textTertiary)
-            }
+    private var headerView: some View {
+        ReviewHeader(item: item, link: item.link.flatMap(Self.openableLink))
+    }
+
+    @ToolbarContentBuilder
+    private var principalHeader: some ToolbarContent {
+        if #available(iOS 26, *) {
+            ToolbarItem(placement: .principal) { headerView }
+                .sharedBackgroundVisibility(.hidden)
+        } else {
+            ToolbarItem(placement: .principal) { headerView }
         }
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(.isHeader)
     }
 
     private static func openableLink(_ raw: String) -> URL? {
@@ -354,30 +323,59 @@ struct ReviewView: View {
         ToolbarItemGroup(placement: .topBarTrailing) {
             timelineToggle
             Button { canvas.setTools(!canvas.toolsVisible) } label: {
-                toolbarIcon(canvas.toolsVisible ? "pencil.tip.crop.circle.fill" : "pencil.tip.crop.circle")
+                Image.icon(canvas.toolsVisible ? "pencil.tip.crop.circle.fill" : "pencil.tip.crop.circle")
             }
             .accessibilityLabel(canvas.toolsVisible ? "Hide tools" : "Show tools")
             .disabled(image == nil || sending)
-            Menu {
-                Button { Haptics.light(); replay.stop(); canvas.redo() } label: {
-                    Label("Redo", systemImage: "arrow.uturn.forward")
+            if sizeClass == .compact {
+                Menu {
+                    Button { redo() } label: {
+                        Label { Text("Redo") } icon: { Image.icon("arrow.uturn.forward") }
+                    }
+                    .disabled(!canvas.canRedo)
+                } label: {
+                    Image.icon("arrow.uturn.backward")
+                } primaryAction: {
+                    undo()
                 }
-                .disabled(!canvas.canRedo)
-            } label: {
-                toolbarIcon("arrow.uturn.backward")
-            } primaryAction: {
-                guard canvas.canUndo else { return }
-                Haptics.light()
-                replay.stop()
-                canvas.undo()
+                .accessibilityLabel("Undo")
+                .disabled((!canvas.canUndo && !canvas.canRedo) || sending)
+            } else {
+                Button { undo() } label: { Image.icon("arrow.uturn.backward") }
+                    .accessibilityLabel("Undo")
+                    .disabled(!canvas.canUndo || sending)
+                Button { redo() } label: { Image.icon("arrow.uturn.forward") }
+                    .accessibilityLabel("Redo")
+                    .disabled(!canvas.canRedo || sending)
             }
-            .accessibilityLabel("Undo")
-            .disabled((!canvas.canUndo && !canvas.canRedo) || sending)
-            Button { Task { await send() } } label: { Text("Send") }
-                .buttonStyle(PrimaryButtonStyle(isLoading: sending))
-                .disabled(steps.steps.isEmpty || image == nil)
-                .accessibilityLabel(sending ? "Sending" : "Send")
         }
+        ToolbarItem(placement: .topBarTrailing) {
+            Button { Task { await send() } } label: {
+                Text("Send")
+                    .font(.subheadline.weight(.semibold))
+                    .opacity(sending ? 0 : 1)
+                    .overlay { if sending { ProgressView().controlSize(.small).tint(Theme.onAccent) } }
+            }
+            .buttonStyle(.borderedProminent)
+            .buttonBorderShape(.capsule)
+            .tint(Theme.accent)
+            .disabled(steps.steps.isEmpty || image == nil)
+            .accessibilityLabel(sending ? "Sending" : "Send")
+        }
+    }
+
+    private func undo() {
+        guard canvas.canUndo else { return }
+        Haptics.light()
+        replay.stop()
+        canvas.undo()
+    }
+
+    private func redo() {
+        guard canvas.canRedo else { return }
+        Haptics.light()
+        replay.stop()
+        canvas.redo()
     }
 
     private func refreshSteps() {
@@ -387,13 +385,10 @@ struct ReviewView: View {
     }
 
     private func syncBadges() {
-        canvas.showBadges(steps.steps.compactMap { step in step.rect.map { (id: step.id, number: step.number, rect: $0) } })
-    }
-
-    private func collapseAskOnce() {
-        guard !askAutoCollapsed, canvas.hasDrawing else { return }
-        askAutoCollapsed = true
-        withAnimation(reduceMotion ? .easeOut(duration: 0.15) : .snappy(duration: 0.2)) { askCollapsed = true }
+        canvas.setMarks(
+            steps.steps.compactMap { step in step.rect.map { (id: step.id, number: step.number, rect: $0) } },
+            immediate: item.isDone
+        )
     }
 
     private func tapPill() {
@@ -606,7 +601,7 @@ struct ReviewView: View {
         case "idle": voice.debugShow(.idle)
         case "preparing": voice.debugShow(.preparing)
         case "listening":
-            voice.debugShow(.listening, settled: "Make the header calmer and", volatile: "drop the second", level: 0.7)
+            voice.debugShow(.listening, settled: "Make the header calmer and", volatile: "drop the second")
         default: break
         }
     }
@@ -618,7 +613,7 @@ struct ReviewView: View {
             if VoiceNotes.isSupported || pencilAction == .system {
                 pencilTap()
             } else {
-                voice.debugShow(.listening, settled: "Make the header calmer and", volatile: "drop the second", level: 0.7)
+                voice.debugShow(.listening, settled: "Make the header calmer and", volatile: "drop the second")
             }
         }
     }
@@ -702,79 +697,6 @@ struct ReviewView: View {
         await send()
     }
     #endif
-}
-
-private struct AskCard: View {
-    let title: String
-    let note: String
-    let link: URL?
-    @Binding var collapsed: Bool
-    let open: (URL) -> Void
-
-    private var expandable: Bool { !note.isEmpty || title.count > 30 }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: Space.s8) {
-            toggle
-            if let link {
-                Button { open(link) } label: {
-                    Label("Open conversation", systemImage: "arrow.up.right.square")
-                        .font(.footnote.weight(.semibold))
-                        .foregroundStyle(Theme.textSecondary)
-                        .frame(minHeight: 28)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-            }
-        }
-        .padding(Space.s12)
-        .padding(.leading, Space.s4)
-        .background(Theme.surface, in: RoundedRectangle.smooth(Radius.card))
-        .overlay(RoundedRectangle.smooth(Radius.card).stroke(Theme.separator, lineWidth: 1))
-        .shadow(color: .black.opacity(0.12), radius: 12, y: 4)
-        .frame(maxWidth: 420)
-    }
-
-    private var toggle: some View {
-        Button {
-            guard expandable else { return }
-            withAnimation(.snappy(duration: 0.2)) { collapsed.toggle() }
-        } label: {
-            HStack(alignment: .top, spacing: Space.s12) {
-                ScrollView(.vertical) {
-                    VStack(alignment: .leading, spacing: Space.s4) {
-                        Text(title)
-                            .font(.display(.headline))
-                            .foregroundStyle(Theme.text)
-                            .lineLimit(collapsed ? 1 : nil)
-                        if !note.isEmpty {
-                            Text(note)
-                                .font(.subheadline)
-                                .foregroundStyle(Theme.textSecondary)
-                                .lineLimit(collapsed ? 1 : nil)
-                        }
-                    }
-                    .multilineTextAlignment(.leading)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                .scrollDisabled(collapsed)
-                .frame(maxHeight: collapsed ? nil : 180)
-                .fixedSize(horizontal: false, vertical: true)
-                if expandable {
-                    Image(systemName: collapsed ? "chevron.down" : "chevron.up")
-                        .font(.footnote.weight(.semibold))
-                        .foregroundStyle(Theme.textTertiary)
-                        .frame(minWidth: 24, minHeight: 24)
-                }
-            }
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(title)
-        .accessibilityValue(note.isEmpty ? "" : (collapsed ? "Collapsed. \(note)" : note))
-        .accessibilityHint(expandable ? (collapsed ? "Expands the request" : "Collapses the request") : "")
-    }
 }
 
 private struct SwipeBackEnabler: UIViewControllerRepresentable {

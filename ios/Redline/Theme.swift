@@ -19,6 +19,7 @@ enum Theme {
 
     static let bgUI = adaptive(0xF5F5F6, 0x111214)
     static let surfaceUI = adaptive(0xFFFFFF, 0x1A1B1E)
+    static let surfaceRaisedUI = adaptive(0xFFFFFF, 0x232428)
     static let surfaceSunkenUI = adaptive(0xECECEE, 0x0B0C0D)
     static let separatorUI = adaptive(0xE2E2E5, 0x2A2B2F)
     static let textUI = adaptive(0x16171A, 0xEDEDEF)
@@ -35,6 +36,7 @@ enum Theme {
 
     static let bg = Color(bgUI)
     static let surface = Color(surfaceUI)
+    static let surfaceRaised = Color(surfaceRaisedUI)
     static let surfaceSunken = Color(surfaceSunkenUI)
     static let separator = Color(separatorUI)
     static let text = Color(textUI)
@@ -72,6 +74,39 @@ enum Space {
 enum Radius {
     static let field: CGFloat = 10
     static let card: CGFloat = 14
+    static let block: CGFloat = 6
+}
+
+enum Line {
+    static let hairline: CGFloat = 0.5
+}
+
+struct Elevation<S: InsettableShape>: ViewModifier {
+    let shape: S
+    @Environment(\.colorScheme) private var scheme
+
+    func body(content: Content) -> some View {
+        content
+            .background(Theme.surfaceRaised, in: shape)
+            .overlay(shape.strokeBorder(Theme.separator, lineWidth: Line.hairline))
+            .shadow(color: .black.opacity(scheme == .dark ? 0.4 : 0.12), radius: 16, y: 6)
+    }
+}
+
+extension View {
+    func floating<S: InsettableShape>(in shape: S) -> some View {
+        modifier(Elevation(shape: shape))
+    }
+
+    func hairlineBorder<S: InsettableShape>(_ shape: S) -> some View {
+        overlay(shape.strokeBorder(Theme.separator, lineWidth: Line.hairline))
+    }
+}
+
+extension Image {
+    static func icon(_ name: String) -> some View {
+        Image(systemName: name).fontWeight(.medium)
+    }
 }
 
 extension Font {

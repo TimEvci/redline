@@ -114,7 +114,7 @@ private struct SampleResultSheet: View {
                         .frame(maxWidth: .infinity)
                         .background(Theme.paper)
                         .clipShape(RoundedRectangle.smooth(Radius.field))
-                        .overlay(RoundedRectangle.smooth(Radius.field).stroke(Theme.separator, lineWidth: 1))
+                        .hairlineBorder(RoundedRectangle.smooth(Radius.field))
                         .accessibilityLabel("Your page with your marks drawn on it")
                 }
                 steps.id("steps")
@@ -196,6 +196,6 @@ private struct SampleResultSheet: View {
     private func card<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
         VStack(spacing: 0, content: content)
             .background(Theme.surface, in: RoundedRectangle.smooth(Radius.card))
-            .overlay(RoundedRectangle.smooth(Radius.card).stroke(Theme.separator, lineWidth: 1))
+            .hairlineBorder(RoundedRectangle.smooth(Radius.card))
     }
 }

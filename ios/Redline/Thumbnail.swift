@@ -36,7 +36,8 @@ struct Thumbnail: View {
     let api: Api
     @State private var image: UIImage?
 
-    private static let side: CGFloat = 56
+    static let width: CGFloat = 72
+    static let height: CGFloat = 54
 
     var body: some View {
         ZStack {
@@ -44,16 +45,16 @@ struct Thumbnail: View {
                 Image(uiImage: image)
                     .resizable()
                     .scaledToFill()
-                    .frame(width: Self.side, height: Self.side, alignment: .top)
+                    .frame(width: Self.width, height: Self.height, alignment: .top)
                     .clipped()
             } else {
                 SkeletonBlock(fill: Theme.separator)
             }
         }
-        .frame(width: Self.side, height: Self.side)
+        .frame(width: Self.width, height: Self.height)
         .background(Theme.paper)
         .clipShape(RoundedRectangle.smooth(Radius.field))
-        .overlay(RoundedRectangle.smooth(Radius.field).stroke(Theme.separator, lineWidth: 1))
+        .hairlineBorder(RoundedRectangle.smooth(Radius.field))
         .accessibilityHidden(true)
         .task(id: item.imageUrl) {
             image = await ThumbnailStore.load(item, api: api)
