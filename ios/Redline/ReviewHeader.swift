@@ -28,7 +28,7 @@ struct ReviewHeader: View {
         Button { showDetail = true } label: {
             ViewThatFits(in: .horizontal) {
                 if let meta {
-                    HStack(spacing: Space.s12) {
+                    HStack(alignment: .firstTextBaseline, spacing: Space.s12) {
                         titleText.fixedSize()
                         Text(meta)
                             .padFont(.meta)

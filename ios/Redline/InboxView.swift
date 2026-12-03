@@ -23,7 +23,9 @@ struct InboxView: View {
     var body: some View {
         NavigationStack {
             GeometryReader { geo in
-                let m = GalleryMetrics(size: geo.size, safe: geo.safeAreaInsets)
+                let safe = geo.safeAreaInsets
+                let full = CGSize(width: geo.size.width + safe.leading + safe.trailing, height: geo.size.height + safe.top + safe.bottom)
+                let m = GalleryMetrics(size: full, safe: safe)
                 ZStack(alignment: .topLeading) {
                     Theme.bg
                     ScrollView {
@@ -34,7 +36,7 @@ struct InboxView: View {
                                     .padding(.top, Space.s24)
                                     .transition(.opacity)
                             }
-                            content(m, height: geo.size.height)
+                            content(m, height: full.height - safe.top - safe.bottom)
                         }
                         .padding(.leading, m.left)
                         .padding(.trailing, m.right)
@@ -45,9 +47,9 @@ struct InboxView: View {
                     .refreshable { await model.refresh() }
                     MarginLines(x: m.marginX, double: !m.phone)
                 }
-                .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
+                .frame(width: full.width, height: full.height, alignment: .topLeading)
+                .ignoresSafeArea()
             }
-            .ignoresSafeArea()
             .animation(.easeOut(duration: 0.2), value: model.showPushCard)
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(
@@ -80,6 +82,9 @@ struct InboxView: View {
         .onChange(of: model.pairingURL, initial: true) { _, link in
             if link != nil { showSettings = true }
         }
+        #if DEBUG
+        .onAppear { if model.debugSettings { showSettings = true } }
+        #endif
         .task(id: model.serverURL) { await model.poll() }
         .task(id: model.serverURL) { await model.syncPush() }
         .onChange(of: scenePhase) { _, phase in
@@ -120,7 +125,8 @@ struct InboxView: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .alignmentGuide(.firstTextBaseline) { $0[.bottom] - 12 }
+                .padding(.trailing, -13)
+                .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 5 }
                 .accessibilityLabel("Settings")
             }
             if model.hasFilter, !showsFilter {
@@ -236,7 +242,7 @@ private struct WaitingCard: View {
         VStack(alignment: .leading, spacing: 10) {
             Thumbnail(item: item, api: api, radius: Radius.thumb)
                 .overlay(RoundedRectangle.smooth(Radius.thumb).strokeBorder(Theme.accent, lineWidth: 2))
-                .shadow(color: Theme.shadow.opacity(0.16), radius: 20, y: 16)
+                .shadow(color: Theme.shadow.opacity(0.16), radius: 14, y: 10)
                 .overlay(alignment: .topTrailing) {
                     Text("new")
                         .padFont(.scribble)
@@ -466,11 +472,7 @@ private struct UnreachableState: View {
                 .padFont(.note)
                 .foregroundStyle(Theme.textSecondary)
                 .multilineTextAlignment(.center)
-            Text(url)
-                .font(.mono(.footnote))
-                .foregroundStyle(Theme.textTertiary)
-                .multilineTextAlignment(.center)
-                .textSelection(.enabled)
+            ServerAddress(text: url, font: .mono(.footnote), color: Theme.textTertiary)
             VStack(spacing: Space.s12) {
                 Button("Try again", action: retry).buttonStyle(PrimaryButtonStyle(fullWidth: true))
                 Button("Server settings", action: openSettings).buttonStyle(SecondaryButtonStyle(fullWidth: true))
@@ -531,12 +533,12 @@ private struct EmptyInbox: View {
             .padding(.top, Space.s8)
             HStack(spacing: Space.s8) {
                 Circle().fill(Theme.success).frame(width: 6, height: 6)
-                Text("Connected to \(host)")
+                Text("Connected to")
                     .font(.mono(.footnote))
+                    .foregroundStyle(Theme.textTertiary)
+                ServerAddress(text: host, font: .mono(.footnote), color: Theme.textTertiary)
             }
-            .foregroundStyle(Theme.textTertiary)
             .padding(.top, Space.s16)
-            .accessibilityElement(children: .combine)
         }
         .frame(maxWidth: 360)
         .onAppear {

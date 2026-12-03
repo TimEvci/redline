@@ -30,13 +30,15 @@ struct ReviewView: View {
     @State private var timelineAway = false
     @State private var returnTask: Task<Void, Never>?
     @State private var pencilAnnounce = false
+    @State private var cardHeight: CGFloat = 0
+    @State private var phoneLayout = false
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     init(item: Item, demo: Demo? = nil) {
         self.item = item
         self.demo = demo
-        _steps = State(initialValue: (item.isDone ? ReplayArchive.model(for: item.id) : nil) ?? StepsModel())
+        _steps = State(initialValue: (item.isDone ? ReviewArchive.model(for: item.id) : nil) ?? StepsModel())
     }
 
     private var hasTimeline: Bool { !steps.steps.isEmpty }
@@ -69,7 +71,9 @@ struct ReviewView: View {
 
     private var layout: some View {
         GeometryReader { geo in
-            let m = PadMetrics(size: geo.size, safe: geo.safeAreaInsets)
+            let safe = geo.safeAreaInsets
+            let full = CGSize(width: geo.size.width + safe.leading + safe.trailing, height: geo.size.height + safe.top + safe.bottom)
+            let m = PadMetrics(size: full, safe: safe)
             let positions = railPositions(m)
             ZStack(alignment: .topLeading) {
                 Theme.bg
@@ -89,9 +93,11 @@ struct ReviewView: View {
                 stepCard(m, positions: positions)
                 toastLayer(m)
             }
-            .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
+            .frame(width: full.width, height: full.height, alignment: .topLeading)
+            .ignoresSafeArea()
+            .onGeometryChange(for: Bool.self) { $0.size.width < 500 } action: { phoneLayout = $0 }
+            .onAppear { m.checkSafeArea() }
         }
-        .ignoresSafeArea()
         .animation(reduceMotion ? .easeOut(duration: 0.15) : .easeOut(duration: 0.2), value: showTimeline)
         .animation(.easeOut(duration: 0.2), value: canvas.zoom.isOffFit)
         .animation(.easeOut(duration: 0.2), value: replay.caption)
@@ -208,11 +214,10 @@ struct ReviewView: View {
             if !item.isDone {
                 tools(m)
                     .fixedSize()
-                    .offset(y: -2)
             }
         }
         .padding(.leading, m.contentLeft - 5)
-        .padding(.trailing, (m.landscape ? 22 : 16) + m.safe.trailing)
+        .padding(.trailing, m.chromeRight)
         .padding(.top, compactTop + m.safe.top)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
@@ -338,7 +343,7 @@ struct ReviewView: View {
                 }
                 .accessibilityLabel("Fit to screen")
                 .padding(.leading, m.contentLeft)
-                .padding(.bottom, 64 + m.safe.bottom)
+                .padding(.bottom, 72 + m.safe.bottom)
                 .transition(.opacity)
             }
             if replay.mode != .off, let caption = replay.caption {
@@ -346,7 +351,7 @@ struct ReviewView: View {
                     .id(caption)
                     .transition(.opacity)
                     .frame(maxWidth: .infinity, alignment: .center)
-                    .padding(.bottom, 64 + m.safe.bottom)
+                    .padding(.bottom, 72 + m.safe.bottom)
             }
             if hasTimeline {
                 timeline(m)
@@ -372,7 +377,7 @@ struct ReviewView: View {
                     .disabled(sending)
                     .transition(.opacity)
                     .frame(maxWidth: .infinity, alignment: .trailing)
-                    .padding(.trailing, (m.landscape ? 22 : 16) + m.safe.trailing)
+                    .padding(.trailing, m.chromeRight)
                     .padding(.bottom, (m.landscape ? 76 : 18) + m.safe.bottom)
             }
         }
@@ -391,6 +396,7 @@ struct ReviewView: View {
                 resay: resayControl,
                 onDelete: { deleteStep(id) }
             )
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { cardHeight = $0 }
             .transition(.opacity.combined(with: .offset(x: -6)))
             if m.phone {
                 card
@@ -399,15 +405,15 @@ struct ReviewView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
             } else {
                 let y = positions[id] ?? m.railTop
-                if y + 13 + 120 > m.size.height - 88 {
+                if y - 23 + cardHeight > m.size.height - 88 - m.safe.bottom {
                     card
                         .padding(.leading, m.contentLeft)
-                        .padding(.bottom, m.size.height - (y - 13))
+                        .padding(.bottom, m.size.height - (y + 23))
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
                 } else {
                     card
                         .padding(.leading, m.contentLeft)
-                        .padding(.top, y + 13)
+                        .padding(.top, y - 23)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 }
             }
@@ -423,7 +429,7 @@ struct ReviewView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-        .padding(.bottom, 66 + m.safe.bottom)
+        .padding(.bottom, 72 + m.safe.bottom)
         .animation(.easeOut(duration: 0.2), value: stepToast)
     }
 
@@ -450,7 +456,15 @@ struct ReviewView: View {
     @ViewBuilder
     private func content(_ m: PadMetrics) -> some View {
         if let image {
-            CanvasView(image: image, model: canvas, interactive: !item.isDone, fit: m.pageInset)
+            let inset = m.pageInset
+            CanvasView(
+                image: image,
+                model: canvas,
+                interactive: !item.isDone,
+                fit: UIEdgeInsets(top: inset.top, left: m.contentLeft - m.clipLeft, bottom: inset.bottom, right: inset.right)
+            )
+            .frame(width: m.size.width - m.clipLeft, height: m.size.height)
+            .offset(x: m.clipLeft)
         } else if let loadError {
             VStack(spacing: Space.s12) {
                 Text("Couldn\u{2019}t load the image")
@@ -584,7 +598,7 @@ struct ReviewView: View {
             selected: step.strokeIndexes.map { all[$0] },
             others: all.indices.filter { !chosen.contains($0) }.map { all[$0] }
         )
-        canvas.zoom.zoom(to: rect)
+        canvas.zoom.zoom(to: rect, leadingObstruction: phoneLayout ? 0 : 346)
     }
 
     private func deleteStep(_ id: UUID) {
@@ -699,7 +713,7 @@ struct ReviewView: View {
                 return
             }
             try await app.api.send(item.id, body: body)
-            ReplayArchive.keep(steps, for: item.id)
+            ReviewArchive.save(steps, for: item.id)
             await app.sendSucceeded()
         } catch {
             Haptics.error()

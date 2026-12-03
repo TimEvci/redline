@@ -64,6 +64,7 @@ final class AppModel {
     let debugLoadDelay = UserDefaults.standard.double(forKey: "RedlineDebugLoadDelay")
     let debugOpenDone = UserDefaults.standard.bool(forKey: "RedlineDebugOpenDone")
     let debugSetupURL = UserDefaults.standard.string(forKey: "RedlineDebugSetupURL")
+    let debugSettings = UserDefaults.standard.bool(forKey: "RedlineDebugSettings")
     let debugOpenItem = UserDefaults.standard.string(forKey: "RedlineDebugOpenItem")
     let debugOnboardingPage = UserDefaults.standard.integer(forKey: "RedlineDebugOnboardingPage")
     let debugSample = UserDefaults.standard.bool(forKey: "RedlineDebugSample")
@@ -189,7 +190,10 @@ final class AppModel {
             guard requested == serverURL, project == projectFilter, agent == agentFilter else { return }
             items = loaded
             state = .loaded
-            if project == nil, agent == nil { pruneOpened(keeping: Set(loaded.map(\.id))) }
+            if project == nil, agent == nil {
+                pruneOpened(keeping: Set(loaded.map(\.id)))
+                ReviewArchive.prune(keeping: Set(loaded.map(\.id)))
+            }
             await refreshFacets(for: requested)
             #if DEBUG
             if !autoOpened {
@@ -339,6 +343,7 @@ final class AppModel {
         pendingDeletes[item.id] = nil
         do {
             try await api.delete(item.id)
+            ReviewArchive.remove(item.id)
             items.removeAll { $0.id == item.id }
             hidden.remove(item.id)
         } catch {

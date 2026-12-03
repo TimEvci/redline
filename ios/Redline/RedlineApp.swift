@@ -11,6 +11,7 @@ struct RedlineApp: App {
         #if DEBUG
         PadFont.verify()
         RailLayout.verify()
+        ReviewArchive.verify()
         for family in PadFont.families {
             Logger(subsystem: "dev.tevci.redline", category: "fonts").debug("\(family): \(UIFont.fontNames(forFamilyName: family).joined(separator: ", "))")
         }

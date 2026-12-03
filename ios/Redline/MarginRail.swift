@@ -23,6 +23,17 @@ struct PadMetrics: Equatable {
     var railBottom: CGFloat { size.height - pageInset.bottom - 15 }
     var timelineRight: CGFloat { (landscape ? 81 : 72) + safe.trailing }
     var cardWidth: CGFloat { 330 }
+    var clipLeft: CGFloat { railX + railDiameter / 2 + 4 + safe.leading }
+    var chromeRight: CGFloat { (landscape ? 22 : 16) + safe.trailing }
+
+    @MainActor func checkSafeArea() {
+        #if DEBUG
+        let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first { $0.activationState == .foregroundActive }
+        if let bar = scene?.statusBarManager, !bar.isStatusBarHidden, bar.statusBarFrame.height > 0 {
+            assert(safe.top > 0, "The pad must see the status bar inset")
+        }
+        #endif
+    }
 }
 
 struct RailStep: Equatable {
@@ -182,7 +193,7 @@ struct StepCard: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        VStack(alignment: .leading, spacing: 4) {
             Text("Step \(step.number)")
                 .padFont(.stepLabel)
                 .foregroundStyle(step.kind == .mark ? Theme.accent : Theme.voiceInk)
@@ -195,9 +206,10 @@ struct StepCard: View {
                 if editable {
                     if let resay {
                         let active = resay.active == step.id
-                        action(active ? "Stop" : "Say again", color: active ? Theme.accent : Theme.textSecondary) { resay.start(step.id) }
+                        let fresh = step.words.isEmpty
+                        action(active ? "Stop" : (fresh ? "Add voice" : "Say again"), color: active ? Theme.accent : Theme.textSecondary) { resay.start(step.id) }
                             .disabled(resay.busy && !active)
-                            .accessibilityLabel(active ? "Stop and keep the new words" : "Say this step again")
+                            .accessibilityLabel(active ? "Stop and keep the new words" : (fresh ? "Add spoken words to this step" : "Say this step again"))
                     }
                     action("Delete", color: Theme.textSecondary, run: onDelete)
                         .accessibilityLabel("Delete step")
@@ -208,7 +220,7 @@ struct StepCard: View {
                     .monospacedDigit()
                     .foregroundStyle(Theme.textSecondary)
             }
-            .padding(.vertical, -13)
+            .frame(height: 18)
             .padding(.top, 8)
         }
         .padding(.horizontal, 14)

@@ -106,12 +106,7 @@ struct ConnectForm: View {
         VStack(alignment: .leading, spacing: Space.s16) {
             VStack(alignment: .leading, spacing: Space.s12) {
                 if !model.trimmed.isEmpty {
-                    Text(model.trimmed)
-                        .font(.callout.monospaced())
-                        .foregroundStyle(Theme.textSecondary)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                        .accessibilityLabel("Server \(model.trimmed)")
+                    ServerAddress(text: model.trimmed)
                 }
                 status
                     .animation(.easeOut(duration: 0.2), value: model.test)
@@ -146,5 +141,37 @@ struct ConnectForm: View {
         }
         .transition(.opacity)
         .accessibilityElement(children: .combine)
+    }
+}
+
+struct ServerAddress: View {
+    let text: String
+    var font: Font = .callout.monospaced()
+    var color: Color = Theme.textSecondary
+    var expands = false
+
+    @State private var revealed = false
+
+    var body: some View {
+        Button { revealed.toggle() } label: {
+            HStack(spacing: Space.s8) {
+                Text(text)
+                    .font(font)
+                    .foregroundStyle(color)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .blur(radius: revealed ? 0 : 6)
+                if expands { Spacer(minLength: 0) }
+                Image.icon(revealed ? "eye.slash" : "eye")
+                    .font(font)
+                    .foregroundStyle(color)
+            }
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Server address")
+        .accessibilityValue(revealed ? text : "Hidden")
+        .accessibilityHint(revealed ? "Hides the address" : "Shows the address")
     }
 }

@@ -56,14 +56,15 @@ struct TimelineView: View {
 
     private var track: some View {
         GeometryReader { geo in
-            let width = geo.size.width
+            let inset: CGFloat = 8
+            let width = max(1, geo.size.width - inset * 2)
             let total = max(replay.total, 0.01)
             ZStack(alignment: .leading) {
-                Capsule().fill(Theme.track).frame(height: 2)
-                Capsule().fill(Theme.accent).frame(width: width * progress, height: 2)
+                Capsule().fill(Theme.track).frame(width: width, height: 2).offset(x: inset)
+                Capsule().fill(Theme.accent).frame(width: width * progress, height: 2).offset(x: inset)
                 Color.clear
                     .contentShape(Rectangle())
-                    .gesture(scrub(width: width, total: total))
+                    .gesture(scrub(inset: inset, width: width, total: total))
                     .accessibilityElement()
                     .accessibilityLabel("Replay position")
                     .accessibilityValue(ClockLabel.text(elapsed))
@@ -73,7 +74,7 @@ struct TimelineView: View {
                 ForEach(steps.steps) { step in
                     if let time = steps.timeline?.replayTime(ofStep: step.id) {
                         dot(step, selected: step.id == focusedID)
-                            .position(x: width * min(1, max(0, time / total)), y: geo.size.height / 2)
+                            .position(x: inset + width * min(1, max(0, time / total)), y: geo.size.height / 2)
                     }
                 }
             }
@@ -106,7 +107,7 @@ struct TimelineView: View {
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
-    private func scrub(width: CGFloat, total: Double) -> some Gesture {
+    private func scrub(inset: CGFloat, width: CGFloat, total: Double) -> some Gesture {
         DragGesture(minimumDistance: 0)
             .onChanged { value in
                 guard replay.available else { return }
@@ -114,7 +115,7 @@ struct TimelineView: View {
                     scrubbing = true
                     replay.scrub(began: true)
                 }
-                replay.seek(to: total * Double(min(1, max(0, value.location.x / max(1, width)))))
+                replay.seek(to: total * Double(min(1, max(0, (value.location.x - inset) / width))))
             }
             .onEnded { _ in
                 guard scrubbing else { return }

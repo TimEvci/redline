@@ -206,6 +206,58 @@ final class StepsModel {
         )
     }
 
+    func record() -> ReviewRecord {
+        let overrides: [ReviewRecord.Override] = steps.compactMap { step in
+            guard step.edited else { return nil }
+            switch step.kind {
+            case .mark:
+                return step.strokeIndexes.first.map { ReviewRecord.Override(stroke: $0, segmentStart: nil, lines: step.lines) }
+            case .voice:
+                return step.spoken.first.map {
+                    ReviewRecord.Override(stroke: nil, segmentStart: $0.start.timeIntervalSinceReferenceDate, lines: step.lines)
+                }
+            }
+        }
+        let hidden = Set(dismissed.filter { !Set(ids).contains($0.key) }.flatMap(\.value)).union(dismissedVoice)
+        return ReviewRecord(
+            version: ReviewRecord.current,
+            sentAt: Date().timeIntervalSinceReferenceDate,
+            pixelWidth: Double(pixelWidth),
+            segments: segments.filter { !hidden.contains($0) }.map {
+                ReviewRecord.Segment(
+                    text: $0.text,
+                    start: $0.start.timeIntervalSinceReferenceDate,
+                    end: $0.end.timeIntervalSinceReferenceDate
+                )
+            },
+            overrides: overrides
+        )
+    }
+
+    func restore(_ record: ReviewRecord, drawing: PKDrawing) {
+        pixelWidth = CGFloat(record.pixelWidth)
+        self.drawing = drawing
+        segments = record.segments.map {
+            SpokenSegment(
+                text: $0.text,
+                start: Date(timeIntervalSinceReferenceDate: $0.start),
+                end: Date(timeIntervalSinceReferenceDate: $0.end)
+            )
+        }
+        rebuild()
+        for override in record.overrides {
+            let step = steps.first { step in
+                if let stroke = override.stroke { return step.kind == .mark && step.strokeIndexes.first == stroke }
+                if let start = override.segmentStart {
+                    return step.kind == .voice && step.spoken.first?.start.timeIntervalSinceReferenceDate == start
+                }
+                return false
+            }
+            if let step { overrides[step.id] = override.lines }
+        }
+        rebuild()
+    }
+
     private struct Info {
         let index: Int
         let id: UUID
@@ -299,13 +351,4 @@ final class StepsModel {
         steps = built
         if let selectedID, !built.contains(where: { $0.id == selectedID }) { self.selectedID = nil }
     }
-}
-
-@MainActor
-enum ReplayArchive {
-    private static var models: [String: StepsModel] = [:]
-
-    static func keep(_ model: StepsModel, for itemID: String) { models[itemID] = model }
-
-    static func model(for itemID: String) -> StepsModel? { models[itemID] }
 }

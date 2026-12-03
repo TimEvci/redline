@@ -13,12 +13,18 @@ final class ZoomModel {
         scroll.setZoomScale(scroll.minimumZoomScale, animated: true)
     }
 
-    func zoom(to rect: CGRect) {
+    func zoom(to rect: CGRect, leadingObstruction: CGFloat = 0) {
         guard let scroll, let content = scroll.delegate?.viewForZooming?(in: scroll)?.bounds else { return }
         let minimum = CGSize(width: content.width * 0.3, height: content.height * 0.3)
         var target = rect.insetBy(dx: -48, dy: -48)
         if target.width < minimum.width { target = target.insetBy(dx: (target.width - minimum.width) / 2, dy: 0) }
         if target.height < minimum.height { target = target.insetBy(dx: 0, dy: (target.height - minimum.height) / 2) }
+        let visible = scroll.bounds.width - leadingObstruction
+        if leadingObstruction > 0, visible > scroll.bounds.width * 0.3 {
+            let extra = target.width * leadingObstruction / visible
+            target.origin.x -= extra
+            target.size.width += extra
+        }
         scroll.zoom(to: target.intersection(content), animated: true)
     }
 }

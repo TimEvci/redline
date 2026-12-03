@@ -76,9 +76,9 @@ Bundled fonts (`ios/Redline/Fonts`), loaded as variable fonts through `PadFont` 
 
 ## Components
 
-- **Margin:** a 2 pt `accent` line and a 1 pt line at 35% opacity (x 44 and 48 landscape, 28 and 32 portrait, 16 single on iPhone). The step numbers sit on it as 30 pt circles.
+- **Margin:** a 2 pt `accent` line and a 1 pt line at 35% opacity (x 44 and 48 landscape, 28 and 32 portrait, 16 single on iPhone). The step numbers sit on it as 30 pt circles. The canvas clips at the rail: its frame starts 4 pt right of the rail circles (x 64 landscape, 46 portrait, plus the leading safe area), so a zoomed page never covers the margin. The page may still pan under the top and bottom chrome.
 - **Margin rail:** one circle per step. Mark steps have a solid `accent` outline. Voice steps have a dashed `voiceOutline`. The selected step is filled `accentFill`. `RailLayout.positions` places them: each at its mark, voice steps between marks, never closer than 38 pt.
-- **Step card:** opens on a tap of a rail number or a timeline dot. It shows "Step N", the words, "Say again", "Delete" and the start time. It closes on an outside tap, the same number, a stroke or recording.
+- **Step card:** opens on a tap of a rail number or a timeline dot. It shows "Step N", the words, a voice action, "Delete" and the start time. The voice action reads "Add voice" when the step has no words, "Say again" when it has words, and "Stop" in `accent` while it records. It opens with "Step N" centred on the rail number, and flips above the number near the bottom. It closes on an outside tap, the same number, a stroke or recording.
 - **Title cluster:** a Back circle, the title and "project, agent". Tap opens the full request in a popover.
 - **Tools:** the pen dot (a second tap shows the system palette), highlighter, eraser, undo (redo in its long-press menu) and Send with the loop glyph. Portrait keeps the dot, undo and Send.
 - **Timeline:** a thin scrubber: replay button, a 2 pt track with progress, one dot per step and the time. While you draw or record it fades and drops 12 pt, and it returns 1.2 s after the last stroke.
