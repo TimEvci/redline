@@ -14,6 +14,17 @@ final class ZoomModel {
         scroll.setZoomScale(scroll.minimumZoomScale, animated: true)
     }
 
+    func fit(animated: Bool) {
+        guard let scroll, scroll.zoomScale != scroll.minimumZoomScale else { return }
+        guard animated else {
+            scroll.setZoomScale(scroll.minimumZoomScale, animated: false)
+            return
+        }
+        UIView.animate(withDuration: 0.35, delay: 0, options: [.curveEaseInOut, .beginFromCurrentState, .allowUserInteraction]) {
+            scroll.setZoomScale(scroll.minimumZoomScale, animated: false)
+        }
+    }
+
     func zoom(to rect: CGRect, leadingObstruction: CGFloat = 0) {
         guard let scroll, let content = scroll.delegate?.viewForZooming?(in: scroll)?.bounds else { return }
         let minimum = CGSize(width: content.width * 0.3, height: min(content.width, content.height) * 0.3)

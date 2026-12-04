@@ -203,6 +203,7 @@ final class ReplayModel {
     private(set) var currentStepID: UUID?
     private(set) var speakingStepID: UUID?
     private(set) var ticks: [Double] = []
+    private(set) var finishes = 0
 
     @ObservationIgnored weak var canvas: CanvasModel?
     @ObservationIgnored private var timeline: ReplayTimeline?
@@ -272,7 +273,11 @@ final class ReplayModel {
             mode = .held
         } else if resumeAfterScrub {
             resumeAfterScrub = false
-            if playhead >= total - 0.001 { stop(); return }
+            if playhead >= total - 0.001 {
+                stop()
+                finishes += 1
+                return
+            }
             mode = .playing
             startLink()
         }
@@ -299,13 +304,50 @@ final class ReplayModel {
     private func tick(_ link: CADisplayLink) {
         let delta = min(0.1, max(0, link.timestamp - lastTick))
         lastTick = link.timestamp
+        advance(by: delta)
+    }
+
+    private func advance(by delta: Double) {
         playhead = min(total, playhead + delta)
         render()
         if playhead >= total {
             stop()
             playhead = 0
+            finishes += 1
         }
     }
+
+    #if DEBUG
+    static func verify() {
+        func playing() -> ReplayModel {
+            let model = ReplayModel()
+            model.total = 1
+            model.mode = .playing
+            return model
+        }
+        let ended = playing()
+        ended.advance(by: 0.5)
+        assert(ended.finishes == 0 && ended.mode == .playing, "Replay mid-way has not finished")
+        ended.advance(by: 0.6)
+        assert(ended.finishes == 1 && ended.mode == .off && ended.playhead == 0, "Replay reaching the end signals once and resets")
+        let paused = playing()
+        paused.advance(by: 0.4)
+        paused.pause()
+        assert(paused.finishes == 0 && paused.mode == .held, "Pause is not an end")
+        let stopped = playing()
+        stopped.stop()
+        assert(stopped.finishes == 0 && stopped.mode == .off, "Stop is not an end")
+        let scrubbed = playing()
+        scrubbed.scrub(began: true)
+        scrubbed.playhead = 0.4
+        scrubbed.scrub(began: false)
+        assert(scrubbed.finishes == 0 && scrubbed.mode == .playing, "A scrub released before the end keeps playing")
+        scrubbed.scrub(began: true)
+        scrubbed.playhead = 1
+        scrubbed.scrub(began: false)
+        assert(scrubbed.finishes == 1 && scrubbed.mode == .off, "A scrub released at the end signals")
+    }
+    #endif
 
     private func render() {
         guard let timeline else { return }

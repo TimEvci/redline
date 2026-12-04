@@ -13,6 +13,7 @@ struct RedlineApp: App {
         RailLayout.verify()
         VoiceCapsule.verify()
         StepGrouping.verify()
+        ReplayModel.verify()
         CanvasModel.verifySettle()
         ReviewArchive.verify()
         ZoomModel.verifyFollow()
