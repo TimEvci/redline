@@ -26,33 +26,15 @@ Your agent asks for a review. It lands on your iPad. You mark it up with Apple P
 
 ## Setup
 
-1. On your Mac:
-
-   ```sh
-   git clone https://github.com/TimEvci/redline.git && cd redline && ./scripts/install.sh
-   ```
-
-   It needs [Bun](https://bun.sh) and [Tailscale](https://tailscale.com/download). It installs the server and prints a pairing code.
-
-2. Install the app on your iPad. For now, build it in Xcode. An App Store build is coming.
-
-   ```sh
-   cp ios/Local.xcconfig.example ios/Local.xcconfig   # set DEVELOPMENT_TEAM
-   cd ios && xcodegen generate && open Redline.xcodeproj
-   ```
-
-   Pick your iPad, then run.
-
-3. Open the app and tap **Scan pairing code**. Point it at the code from step 1. Run `redline pair` to show it again.
-
-
-## Or let your agent do it
-
 Paste this into your agent:
 
 ```text
-Install the Redline skill from github.com/TimEvci/redline, then create a pairing code for my iPad.
+Set up Redline from github.com/TimEvci/redline and connect my iPad.
 ```
+
+The agent installs the server and the skill, builds the app onto your iPad, and shows a pairing code. In the app, tap **Scan pairing code** and point it at the code.
+
+You need a Mac with Xcode, [Bun](https://bun.sh) and [Tailscale](https://tailscale.com/download), and an iPad on USB with Developer Mode on. To set it up by hand, see [manual setup](docs/reference.md#manual-setup).
 
 ## Use it from your agent
 
