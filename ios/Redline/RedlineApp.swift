@@ -11,6 +11,7 @@ struct RedlineApp: App {
         #if DEBUG
         PadFont.verify()
         RailLayout.verify()
+        VoiceCapsule.verify()
         StepGrouping.verify()
         CanvasModel.verifySettle()
         ReviewArchive.verify()
