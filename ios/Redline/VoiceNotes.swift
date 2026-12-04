@@ -412,7 +412,7 @@ final class SpeechSession: VoiceSession {
     }
 }
 
-// The tap runs on the audio thread, so the closure must be created outside any actor.
+// Why: The tap runs on the audio thread, so the closure must be created outside any actor.
 @available(iOS 26, *)
 final class AudioPipe: @unchecked Sendable {
     private let inputFormat: AVAudioFormat

@@ -39,12 +39,6 @@ stateDiagram-v2
     done --> [*]: DELETE
 ```
 
-1. An agent creates an item with an image, or with a URL. For a URL, the server captures a full-page screenshot and an element map (`selector`, `role`, `text`, `rect`).
-2. The item is `pending`. The server pushes an alert to each registered device.
-3. The app shows the image. You draw. Send posts the strokes and the annotated PNG.
-4. The server turns each step the app sent into a mark and matches it to the elements it overlaps. A step with speech and no strokes becomes a `voice` mark with `bbox: null`. Without steps (old clients) it groups strokes by distance and attaches speech by time. The item becomes `done`. A second review of the same item returns 409.
-5. The waiting agent polls, downloads the annotated image and `review.json`, and reads the marks.
-
-## Storage
-
-Each item is a folder under `~/.redline/items/<id>/`: the image, the optional element map, and after review the annotated PNG and `review.json`. Registered devices live in `~/.redline/devices.json`.
+- A URL item is captured on the Mac with an element map (`selector`, `role`, `text`, `rect`).
+- One review per item; a second returns 409.
+- A step with speech and no strokes becomes a `voice` mark with `bbox: null`.

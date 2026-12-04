@@ -15,48 +15,48 @@ One warm desk, one white page, one red margin line. Dark and light mode are both
 
 Defined in `ios/Redline/Theme.swift` as adaptive `Color`s. Use only these.
 
-| Token | Light | Dark | Use |
-|---|---|---|---|
-| `bg` | `#EDEAE2` | `#1E1C19` | The desk: every screen background |
-| `surface` | `#FFFDF8` | `#2A2824` | Cards, chrome circles, voice capsule, step card, sheets |
-| `surfaceRaised` | `#FFFDF8` | `#2A2824` | Same value, for floating layers |
-| `surfaceSunken` | `#E4E0D6` | `#171512` | Pressed state, skeleton fill |
-| `separator` | `#DED9CD` | `#3A3732` | Hairlines, card borders |
-| `track` | `#D9D4C8` | `#3A3732` | Timeline track |
-| `text` | `#22201B` | `#EFEBE3` | Primary text, replay button |
-| `textSecondary` | `#6A665C` | `#A39E92` | Meta, labels, idle tool icons |
-| `textTertiary` | `#6A665C` | `#A39E92` | Same as secondary |
-| `accent` | `#D7322A` | `#EC4A3F` | Margin line, outlines, red text, dots, waveform |
-| `accentFill` | `#D7322A` | `#D7322A` | Send, selected step number (white text; `EC4A3F` fails contrast) |
-| `onAccent` | `#FFFFFF` | `#FFFFFF` | Text on `accentFill` |
-| `voiceOutline` | `#A9A396` | `#6A655B` | Dashed outline of voice steps |
-| `voiceInk` | `#8A8478` | `#8C877C` | Number of voice steps |
-| `success` | `#2F7D55` | `#6DB48F` | Status |
-| `warning` | `#A76A12` | `#D6A24E` | Status |
-| `danger` | `#C0352B` | `#E8695C` | Errors, delete |
-| `paper` | `#FFFFFF` | `#FFFFFF` | The page, always white |
-| `shadow` | `#3C321E` | `#000000` | Shadow color |
+| Token | Use |
+|---|---|
+| `bg` | The desk: every screen background |
+| `surface` | Cards, chrome circles, voice capsule, step card, sheets |
+| `surfaceRaised` | Same value, for floating layers |
+| `surfaceSunken` | Pressed state, skeleton fill |
+| `separator` | Hairlines, card borders |
+| `track` | Timeline track |
+| `text` | Primary text, replay button |
+| `textSecondary` | Meta, labels, idle tool icons |
+| `textTertiary` | Same as secondary |
+| `accent` | Margin line, outlines, red text, dots, waveform |
+| `accentFill` | Send, selected step number (white text; `EC4A3F` fails contrast) |
+| `onAccent` | Text on `accentFill` |
+| `voiceOutline` | Dashed outline of voice steps |
+| `voiceInk` | Number of voice steps |
+| `success` | Status |
+| `warning` | Status |
+| `danger` | Errors, delete |
+| `paper` | The page, always white |
+| `shadow` | Shadow color |
 
-A status always shows a dot and a word, never color alone. The Pencil ink is `accent` light (`#D7322A`) in both modes.
+A status always shows a dot and a word, never color alone. The Pencil ink is `accent` light in both modes.
 
 ## Type
 
 Bundled fonts (`ios/Redline/Fonts`), loaded as variable fonts through `PadFont` in `Theme.swift` and scaled with Dynamic Type. Use `.padFont(role)`, never `.font(.body)`. SF Mono stays for URLs, commands and branches.
 
-| Role | Font | Size | Weight | Scales with |
-|---|---|---|---|---|
-| `wordmark` | Fraunces | 30 | 600 | `.largeTitle` |
-| `display` | Fraunces | 24 | 600 | `.title2` |
-| `title` | Fraunces | 18 | 600 | `.headline` |
-| `body` | Hanken Grotesk | 16 | 400 | `.body` |
-| `button` | Hanken Grotesk | 16 | 600 | `.body` |
-| `cardTitle` | Hanken Grotesk | 15 | 600 | `.subheadline` |
-| `note` | Hanken Grotesk | 14 | 400 | `.subheadline` |
-| `meta` | Hanken Grotesk | 13 | 400 | `.footnote` |
-| `label` | Hanken Grotesk | 13 | 600 | `.footnote` |
-| `stepNumber` | Permanent Marker | 20 | | fixed |
-| `stepLabel` | Permanent Marker | 18 | | `.headline` |
-| `scribble` | Permanent Marker | 17 | | fixed |
+| Role | Font | Scales with |
+|---|---|---|
+| `wordmark` | Fraunces | `.largeTitle` |
+| `display` | Fraunces | `.title2` |
+| `title` | Fraunces | `.headline` |
+| `body` | Hanken Grotesk | `.body` |
+| `button` | Hanken Grotesk | `.body` |
+| `cardTitle` | Hanken Grotesk | `.subheadline` |
+| `note` | Hanken Grotesk | `.subheadline` |
+| `meta` | Hanken Grotesk | `.footnote` |
+| `label` | Hanken Grotesk | `.footnote` |
+| `stepNumber` | Permanent Marker | fixed |
+| `stepLabel` | Permanent Marker | `.headline` |
+| `scribble` | Permanent Marker | fixed |
 
 ## Spacing and shape
 
