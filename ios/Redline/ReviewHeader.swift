@@ -26,19 +26,32 @@ struct ReviewHeader: View {
 
     var body: some View {
         Button { showDetail = true } label: {
-            ViewThatFits(in: .horizontal) {
-                if let meta {
-                    HStack(alignment: .firstTextBaseline, spacing: Space.s12) {
-                        titleText.fixedSize()
-                        Text(meta)
+            Group {
+                if item.isDone, !showMeta {
+                    HStack(spacing: Space.s12) {
+                        titleText
+                        item.statusLabel
                             .padFont(.meta)
                             .foregroundStyle(Theme.textSecondary)
                             .lineLimit(1)
                             .fixedSize()
                     }
+                } else {
+                    ViewThatFits(in: .horizontal) {
+                        if let meta {
+                            HStack(alignment: .firstTextBaseline, spacing: Space.s12) {
+                                titleText.fixedSize()
+                                Text(meta)
+                                    .padFont(.meta)
+                                    .foregroundStyle(Theme.textSecondary)
+                                    .lineLimit(1)
+                                    .fixedSize()
+                            }
+                        }
+                        titleText.fixedSize()
+                        titleText
+                    }
                 }
-                titleText.fixedSize()
-                titleText
             }
             .frame(minHeight: 44)
             .contentShape(Rectangle())
@@ -50,7 +63,7 @@ struct ReviewHeader: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(item.title)
-        .accessibilityValue(item.isDone ? "" : item.note)
+        .accessibilityValue(item.isDone ? "Sent" : item.note)
         .accessibilityHint("Shows the full request")
         .accessibilityAddTraits(.isHeader)
     }

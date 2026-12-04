@@ -760,6 +760,7 @@ struct ReviewView: View {
             stepToast = nil
             Haptics.light()
         }, for: 4)
+        AccessibilityNotification.Announcement("\(message). Undo available.").post()
     }
 
     private func orientationHint(landscape: Bool) {

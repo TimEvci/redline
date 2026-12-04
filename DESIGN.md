@@ -29,7 +29,7 @@ Defined in `ios/Redline/Theme.swift` as adaptive `Color`s. Use only these.
 | `accent` | Margin line, outlines, red text, dots, waveform |
 | `accentFill` | Send, selected step number (white text; `EC4A3F` fails contrast) |
 | `onAccent` | Text on `accentFill` |
-| `voiceOutline` | Dashed outline of voice steps |
+| `voiceOutline` | Dashed outline of voice steps (`8A8478` light, `7A7569` dark: 3:1 on `bg`) |
 | `voiceInk` | Number of voice steps |
 | `success` | Status |
 | `warning` | Status |
@@ -37,7 +37,7 @@ Defined in `ios/Redline/Theme.swift` as adaptive `Color`s. Use only these.
 | `paper` | The page, always white |
 | `shadow` | Shadow color |
 
-A status always shows a dot and a word, never color alone. The Pencil ink is `accent` light in both modes.
+A status always shows a dot and a word, never color alone. A done review shows "Sent" with its dot next to the title in portrait, and in the meta line in landscape. The Pencil ink is `accent` light in both modes.
 
 ## Type
 
@@ -70,7 +70,7 @@ Bundled fonts (`ios/Redline/Fonts`), loaded as variable fonts through `PadFont` 
 ## Motion and haptics
 
 - Motion shows a state change only, in 150 to 250 ms, with `.snappy` or `.easeOut`. There are no idle animations, except the one-time draw-on of the empty-state stroke. Animated SF Symbols show state only: the waveform's variable colour runs while speech is heard, `.bounce` marks a grant or a success, `.pulse` runs while the scanner is open, and the Try it hints repeat a gentle bounce. Reduce Motion turns them all off.
-- Zoom uses UIScrollView physics. Double-tap toggles between fit and 2x around the tap point. A document fits to width.
+- Zoom uses UIScrollView physics. Double-tap toggles between fit and 2x around the tap point. A document fits to width. With Reduce Motion on, every zoom jumps without animation.
 - Haptics: `.selection` when you open a review, `.success` when Send works, `.error` when it fails, and a light impact on undo and redo. The generators are prepared when a review opens.
 - Respect Reduce Motion. Swap motion for a cross-fade.
 
@@ -78,8 +78,10 @@ Bundled fonts (`ios/Redline/Fonts`), loaded as variable fonts through `PadFont` 
 
 - **Margin:** a 2 pt `accent` line and a 1 pt line at 35% opacity (x 44 and 48 landscape, 28 and 32 portrait, 16 single on iPhone). The step numbers sit on it as 30 pt circles. The canvas clips at the rail: its frame starts 4 pt right of the rail circles (x 64 landscape, 46 portrait, plus the leading safe area), so a zoomed page never covers the margin. It also clips below the top chrome (6 pt above the page's fit top) and above the timeline band (66 pt plus the bottom safe area), so the title, tools and timeline always sit on the desk.
 - **Document mode:** a review with `kind: "document"`, or an image taller than 1.6 times its width, reads like a PDF. It fits to width, never zooms out below width, starts at the top and scrolls down. A page taller than 8000 px renders as tiles, so memory and the GPU texture limit hold. While you scroll, a "2 / 5" capsule in `meta` shows below the top chrome and fades out 1.5 s after the scroll stops. The inbox card shows the top of the first sheet and adds "5 pages" to the meta.
+- **Toast:** a 44 pt `floating` capsule with the message and an optional action. The action is a 44 pt target in `text`, weight 600. VoiceOver hears a delete toast as "Deleted step N. Undo available."
+- **Page canvas:** one VoiceOver element, "Page, drawing canvas", with the hint "Draw with Apple Pencil to mark the page". The rail and chrome stay separate elements.
 - **Orientation hint:** a toast, once per review and at most 3 times per kind, on iPad: "Documents read best in portrait" for a document in landscape, and "Pages read best in landscape" for an image in portrait. It goes away after 3 s. The app never forces a rotation.
-- **Margin rail:** one circle per step. Mark steps have a solid `accent` outline. Voice steps have a dashed `voiceOutline`. The selected step is filled `accentFill`. `RailLayout.plan` places them: each at its mark, voice steps between marks, never closer than 38 pt. Numbers follow the page under zoom and scroll, and only numbers on screen render. Numbers that would overlap at the 38 pt pitch collapse into one cluster badge such as "12–17" in Marker. A tap on the badge zooms in until its numbers spread out; at the zoom limit, each tap selects the next step in the cluster.
+- **Margin rail:** one circle per step. Mark steps have a solid `accent` outline. Voice steps have a dashed `voiceOutline`. The selected step is filled `accentFill`. Unselected numbers use `text`, so small cluster labels pass 4.5:1; the outline carries the kind. `RailLayout.plan` places them: each at its mark, voice steps between marks, never closer than 38 pt. Numbers follow the page under zoom and scroll, and only numbers on screen render. Numbers that would overlap at the 38 pt pitch collapse into one cluster badge such as "12–17" in Marker. A tap on the badge zooms in until its numbers spread out; at the zoom limit, each tap selects the next step in the cluster.
 - **Step card:** opens on a tap of a rail number or a timeline dot. It shows "Step N", the words (they scroll when the card would pass 40% of the screen height), a voice action, "Delete" and the start time. The voice action reads "Add voice" when the step has no words, "Say again" when it has words, and "Stop" in `accent` while it records. It opens with "Step N" centred on the rail number, and flips above the number near the bottom. It closes on an outside tap, the same number, a stroke or recording.
 - **Title cluster:** a Back circle, the title and "project, agent". Tap opens the full request in a popover.
 - **Tools:** the pen (`applepencil.tip` in `accent`; a second tap shows the system palette), highlighter, eraser, undo (redo in its long-press menu) and Send with the loop glyph. Portrait keeps the pen, undo and Send. The ink canvases are viewport-sized and follow the scroll view's zoom with their own `zoomScale`, so strokes stay vector-sharp at any zoom.

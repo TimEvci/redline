@@ -190,13 +190,15 @@ struct ToastView: View {
                 .truncationMode(.middle)
             if let title = toast.actionTitle, let action = toast.action {
                 Button(title, action: action)
-                    .padFont(.cardTitle)
-                    .foregroundStyle(Theme.accent)
+                    .padFont(.cardTitle, weight: 600)
+                    .foregroundStyle(Theme.text)
                     .fixedSize()
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Rectangle())
             }
         }
         .padding(.horizontal, Space.s16)
-        .padding(.vertical, Space.s12)
+        .frame(minHeight: 44)
         .floating(in: Capsule())
         .padding(.horizontal, Space.s16)
     }

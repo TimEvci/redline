@@ -250,7 +250,7 @@ struct MarginRail: View {
             Text(entry.label)
                 .padFont(.stepNumber, points: entry.isCluster ? (metrics.landscape ? 14 : 12) : (entry.label.count > 2 ? numberSize - 4 : numberSize))
                 .fixedSize()
-                .foregroundStyle(selected ? Theme.onAccent : (isMark ? Theme.accent : Theme.voiceInk))
+                .foregroundStyle(selected ? Theme.onAccent : Theme.text)
                 .padding(.horizontal, entry.isCluster ? (metrics.landscape ? 7 : 5) : 2)
                 .frame(minWidth: diameter, minHeight: diameter)
                 .overlay {
