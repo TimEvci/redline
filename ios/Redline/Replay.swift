@@ -232,6 +232,7 @@ final class ReplayModel {
 
     func play() {
         guard timeline != nil else { return }
+        canvas?.zoom.followPaused = false
         if mode == .off || playhead >= total - 0.001 { playhead = 0 }
         enter()
         mode = .playing
@@ -259,6 +260,7 @@ final class ReplayModel {
 
     func seek(toStep id: UUID) {
         guard let seconds = timeline?.replayTime(ofStep: id) else { return }
+        canvas?.zoom.followPaused = false
         seek(to: seconds)
     }
 
