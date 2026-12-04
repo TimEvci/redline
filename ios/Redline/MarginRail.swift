@@ -354,6 +354,7 @@ struct StepCard: View {
                 }
                 if editable {
                     HStack(spacing: 0) {
+                        Spacer(minLength: 0)
                         if let resay {
                             let voice = resay.voice(for: step.id, hasWords: !step.words.isEmpty)
                             let stop = voice == .stop
@@ -364,9 +365,8 @@ struct StepCard: View {
                         }
                         action("trash", color: Theme.textSecondary, run: onDelete)
                             .accessibilityLabel("Delete step")
-                        Spacer(minLength: 0)
                     }
-                    .padding(.leading, -Space.s12)
+                    .padding(.trailing, -Space.s12)
                     .frame(height: Self.actionHeight)
                     .padding(.top, Space.s4)
                 } else {
