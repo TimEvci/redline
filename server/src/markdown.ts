@@ -1,3 +1,4 @@
+import hljs from "highlight.js/lib/common";
 import { Lexer, Parser, type Token, type Tokens } from "marked";
 
 export type RenderedMarkdown = { html: string; title: string | null };
@@ -19,18 +20,32 @@ ul, ol { padding-left: 1.5em; }
 li { margin: 0.25em 0; }
 a { color: #0a58ca; }
 code { font: 0.9em ui-monospace, Menlo, Consolas, monospace; background: #f3f4f6; padding: 0.1em 0.35em; border-radius: 4px; }
-pre { background: #f3f4f6; padding: 14px 18px; border-radius: 8px; overflow: hidden; font-size: 14px; line-height: 1.5; }
+pre { background: #f3f4f6; padding: 14px 18px; border-radius: 8px; overflow: hidden; font-size: 14px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
 pre code { background: none; padding: 0; font-size: 1em; }
 blockquote { margin-left: 0; padding: 0.1em 1.2em; border-left: 4px solid #d0d7de; color: #57606a; }
 table { border-collapse: collapse; width: 100%; }
 th, td { border: 1px solid #d0d7de; padding: 6px 10px; text-align: left; }
+td { overflow-wrap: anywhere; }
 th { background: #f6f8fa; }
 hr { border: 0; border-top: 1px solid #d0d7de; margin: 2em 0; }
-img { max-width: 100%; }
+img { max-width: 100%; max-height: 912px; vertical-align: bottom; }
+pre.mermaid { background: none; padding: 0; text-align: center; white-space: normal; }
+pre.mermaid svg { max-width: 100%; max-height: 912px; height: auto; }
+.hljs-comment, .hljs-quote { color: #6e7781; font-style: italic; }
+.hljs-keyword, .hljs-selector-tag, .hljs-type, .hljs-doctag { color: #cf222e; }
+.hljs-string, .hljs-regexp, .hljs-addition, .hljs-selector-attr { color: #0a3069; }
+.hljs-number, .hljs-literal, .hljs-variable, .hljs-template-variable, .hljs-attr, .hljs-attribute { color: #0550ae; }
+.hljs-title, .hljs-section, .hljs-function, .hljs-selector-id, .hljs-selector-class { color: #8250df; }
+.hljs-built_in, .hljs-symbol, .hljs-name, .hljs-tag, .hljs-meta { color: #116329; }
+.hljs-deletion { color: #82071e; }
 `;
 
 const PAGINATE = String.raw`
-(() => {
+addEventListener("load", async () => {
+  if (window.mermaid) {
+    mermaid.initialize({ startOnLoad: false, theme: "neutral" });
+    await mermaid.run({ querySelector: "pre.mermaid", suppressErrors: true }).catch(() => undefined);
+  }
   const H = 912;
   const stack = document.getElementById("stack");
   const src = document.getElementById("src");
@@ -89,7 +104,7 @@ const PAGINATE = String.raw`
   };
   const splitCode = (node) => {
     const code = node.querySelector("code");
-    const lines = code.textContent.replace(/\n$/, "").split("\n");
+    const lines = code.innerHTML.replace(/\n$/, "").split("\n");
     const start = num(node, "start");
     const end = num(node, "end");
     let cur = node;
@@ -98,18 +113,18 @@ const PAGINATE = String.raw`
       cur.setAttribute("data-line-start", String(from === 0 ? start : start + 1 + from));
       cur.setAttribute("data-line-end", String(last ? end : start + to));
     };
-    code.textContent = "";
+    code.innerHTML = "";
     for (let i = 0; i < lines.length; i++) {
       const c = cur.querySelector("code");
-      c.textContent = lines.slice(from, i + 1).join("\n");
+      c.innerHTML = lines.slice(from, i + 1).join("\n");
       if (fits() || i === from) continue;
-      c.textContent = lines.slice(from, i).join("\n");
+      c.innerHTML = lines.slice(from, i).join("\n");
       close(i, false);
       from = i;
       cur = node.cloneNode(true);
       page = newPage();
       page.append(cur);
-      cur.querySelector("code").textContent = lines[i];
+      cur.querySelector("code").innerHTML = lines[i];
     }
     close(lines.length, true);
   };
@@ -124,8 +139,14 @@ const PAGINATE = String.raw`
     if (fits()) return;
     if (page.children.length > 1 && node.offsetHeight <= H) {
       node.remove();
+      const last = page;
+      const prev = page.lastElementChild;
+      const carry = page.children.length > 1 && /^H[1-6]$/.test(prev.tagName) ? prev : null;
       page = newPage();
+      if (carry) page.append(carry);
       page.append(node);
+      if (fits()) return;
+      if (carry) last.append(carry);
       if (fits()) return;
     }
     split(node);
@@ -133,11 +154,15 @@ const PAGINATE = String.raw`
   page = newPage();
   for (const node of [...src.children]) place(node);
   src.remove();
-})();
+  document.documentElement.removeAttribute("data-redline-pending");
+});
 `;
 
 const isTable = (t: Token): t is Tokens.Table => t.type === "table";
 const isList = (t: Token): t is Tokens.List => t.type === "list";
+const isCode = (t: Token): t is Tokens.Code => t.type === "code";
+
+const MERMAID_SRC = import.meta.resolve("mermaid/dist/mermaid.min.js");
 
 const escapeHtml = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
@@ -145,6 +170,32 @@ const stamp = (html: string, start: number, end: number, tag: string) =>
   html.replace(new RegExp(`<${tag}(?=[\\s>])`), `<${tag} data-line-start="${start}" data-line-end="${end}"`);
 
 type Span = { start: number; end: number };
+
+const langOf = (token: Tokens.Code) => token.lang?.trim().split(/\s+/)[0]?.toLowerCase() ?? "";
+
+export const balanceLines = (html: string) => {
+  const open: string[] = [];
+  return html
+    .split("\n")
+    .map((line) => {
+      const head = open.join("");
+      for (const [tag] of line.matchAll(/<span[^>]*>|<\/span>/g)) {
+        if (tag === "</span>") open.pop();
+        else open.push(tag);
+      }
+      return head + line + "</span>".repeat(open.length);
+    })
+    .join("\n");
+};
+
+const renderCode = (token: Tokens.Code, span: Span) => {
+  const lines = `data-line-start="${span.start}" data-line-end="${span.end}"`;
+  const lang = langOf(token);
+  if (lang === "mermaid") return `<pre class="mermaid" ${lines}>${escapeHtml(token.text)}</pre>\n`;
+  if (!lang || !hljs.getLanguage(lang)) return null;
+  const code = balanceLines(hljs.highlight(token.text, { language: lang, ignoreIllegals: true }).value);
+  return `<pre ${lines}><code class="hljs language-${escapeHtml(lang)}">${code}\n</code></pre>\n`;
+};
 
 const lineSpan = (source: string, offset: number, raw: string): Span => {
   const trimmed = raw.replace(/\n+$/, "");
@@ -180,12 +231,13 @@ const renderList = (source: string, offset: number, token: Tokens.List, parse: (
   return `<${tag}>\n${items.join("")}</${tag}>\n`;
 };
 
-export const renderMarkdown = (markdown: string): RenderedMarkdown => {
+export const renderMarkdown = (markdown: string, baseUrl?: string): RenderedMarkdown => {
   const source = markdown.replace(/\r\n?/g, "\n");
   const tokens = new Lexer().lex(source);
   const parse = (t: Token[]) => Parser.parse(t);
   let offset = 0;
   let title: string | null = null;
+  let mermaid = false;
   const body = tokens.map((token) => {
     const at = offset;
     offset += token.raw.length;
@@ -194,15 +246,18 @@ export const renderMarkdown = (markdown: string): RenderedMarkdown => {
     if (isTable(token)) return renderTable(source, at, token, parse);
     if (isList(token)) return renderList(source, at, token, parse);
     const span = lineSpan(source, at, token.raw);
+    const code = isCode(token) ? renderCode(token, span) : null;
+    if (isCode(token) && langOf(token) === "mermaid") mermaid = true;
+    if (code) return code;
     const html = parse([token]);
     const tag = /^<([a-z][a-z0-9]*)/i.exec(html)?.[1];
     if (!tag) return `<div data-line-start="${span.start}" data-line-end="${span.end}">${html}</div>`;
     return stamp(html, span.start, span.end, tag);
   });
   const html = `<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${escapeHtml(title ?? "Markdown")}</title><style>${STYLE}</style></head>
+<html lang="en" data-redline-pending><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+${baseUrl ? `<base href="${escapeHtml(baseUrl)}">` : ""}<title>${escapeHtml(title ?? "Markdown")}</title><style>${STYLE}</style></head>
 <body><div id="stack"></div><div id="src">
-${body.join("")}</div><script>${PAGINATE}</script></body></html>`;
+${body.join("")}</div>${mermaid ? `<script src="${MERMAID_SRC}"></script>` : ""}<script>${PAGINATE}</script></body></html>`;
   return { html, title };
 };
