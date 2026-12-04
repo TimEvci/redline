@@ -7,3 +7,4 @@ ios/build
 ios/Local.xcconfig
 ios/Redline/Info.plist
 .claude/worktrees/
+ios/NotificationService/Info.plist
