@@ -19,7 +19,8 @@ flowchart LR
 
     CLI -->|HTTP, loopback| SRV
     MCP -->|HTTP, loopback| SRV
-    SRV --> PW
+    CLI --> PW
+    MCP --> PW
     SRV --> FS
     SRV -->|push on new item| APNS
     APNS --> APP
@@ -39,6 +40,6 @@ stateDiagram-v2
     done --> [*]: DELETE
 ```
 
-- A URL item is captured on the Mac with an element map (`selector`, `role`, `text`, `rect`).
+- For a URL, the CLI or MCP client captures the page and an element map (`selector`, `role`, `text`, `rect`) before it posts the item.
 - One review per item; a second returns 409.
 - A step with speech and no strokes becomes a `voice` mark with `bbox: null`.
