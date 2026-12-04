@@ -315,6 +315,8 @@ struct StepCard: View {
     let onDelete: () -> Void
     let onHeader: (CGFloat) -> Void
 
+    @State private var headerHeight: CGFloat = 24
+
     static func anchor(header: CGFloat) -> CGFloat { Space.s12 + header / 2 }
 
     private var headline: String {
@@ -324,7 +326,7 @@ struct StepCard: View {
     }
 
     private var chrome: CGFloat {
-        Space.s12 + 24 + Space.s8 + (editable ? Space.s4 + Self.actionHeight : Space.s12 + Space.s12)
+        Space.s12 + headerHeight + Space.s8 + (editable ? Space.s4 + Self.actionHeight : Space.s12 + Space.s12)
     }
 
     var body: some View {
@@ -341,7 +343,10 @@ struct StepCard: View {
                         .monospacedDigit()
                         .foregroundStyle(Theme.textTertiary)
                 }
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { onHeader($0) }
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
+                    headerHeight = height
+                    onHeader(height)
+                }
                 .padding(.top, Space.s12)
                 if !headline.isEmpty {
                     ViewThatFits(in: .vertical) {

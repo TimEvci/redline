@@ -219,13 +219,15 @@ struct ToastView: View {
                 .lineLimit(1)
                 .truncationMode(.middle)
             if let title = toast.actionTitle, let action = toast.action {
-                Button(title, action: action)
-                    .padFont(.cardTitle, weight: 600)
-                    .foregroundStyle(Theme.text)
-                    .fixedSize()
-                    .frame(minWidth: 44, minHeight: 44)
-                    .contentShape(Rectangle())
-                    .buttonStyle(ChromePressStyle())
+                Button(action: action) {
+                    Text(title)
+                        .padFont(.cardTitle, weight: 600)
+                        .foregroundStyle(Theme.text)
+                        .fixedSize()
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(ChromePressStyle())
             }
         }
         .padding(.horizontal, Space.s16)

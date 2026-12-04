@@ -525,13 +525,15 @@ private struct PermissionRow: View {
                 StatusLabel(text: "Off", color: Theme.textTertiary)
                     .padFont(.note)
                     .foregroundStyle(Theme.text)
-                Button("Open Settings") {
+                Button {
                     if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+                } label: {
+                    Text("Open Settings")
+                        .padFont(.label)
+                        .foregroundStyle(Theme.text)
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
                 }
-                .padFont(.label)
-                .foregroundStyle(Theme.text)
-                .frame(minHeight: 44)
-                .contentShape(Rectangle())
                 .buttonStyle(ChromePressStyle())
             }
         }
