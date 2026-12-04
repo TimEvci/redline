@@ -93,7 +93,7 @@ Bundled fonts (`ios/Redline/Fonts`), loaded as variable fonts through `PadFont` 
 - **Primary button:** an `accentFill` capsule with an `onAccent` label. Secondary is `surface` with a border.
 - **Settings cards:** a status line with a text action on the right, a hairline, then a detail line with an SF Symbol.
 - **Onboarding:** Welcome, Connect (one setup card with the installer and two Copy buttons), Permissions, then Try it: the sample review with one hint card at the top and a Skip link.
-- **Pencil double-tap:** records voice by default. Settings offers "Use system setting". With the tool palette open, PencilKit owns the double-tap.
+- **Pencil double-tap:** records voice by default. Settings offers "Use system setting". Redline keeps the double-tap with the palette open and turns off the palette's own double-tap, so one tap does one thing. With "Use system setting", the palette handles the tap alone.
 - **Skeleton:** `surfaceSunken` blocks with a gentle opacity pulse. Never a centred spinner.
 
 ## Icon
