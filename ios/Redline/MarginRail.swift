@@ -315,7 +315,7 @@ struct StepCard: View {
     }
 
     private var chrome: CGFloat {
-        Space.s12 + 24 + Space.s8 + Space.s12 + (editable ? Line.border + Self.actionHeight : Space.s12)
+        Space.s12 + 24 + Space.s8 + (editable ? Space.s4 + Self.actionHeight : Space.s12 + Space.s12)
     }
 
     var body: some View {
@@ -353,11 +353,6 @@ struct StepCard: View {
                     }
                 }
                 if editable {
-                    Rectangle()
-                        .fill(Theme.separator)
-                        .frame(height: Line.border)
-                        .padding(.horizontal, -Space.s16)
-                        .padding(.top, Space.s12)
                     HStack(spacing: 0) {
                         if let resay {
                             let voice = resay.voice(for: step.id, hasWords: !step.words.isEmpty)
@@ -373,6 +368,7 @@ struct StepCard: View {
                     }
                     .padding(.leading, -Space.s12)
                     .frame(height: Self.actionHeight)
+                    .padding(.top, Space.s4)
                 } else {
                     Color.clear.frame(height: Space.s12)
                 }
