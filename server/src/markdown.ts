@@ -144,16 +144,19 @@ addEventListener("load", async () => {
   const shrink = (node) => {
     // Why: the last block's bottom margin is not visible, so it must not shrink the media.
     const spill = () => Math.ceil(node.getBoundingClientRect().bottom - page.getBoundingClientRect().top - H);
+    const media = mediaOf(node);
+    const before = media.map((m) => m.style.maxHeight);
+    const height = (m) => m.getBoundingClientRect().height;
     for (let i = 0; i < 4 && spill() > 0; i++) {
       const over = spill();
-      const media = mediaOf(node);
-      const height = (m) => m.getBoundingClientRect().height;
       const tallest = media.reduce((a, m) => (height(m) > height(a) ? m : a), media[0]);
       const target = Math.max(160, Math.floor(height(tallest) - over));
       if (target >= height(tallest)) break;
       tallest.style.maxHeight = target + "px";
     }
-    return spill() <= 0;
+    if (spill() <= 0) return true;
+    media.forEach((m, i) => { m.style.maxHeight = before[i]; });
+    return false;
   };
   const place = (node) => {
     page.append(node);
