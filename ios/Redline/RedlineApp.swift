@@ -12,6 +12,7 @@ struct RedlineApp: App {
         PadFont.verify()
         RailLayout.verify()
         StepGrouping.verify()
+        ReplayModel.verify()
         CanvasModel.verifySettle()
         ReviewArchive.verify()
         for family in PadFont.families {

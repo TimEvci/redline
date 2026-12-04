@@ -137,6 +137,9 @@ struct ReviewView: View {
                 guard replay.mode == .playing, let id, let rect = steps.steps.first(where: { $0.id == id })?.rect else { return }
                 canvas.zoom.follow(rect, maxFactor: 2.5, animated: !reduceMotion)
             }
+            .onChange(of: replay.finishes) {
+                canvas.zoom.fit(animated: !reduceMotion)
+            }
             .onChange(of: replay.mode) { _, mode in
                 if mode != .off {
                     steps.selectedID = nil
