@@ -4,8 +4,11 @@ struct VoiceGlyph: View {
     var height: CGFloat = 9
     var scales: [CGFloat] = [1, 1, 1]
     var pulsing = false
+    var heights: [CGFloat] = VoiceGlyph.heights
 
     static let heights: [CGFloat] = [5, 14, 9]
+    static let liveHeights: [CGFloat] = [10, 14, 11]
+    static let dot: CGFloat = 4
     static let period = 0.9
     static let stagger = 0.15
 
@@ -31,7 +34,7 @@ struct VoiceGlyph: View {
         return HStack(spacing: 2 * k) {
             ForEach(0..<3, id: \.self) { i in
                 Capsule()
-                    .frame(width: 4 * k, height: max(4 * k, Self.heights[i] * k * (i < scales.count ? scales[i] : 1)))
+                    .frame(width: Self.dot * k, height: max(Self.dot * k, heights[i] * k * (i < scales.count ? scales[i] : 1)))
             }
         }
         .frame(width: 16 * k, height: height)

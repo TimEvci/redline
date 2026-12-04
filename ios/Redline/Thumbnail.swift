@@ -11,8 +11,16 @@ enum ThumbnailStore {
         return cache
     }()
 
+    private static func key(_ item: Item, api: Api, pixels: Int, draft: Date?) -> NSString {
+        "\(api.base)\(item.imageUrl)#\(pixels)#\(draft?.timeIntervalSinceReferenceDate ?? 0)" as NSString
+    }
+
+    static func cached(_ item: Item, api: Api, pixels: Int, draft: Date?) -> UIImage? {
+        cache.object(forKey: key(item, api: api, pixels: pixels, draft: draft))
+    }
+
     static func load(_ item: Item, api: Api, pixels: Int, draft: Date?) async -> UIImage? {
-        let key = "\(api.base)\(item.imageUrl)#\(pixels)#\(draft?.timeIntervalSinceReferenceDate ?? 0)" as NSString
+        let key = key(item, api: api, pixels: pixels, draft: draft)
         if let hit = cache.object(forKey: key) { return hit }
         let document = item.isDocument
         let aspect = max(0.0001, item.imageSize.w / max(1, item.imageSize.h))
@@ -92,16 +100,19 @@ struct Thumbnail: View {
                         .resizable()
                         .scaledToFill()
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                        .transition(.opacity)
                 } else {
                     SkeletonBlock(radius: 0, fill: Theme.separator)
+                        .transition(.opacity)
                 }
             }
             .clipShape(RoundedRectangle.smooth(radius))
             .accessibilityHidden(true)
             .task(id: key) {
                 guard width > 0 else { return }
+                if let hit = ThumbnailStore.cached(item, api: api, pixels: pixels, draft: draft) { image = hit; return }
                 if let loaded = await ThumbnailStore.load(item, api: api, pixels: pixels, draft: draft) {
-                    image = loaded
+                    if image == nil { withAnimation(.easeOut(duration: 0.2)) { image = loaded } } else { image = loaded }
                     #if DEBUG
                     Trace.sinceLaunch("first thumb")
                     #endif
