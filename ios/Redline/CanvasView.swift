@@ -7,25 +7,53 @@ import UIKit
 final class ZoomModel {
     var isOffFit = false
     @ObservationIgnored weak var scroll: UIScrollView?
+    @ObservationIgnored var recenter: (() -> Void)?
+    var leadingReserve: CGFloat = 0
 
     func fit() {
         guard let scroll else { return }
         scroll.setZoomScale(scroll.minimumZoomScale, animated: true)
     }
 
-    func zoom(to rect: CGRect, leadingObstruction: CGFloat = 0) {
-        guard let scroll, let content = scroll.delegate?.viewForZooming?(in: scroll)?.bounds else { return }
+    static func targetRect(for rect: CGRect, content: CGRect, leadingObstruction: CGFloat, viewportWidth: CGFloat) -> CGRect {
         let minimum = CGSize(width: content.width * 0.3, height: min(content.width, content.height) * 0.3)
         var target = rect.insetBy(dx: -48, dy: -48)
         if target.width < minimum.width { target = target.insetBy(dx: (target.width - minimum.width) / 2, dy: 0) }
         if target.height < minimum.height { target = target.insetBy(dx: 0, dy: (target.height - minimum.height) / 2) }
-        let visible = scroll.bounds.width - leadingObstruction
-        if leadingObstruction > 0, visible > scroll.bounds.width * 0.3 {
-            let extra = target.width * leadingObstruction / visible
-            target.origin.x -= extra
-            target.size.width += extra
+        var reserve: CGFloat = 0
+        let visible = viewportWidth - leadingObstruction
+        if leadingObstruction > 0, visible > viewportWidth * 0.3 {
+            reserve = target.width * leadingObstruction / visible
+            target.origin.x -= reserve
+            target.size.width += reserve
         }
-        scroll.zoom(to: target.intersection(content), animated: true)
+        let allowed = CGRect(x: content.minX - reserve, y: content.minY, width: content.width + reserve, height: content.height)
+        return target.intersection(allowed)
+    }
+
+    func zoom(to rect: CGRect, leadingObstruction: CGFloat = 0) {
+        guard let scroll, let content = scroll.delegate?.viewForZooming?(in: scroll)?.bounds else { return }
+        leadingReserve = leadingObstruction
+        recenter?()
+        scroll.zoom(to: Self.targetRect(for: rect, content: content, leadingObstruction: leadingObstruction, viewportWidth: scroll.bounds.width), animated: true)
+    }
+
+    func releaseReserve(animated: Bool) {
+        guard leadingReserve > 0, let scroll else { return }
+        leadingReserve = 0
+        recenter?()
+        let minX = -scroll.contentInset.left
+        let maxX = max(minX, scroll.contentSize.width + scroll.contentInset.right - scroll.bounds.width)
+        let x = min(max(scroll.contentOffset.x, minX), maxX)
+        guard x != scroll.contentOffset.x else { return }
+        let offset = CGPoint(x: x, y: scroll.contentOffset.y)
+        if animated {
+            UIView.animate(withDuration: 0.3, delay: 0, options: [.curveEaseInOut, .beginFromCurrentState]) {
+                scroll.contentOffset = offset
+            }
+        } else {
+            scroll.contentOffset = offset
+        }
     }
 
     func spread(_ rect: CGRect, factor: CGFloat, animated: Bool) -> Bool {
@@ -249,6 +277,17 @@ final class CanvasModel {
     }
 
     #if DEBUG
+    static func verifyTarget() {
+        let content = CGRect(x: 0, y: 0, width: 1000, height: 3000)
+        let edge = CGRect(x: 0, y: 1000, width: 300, height: 200)
+        let plain = ZoomModel.targetRect(for: edge, content: content, leadingObstruction: 0, viewportWidth: 1000)
+        assert(plain.origin.x == 0, "Without a card the target stays inside the page")
+        let carded = ZoomModel.targetRect(for: edge, content: content, leadingObstruction: 300, viewportWidth: 1000)
+        let reserve = (edge.width + 96) * 300 / 700
+        assert(carded.origin.x < 0 && carded.origin.x >= -reserve - 0.001, "A left-edge mark with a card reaches left of the page by at most the reserve")
+        assert(abs(carded.maxX - plain.maxX) < 0.001, "The right side stays clamped")
+    }
+
     static func verifySettle() {
         let a = UUID(), b = UUID(), c = UUID()
         let rect = CGRect(x: 0, y: 0, width: 10, height: 10)
@@ -484,7 +523,10 @@ final class OverlayLayer: UIView {
 
 extension PKCanvasView {
     func follow(frame: CGRect, scale: CGFloat, offset: CGPoint, content: CGSize) {
-        if self.frame != frame { self.frame = frame }
+        let lead = max(0, -offset.x)
+        let placed = CGRect(x: frame.minX + lead, y: frame.minY, width: frame.width - lead, height: frame.height)
+        let offset = CGPoint(x: max(0, offset.x), y: offset.y)
+        if self.frame != placed { self.frame = placed }
         if zoomScale != scale {
             minimumZoomScale = min(minimumZoomScale, scale)
             maximumZoomScale = max(maximumZoomScale, scale)
@@ -656,6 +698,7 @@ struct CanvasView: UIViewRepresentable {
         context.coordinator.document = document
         context.coordinator.pages = pages
         model.zoom.scroll = scroll
+        model.zoom.recenter = { [weak coordinator = context.coordinator] in coordinator?.center() }
         scroll.onLayout = { [weak coordinator = context.coordinator] in
             coordinator?.updateFit()
             coordinator?.followInk()
@@ -828,7 +871,7 @@ struct CanvasView: UIViewRepresentable {
             }
         }
 
-        private func center() {
+        func center() {
             guard let scroll, let container else { return }
             let frame = container.frame
             func inset(_ length: CGFloat, _ available: CGFloat, _ lead: CGFloat, _ trail: CGFloat, keep: Bool = false) -> (CGFloat, CGFloat) {
@@ -837,7 +880,8 @@ struct CanvasView: UIViewRepresentable {
                 let start = min(max(lead + (area - length) / 2, 0), available - length)
                 return (start, available - length - start)
             }
-            let h = inset(frame.width, scroll.bounds.width, fit.left, fit.right)
+            var h = inset(frame.width, scroll.bounds.width, fit.left, fit.right)
+            if frame.width > scroll.bounds.width - fit.left - fit.right + 1 { h.0 += model.zoom.leadingReserve }
             let v = inset(frame.height, scroll.bounds.height, fit.top, fit.bottom, keep: document)
             scroll.contentInset = UIEdgeInsets(top: v.0, left: h.0, bottom: v.1, right: h.1)
             followInk()

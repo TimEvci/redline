@@ -725,6 +725,7 @@ struct ReviewView: View {
     private func applyHighlight() {
         guard let id = steps.selectedID, let step = steps.steps.first(where: { $0.id == id }), let rect = step.rect else {
             canvas.clearHighlight()
+            canvas.zoom.releaseReserve(animated: !reduceMotion)
             return
         }
         let all = steps.drawing.strokes
