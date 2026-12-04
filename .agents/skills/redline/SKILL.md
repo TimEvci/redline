@@ -36,9 +36,16 @@ MCP clients can call `request_review` from `redline mcp` instead of running the 
 Use this when the user sets up Redline, when the app shows "Can't reach your Mac", or when the user asks to connect.
 
 1. If there is no `redline` command, install it: `git clone https://github.com/TimEvci/redline.git ~/redline && ~/redline/scripts/install.sh --yes --json` (if `~/redline` exists, run its `scripts/install.sh --yes --json`). Also link this skill so it persists: `ln -sfn ~/redline/.agents/skills/redline ~/.claude/skills/redline` (and `~/.agents/skills/redline` if that folder exists). If `redline` exists but `redline service status` says not loaded, run `redline setup --yes --json`. It prints `{ "ok", "steps", "url", "link" }`. If `ok` is false, read the failed step. A missing Tailscale needs the user: send them to https://tailscale.com/download.
-2. If it is already set up, run `redline pair --json`. When the user asks for "a pairing code", also show the QR: run `redline pair` and show its output, or render the link as a QR image if your client can show images. It prints `{ "url", "link", "healthy" }`.
-3. Post the `link` (`redline://connect?url=...`) in the chat as a tappable link. Tell the user to open it on the iPad. Redline opens with the address filled in and tested. They tap Continue or Save.
-4. If `healthy` is false, run `redline service status` and fix the server first.
+2. If the user has no Redline app on the iPad, build and install it. It needs Xcode and an iPad on USB with Developer Mode on.
+   - Find the iPad: `xcrun devicectl list devices`. Use the UDID of the connected physical iPad.
+   - If `~/redline/ios/Local.xcconfig` is missing, find the team id: `security find-certificate -c "Apple Development" -p | openssl x509 -noout -subject`. The team id is the `OU` value. Copy `ios/Local.xcconfig.example` to `ios/Local.xcconfig` and replace `YOURTEAMID` with it. If there is no certificate, or the build says "No Accounts", the user must add their Apple ID in Xcode → Settings → Accounts. Then build again.
+   - If there is no `xcodegen`, run `brew install xcodegen`.
+   - Build: `cd ~/redline/ios && xcodegen generate && xcodebuild -project Redline.xcodeproj -scheme Redline -destination id=<udid> -derivedDataPath build -allowProvisioningUpdates build`
+   - Install: `xcrun devicectl device install app --device <udid> build/Build/Products/Debug-iphoneos/Redline.app`
+   - On first launch, iOS may block the app. Tell the user to trust the developer in Settings → General → VPN & Device Management.
+3. If it is already set up, run `redline pair --json`. When the user asks for "a pairing code", also show the QR: run `redline pair` and show its output, or render the link as a QR image if your client can show images. It prints `{ "url", "link", "healthy" }`.
+4. Post the `link` (`redline://connect?url=...`) in the chat as a tappable link. Tell the user to open it on the iPad. Redline opens with the address filled in and tested. They tap Continue or Save.
+5. If `healthy` is false, run `redline service status` and fix the server first.
 
 People outside an agent chat can run `redline pair` to get a QR code.
 
