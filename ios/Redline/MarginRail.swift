@@ -183,10 +183,16 @@ struct MarginRail: View {
     let plan: RailPlan
     let metrics: PadMetrics
     let selectedID: UUID?
+    let recording: Bool
+    let speakingID: UUID?
     let onSelect: (UUID) -> Void
     let onCluster: (RailEntry) -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var heard: Set<UUID> = []
+    @State private var waiting: Set<UUID> = []
+    @State private var ready = false
+    @State private var pops = 0
 
     private var diameter: CGFloat { metrics.railDiameter }
 
@@ -196,22 +202,47 @@ struct MarginRail: View {
         Dictionary(uniqueKeysWithValues: steps.map { ($0.id, $0.kind) })
     }
 
+    private var voiced: Set<UUID> {
+        Set(steps.lazy.filter { $0.kind == .mark && !$0.words.isEmpty }.map(\.id))
+    }
+
     var body: some View {
         let kinds = kinds
+        let voiced = voiced
         ZStack(alignment: .topLeading) {
             ForEach(plan.entries) { entry in
-                badge(entry, kinds: kinds)
+                badge(entry, kinds: kinds, voiced: voiced)
                     .position(x: metrics.railX, y: entry.y)
                     .transition(reduceMotion ? .opacity : .scale(scale: 0.6).combined(with: .opacity))
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .animation(.easeOut(duration: 0.2), value: plan)
+        .sensoryFeedback(.alignment, trigger: pops)
+        .onAppear {
+            heard = voiced
+            ready = true
+        }
+        .onChange(of: [voiced, shown(voiced)]) { _, value in
+            let (voiced, shown) = (value[0], value[1])
+            if shown.contains(where: fresh) { pops += 1 }
+            waiting = waiting.union(recording ? voiced.subtracting(heard) : []).subtracting(shown).intersection(voiced)
+            heard = voiced
+        }
     }
 
-    private func badge(_ entry: RailEntry, kinds: [UUID: Step.Kind]) -> some View {
+    private func shown(_ voiced: Set<UUID>) -> Set<UUID> {
+        Set(plan.entries.lazy.filter { !$0.isCluster }.map(\.id)).intersection(voiced)
+    }
+
+    private func fresh(_ id: UUID) -> Bool {
+        ready && recording && (!heard.contains(id) || waiting.contains(id))
+    }
+
+    private func badge(_ entry: RailEntry, kinds: [UUID: Step.Kind], voiced: Set<UUID>) -> some View {
         let selected = selectedID.map(entry.ids.contains) ?? false
         let isMark = entry.ids.contains { kinds[$0] == .mark }
+        let hasVoice = !entry.isCluster && voiced.contains(entry.id)
         let shape = Capsule()
         return Button {
             if entry.isCluster { onCluster(entry) } else { onSelect(entry.id) }
@@ -222,6 +253,16 @@ struct MarginRail: View {
                 .foregroundStyle(selected ? Theme.onAccent : (isMark ? Theme.accent : Theme.voiceInk))
                 .padding(.horizontal, entry.isCluster ? (metrics.landscape ? 7 : 5) : 2)
                 .frame(minWidth: diameter, minHeight: diameter)
+                .overlay {
+                    if hasVoice {
+                        VoiceNotch(
+                            diameter: diameter,
+                            selected: selected,
+                            pulsing: speakingID == entry.id,
+                            animateIn: fresh(entry.id)
+                        )
+                    }
+                }
                 .background {
                     if selected {
                         shape.fill(Theme.accent.opacity(0.15)).padding(-5)
@@ -238,7 +279,7 @@ struct MarginRail: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(entry.isCluster ? "Steps \(entry.first) to \(entry.last)" : "Step \(entry.first)")
+        .accessibilityLabel(entry.isCluster ? "Steps \(entry.first) to \(entry.last)" : (hasVoice ? "Step \(entry.first), ink with voice note" : "Step \(entry.first)"))
         .accessibilityHint(entry.isCluster ? "Zooms in to spread these steps out" : (isMark ? "Shows this mark" : "Shows this spoken note"))
         .accessibilityAddTraits(selected ? .isSelected : [])
     }

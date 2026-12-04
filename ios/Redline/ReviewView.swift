@@ -94,6 +94,8 @@ struct ReviewView: View {
                     plan: plan,
                     metrics: m,
                     selectedID: steps.selectedID,
+                    recording: activeVoice.phase == .listening,
+                    speakingID: replay.mode == .playing ? replay.speakingStepID : nil,
                     onSelect: select,
                     onCluster: spread
                 )
