@@ -228,9 +228,9 @@ struct ReviewView: View {
                 Text(alert.message)
             }
             .task {
+                Haptics.prepare()
                 #if DEBUG
                 Trace.end("open chrome")
-                Haptics.prepare()
                 let meter = FrameMeter()
                 meter.start()
                 Task {
@@ -377,7 +377,10 @@ struct ReviewView: View {
         ZStack(alignment: .bottomLeading) {
             Color.clear
             if image != nil, canvas.zoom.isOffFit {
-                Button { canvas.zoom.fit() } label: {
+                Button {
+                    canvas.zoom.followPaused = true
+                    canvas.zoom.fit()
+                } label: {
                     Label { Text("Fit") } icon: { Image.icon("arrow.down.right.and.arrow.up.left") }
                         .padFont(.label)
                         .foregroundStyle(Theme.textSecondary)
@@ -697,10 +700,10 @@ struct ReviewView: View {
     }
 
     private func select(_ id: UUID) {
+        Haptics.selection()
         if replay.mode != .off {
             replay.seek(toStep: id)
         } else {
-            Haptics.selection()
             steps.selectedID = steps.selectedID == id ? nil : id
         }
     }

@@ -15,6 +15,7 @@ struct TimelineView: View {
     let onClose: () -> Void
 
     @State private var scrubbing = false
+    @GestureState private var touching = false
 
     private var focusedID: UUID? { replay.mode != .off ? replay.currentStepID : steps.selectedID }
 
@@ -91,11 +92,19 @@ struct TimelineView: View {
             .frame(width: geo.size.width, height: geo.size.height)
             .contentShape(Rectangle())
             .gesture(scrub(inset: inset, width: width, total: total, marks: marks.map { ($0.step.id, $0.time) }))
+            .onChange(of: touching) { _, now in
+                if !now, scrubbing {
+                    scrubbing = false
+                    replay.scrub(began: false)
+                }
+            }
             .accessibilityElement(children: .contain)
             .accessibilityLabel("Replay position")
             .accessibilityValue(ClockLabel.text(elapsed))
             .accessibilityAdjustableAction { direction in
-                replay.seek(to: elapsed + (direction == .increment ? 1 : -1))
+                let forward = direction == .increment
+                let next = Self.stepTime(from: elapsed, ticks: replay.ticks, forward: forward) ?? elapsed + (forward ? 1 : -1)
+                replay.seek(to: next)
             }
         }
         .frame(height: 44)
@@ -132,16 +141,40 @@ struct TimelineView: View {
         marks.min { abs($0.1 - time) < abs($1.1 - time) }?.0
     }
 
+    nonisolated static func stepTime(from time: Double, ticks: [Double], forward: Bool) -> Double? {
+        forward ? ticks.filter { $0 > time + 0.001 }.min() : ticks.filter { $0 < time - 0.001 }.max()
+    }
+
+    #if DEBUG
+    static func verify() {
+        let ticks: [Double] = [0, 2, 5]
+        assert(stepTime(from: 0, ticks: ticks, forward: true) == 2, "Forward from the first tick goes to the second")
+        assert(stepTime(from: 2, ticks: ticks, forward: true) == 5, "Forward from a middle tick goes to the next")
+        assert(stepTime(from: 5, ticks: ticks, forward: true) == nil, "Forward from the last tick has no target")
+        assert(stepTime(from: 5, ticks: ticks, forward: false) == 2, "Back from the last tick goes to the previous")
+        assert(stepTime(from: 0, ticks: ticks, forward: false) == nil, "Back from the first tick has no target")
+        assert(stepTime(from: 3, ticks: ticks, forward: false) == 2, "Back between ticks goes to the earlier tick")
+        assert(stepTime(from: 1, ticks: [], forward: true) == nil, "No ticks means no target")
+    }
+    #endif
+
+    private func seek(_ move: () -> Void) {
+        let before = replay.currentStepID
+        move()
+        if before != nil, replay.currentStepID != before { Haptics.selection() }
+    }
+
     private func scrub(inset: CGFloat, width: CGFloat, total: Double, marks: [(UUID, Double)]) -> some Gesture {
         func time(_ x: CGFloat) -> Double { total * Double(min(1, max(0, (x - inset) / width))) }
         return DragGesture(minimumDistance: 0)
+            .updating($touching) { _, state, _ in state = true }
             .onChanged { value in
                 guard replay.available, scrubbing || abs(value.translation.width) > 6 else { return }
                 if !scrubbing {
                     scrubbing = true
                     replay.scrub(began: true)
                 }
-                replay.seek(to: time(value.location.x))
+                seek { replay.seek(to: time(value.location.x)) }
             }
             .onEnded { value in
                 let target = Self.nearest(marks, to: time(value.location.x))
@@ -150,7 +183,7 @@ struct TimelineView: View {
                     return
                 }
                 scrubbing = false
-                if let target { replay.seek(toStep: target) }
+                if let target { seek { replay.seek(toStep: target) } }
                 replay.scrub(began: false)
             }
     }

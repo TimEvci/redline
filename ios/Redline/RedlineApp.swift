@@ -14,6 +14,8 @@ struct RedlineApp: App {
         StepGrouping.verify()
         CanvasModel.verifySettle()
         ReviewArchive.verify()
+        ZoomModel.verifyFollow()
+        TimelineView.verify()
         for family in PadFont.families {
             Logger(subsystem: "dev.tevci.redline", category: "fonts").debug("\(family): \(UIFont.fontNames(forFamilyName: family).joined(separator: ", "))")
         }
