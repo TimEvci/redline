@@ -9,10 +9,22 @@ final class ZoomModel {
     @ObservationIgnored weak var scroll: UIScrollView?
     @ObservationIgnored var recenter: (() -> Void)?
     var leadingReserve: CGFloat = 0
+    @ObservationIgnored var followPaused = false
 
     func fit() {
         guard let scroll else { return }
         scroll.setZoomScale(scroll.minimumZoomScale, animated: true)
+    }
+
+    func fit(animated: Bool) {
+        guard let scroll, scroll.zoomScale != scroll.minimumZoomScale else { return }
+        guard animated else {
+            scroll.setZoomScale(scroll.minimumZoomScale, animated: false)
+            return
+        }
+        UIView.animate(withDuration: 0.35, delay: 0, options: [.curveEaseInOut, .beginFromCurrentState, .allowUserInteraction]) {
+            scroll.setZoomScale(scroll.minimumZoomScale, animated: false)
+        }
     }
 
     static func targetRect(for rect: CGRect, content: CGRect, leadingObstruction: CGFloat, viewportWidth: CGFloat) -> CGRect {
@@ -60,7 +72,8 @@ final class ZoomModel {
     }
 
     func follow(_ rect: CGRect, maxFactor: CGFloat, animated: Bool) {
-        guard let scroll, scroll.bounds.width > 0 else { return }
+        guard let scroll, scroll.bounds.width > 0, !followPaused,
+              !(scroll.isTracking || scroll.isDragging || scroll.isZooming || scroll.isDecelerating) else { return }
         let padded = rect.insetBy(dx: -48, dy: -48)
         let fit = scroll.minimumZoomScale
         let scale = min(fit * maxFactor, scroll.maximumZoomScale, scroll.bounds.width / padded.width, scroll.bounds.height / padded.height)
@@ -75,6 +88,36 @@ final class ZoomModel {
             scroll.zoom(to: frame, animated: false)
         }
     }
+
+    #if DEBUG
+    private final class ZoomHost: NSObject, UIScrollViewDelegate {
+        let content: UIView
+        init(content: UIView) { self.content = content }
+        func viewForZooming(in scrollView: UIScrollView) -> UIView? { content }
+    }
+
+    static func verifyFollow() {
+        let frame = CGRect(x: 0, y: 0, width: 400, height: 400)
+        let content = UIView(frame: frame)
+        let host = ZoomHost(content: content)
+        let scroll = UIScrollView(frame: frame)
+        scroll.contentSize = frame.size
+        scroll.minimumZoomScale = 1
+        scroll.maximumZoomScale = 4
+        scroll.delegate = host
+        scroll.addSubview(content)
+        let model = ZoomModel()
+        model.scroll = scroll
+        let target = CGRect(x: 100, y: 100, width: 50, height: 50)
+        model.followPaused = true
+        model.follow(target, maxFactor: 2.5, animated: false)
+        assert(scroll.zoomScale == 1, "Follow must not move the camera while paused")
+        model.followPaused = false
+        model.follow(target, maxFactor: 2.5, animated: false)
+        assert(scroll.zoomScale > 1, "Follow must zoom in once resumed")
+        withExtendedLifetime(host) {}
+    }
+    #endif
 }
 
 enum OverlayMode {
@@ -97,6 +140,8 @@ final class CanvasModel {
     private(set) var railY: [UUID: CGFloat] = [:]
     private(set) var railLocked = false
     private(set) var activeTool = ToolKind.pen
+    private(set) var inputMode = InputMode.draw
+    @ObservationIgnored var basePanTouchTypes: [NSNumber] = []
     @ObservationIgnored weak var pageView: UIView?
     @ObservationIgnored private var latestMarks: [(id: UUID, number: Int, rect: CGRect)] = []
     @ObservationIgnored private var settledRects: [UUID: CGRect] = [:]
@@ -160,10 +205,32 @@ final class CanvasModel {
         toolsDidChange(visible)
     }
 
+    func setInputMode(_ mode: InputMode) {
+        guard inputMode != mode else { return }
+        if mode == .scroll, toolsVisible { setTools(false) }
+        inputMode = mode
+        let config = InputMode.config(mode: mode, pad: UIDevice.current.userInterfaceIdiom == .pad, base: basePanTouchTypes)
+        canvas.drawingGestureRecognizer.isEnabled = config.drawingEnabled
+        zoom.scroll?.panGestureRecognizer.allowedTouchTypes = config.panTouchTypes
+    }
+
     func toolsDidChange(_ visible: Bool) {
         if !visible, let pen { picker?.selectedToolItem = pen }
         if toolsVisible != visible { toolsVisible = visible }
-        pencilInteraction?.isEnabled = !visible
+        syncForeignPencil()
+    }
+
+    @ObservationIgnored var ownsPencilTap = false {
+        didSet { syncForeignPencil() }
+    }
+
+    func syncForeignPencil() {
+        let own = ownsPencilTap && toolsVisible
+        for interaction in PencilRouting.foreignInteractions(ours: pencilInteraction) { interaction.isEnabled = !own }
+    }
+
+    func releaseForeignPencil() {
+        for interaction in PencilRouting.foreignInteractions(ours: pencilInteraction) { interaction.isEnabled = true }
     }
 
     @ObservationIgnored private var feedback: UICanvasFeedbackGenerator?
@@ -363,6 +430,50 @@ final class CanvasModel {
 
 enum ToolKind {
     case pen, highlighter, eraser, other
+}
+
+enum InputMode {
+    case draw
+    case scroll
+
+    enum Control {
+        case hand
+        case tool
+    }
+
+    static func config(mode: InputMode, pad: Bool, base: [NSNumber]) -> (drawingEnabled: Bool, panTouchTypes: [NSNumber]) {
+        let pencil = NSNumber(value: UITouch.TouchType.pencil.rawValue)
+        guard pad, mode == .scroll else { return (true, base) }
+        return (false, base.contains(pencil) ? base : base + [pencil])
+    }
+
+    static func tap(mode: InputMode, control: Control) -> (mode: InputMode, opensPalette: Bool) {
+        switch (mode, control) {
+        case (.draw, .hand): (.scroll, false)
+        case (.scroll, .hand): (.draw, false)
+        case (.draw, .tool): (.draw, true)
+        case (.scroll, .tool): (.draw, false)
+        }
+    }
+
+    #if DEBUG
+    static func verify() {
+        let direct = NSNumber(value: UITouch.TouchType.direct.rawValue)
+        let pencil = NSNumber(value: UITouch.TouchType.pencil.rawValue)
+        let scroll = config(mode: .scroll, pad: true, base: [direct])
+        assert(!scroll.drawingEnabled && scroll.panTouchTypes.contains(pencil) && scroll.panTouchTypes.contains(direct), "Scroll mode: Pencil pans, drawing is off")
+        let draw = config(mode: .draw, pad: true, base: [direct])
+        assert(draw.drawingEnabled && !draw.panTouchTypes.contains(pencil) && draw.panTouchTypes == [direct], "Draw mode: drawing is on, Pencil does not pan")
+        let phone = config(mode: .scroll, pad: false, base: [direct])
+        assert(phone.drawingEnabled && !phone.panTouchTypes.contains(pencil), "Scroll mode does nothing off iPad")
+        let pen = tap(mode: .scroll, control: .tool)
+        assert(pen.mode == .draw && !pen.opensPalette, "A tool tap in scroll mode only returns to draw")
+        assert(tap(mode: .draw, control: .tool) == (.draw, true), "A tool tap in draw mode keeps its palette behaviour")
+        assert(tap(mode: .draw, control: .hand).mode == .scroll, "The hand enters scroll mode")
+        assert(tap(mode: .scroll, control: .hand).mode == .draw, "A second hand tap returns to draw")
+        assert(UIImage(systemName: "hand.draw") != nil, "The hand.draw symbol exists")
+    }
+    #endif
 }
 
 final class TiledPageLayer: CATiledLayer {
@@ -688,6 +799,7 @@ struct CanvasView: UIViewRepresentable {
         scroll.contentSize = content
         context.coordinator.container = container
         context.coordinator.scroll = scroll
+        model.basePanTouchTypes = scroll.panGestureRecognizer.allowedTouchTypes
         context.coordinator.document = document
         context.coordinator.pages = pages
         model.zoom.scroll = scroll
@@ -708,7 +820,6 @@ struct CanvasView: UIViewRepresentable {
         tap.cancelsTouchesInView = false
         tap.delegate = context.coordinator
         tap.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.direct.rawValue)]
-        if UIDevice.current.userInterfaceIdiom == .pad { tap.require(toFail: doubleTap) }
         scroll.addGestureRecognizer(tap)
         return scroll
     }
@@ -735,6 +846,7 @@ struct CanvasView: UIViewRepresentable {
 
     static func dismantleUIView(_ uiView: ZoomScrollView, coordinator: Coordinator) {
         coordinator.model.picker?.setVisible(false, forFirstResponder: coordinator.model.canvas)
+        coordinator.model.releaseForeignPencil()
     }
 
     @MainActor
@@ -772,6 +884,10 @@ struct CanvasView: UIViewRepresentable {
 
         func toolPickerVisibilityDidChange(_ toolPicker: PKToolPicker) { model.toolsDidChange(toolPicker.isVisible) }
 
+        func toolPickerFramesObscuredDidChange(_ toolPicker: PKToolPicker) {
+            model.syncForeignPencil()
+        }
+
         func toolPickerSelectedToolItemDidChange(_ toolPicker: PKToolPicker) { model.toolDidChange() }
 
         func pencilInteraction(_ interaction: UIPencilInteraction, didReceiveTap tap: UIPencilInteraction.Tap) {
@@ -784,6 +900,15 @@ struct CanvasView: UIViewRepresentable {
         }
 
         @objc func tap(_ gesture: UITapGestureRecognizer) { model.onTapPage?() }
+
+        func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
+            model.zoom.followPaused = true
+        }
+
+        func scrollViewWillBeginZooming(_ scrollView: UIScrollView, with view: UIView?) {
+            guard let state = scrollView.pinchGestureRecognizer?.state, state == .began || state == .changed else { return }
+            model.zoom.followPaused = true
+        }
 
         func scrollViewDidScroll(_ scrollView: UIScrollView) {
             followInk()
@@ -809,6 +934,7 @@ struct CanvasView: UIViewRepresentable {
 
         @objc func doubleTap(_ gesture: UITapGestureRecognizer) {
             guard let scroll, let container else { return }
+            model.zoom.followPaused = true
             let fit = scroll.minimumZoomScale
             if scroll.zoomScale > fit * 1.05 {
                 scroll.setZoomScale(fit, animated: true)

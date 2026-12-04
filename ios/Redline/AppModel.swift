@@ -96,6 +96,7 @@ final class AppModel {
     let debugScrollBottom = UserDefaults.standard.bool(forKey: "RedlineDebugScrollBottom")
     let debugStrokes = UserDefaults.standard.integer(forKey: "RedlineDebugStrokes")
     let debugDocument = UserDefaults.standard.bool(forKey: "RedlineDebugDocument")
+    let debugScrollMode = UserDefaults.standard.bool(forKey: "RedlineDebugScrollMode")
     private var debugOpened = false
     private var autoOpened = false
     private var loadDelayed = false

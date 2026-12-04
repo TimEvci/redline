@@ -278,7 +278,7 @@ struct MarginRail: View {
                 .frame(minWidth: 44, minHeight: 44)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(ChromePressStyle())
         .accessibilityLabel(entry.isCluster ? "Steps \(entry.first) to \(entry.last)" : (hasVoice ? "Step \(entry.first), ink with voice note" : "Step \(entry.first)"))
         .accessibilityHint(entry.isCluster ? "Zooms in to spread these steps out" : (isMark ? "Shows this mark" : "Shows this spoken note"))
         .accessibilityAddTraits(selected ? .isSelected : [])
