@@ -220,6 +220,7 @@ struct MarginRail: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .animation(reduceMotion ? .easeOut(duration: 0.15) : .easeOut(duration: 0.2), value: plan.entries.map(\.ids))
+        .animation(.easeOut(duration: 0.18), value: selectedID)
         .sensoryFeedback(.alignment, trigger: pops)
         .onAppear {
             heard = voiced
@@ -423,6 +424,42 @@ private struct HugWidth: Layout {
         guard let child = subviews.first else { return }
         child.place(at: bounds.origin, proposal: ProposedViewSize(width: bounds.width, height: bounds.height))
     }
+}
+
+struct StepCardPlacement: Layout {
+    let y: CGFloat
+    let anchor: CGFloat
+    let leading: CGFloat
+    let topLimit: CGFloat
+    let bottomLimit: CGFloat
+
+    static func originY(for cardHeight: CGFloat, y: CGFloat, anchor: CGFloat, topLimit: CGFloat, bottomLimit: CGFloat) -> CGFloat {
+        let below = y - anchor
+        let preferred = below + cardHeight > bottomLimit ? y + anchor - cardHeight : below
+        let maxTop = max(topLimit, bottomLimit - cardHeight)
+        return min(max(preferred, topLimit), maxTop)
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        proposal.replacingUnspecifiedDimensions()
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        for child in subviews {
+            let size = child.sizeThatFits(.unspecified)
+            let top = Self.originY(for: size.height, y: y, anchor: anchor, topLimit: topLimit, bottomLimit: bottomLimit)
+            child.place(at: CGPoint(x: bounds.minX + leading, y: bounds.minY + top), proposal: ProposedViewSize(size))
+        }
+    }
+
+    #if DEBUG
+    static func verify() {
+        assert(originY(for: 120, y: 300, anchor: 23, topLimit: 60, bottomLimit: 700) == 277, "Mid-rail card centers its header on the rail number")
+        assert(originY(for: 120, y: 650, anchor: 23, topLimit: 60, bottomLimit: 700) == 553, "Near-bottom card flips above the rail number")
+        assert(originY(for: 120, y: 70, anchor: 23, topLimit: 60, bottomLimit: 700) == 60, "Near-top card clamps below the top chrome")
+        assert(originY(for: 320, y: 690, anchor: 23, topLimit: 60, bottomLimit: 700) == 380, "Tall card near the bottom stays within bounds")
+    }
+    #endif
 }
 
 @MainActor
