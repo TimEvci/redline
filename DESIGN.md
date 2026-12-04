@@ -27,10 +27,11 @@ Defined in `ios/Redline/Theme.swift` as adaptive `Color`s. Use only these.
 | `textSecondary` | Meta, labels, idle tool icons |
 | `textTertiary` | Same as secondary |
 | `accent` | Margin line, outlines, red text, dots, waveform |
+| `accentInk` | Small red text on `bg` (cluster badges, step labels over 2 characters): `C42B24` light, 4.70:1 |
 | `accentFill` | Send, selected step number (white text; `EC4A3F` fails contrast) |
 | `onAccent` | Text on `accentFill` |
 | `voiceOutline` | Dashed outline of voice steps (`8A8478` light, `7A7569` dark: 3:1 on `bg`) |
-| `voiceInk` | Number of voice steps |
+| `voiceInk` | Number of voice steps and their small labels (`6A665C` light: 4.76:1 on `bg`) |
 | `success` | Status |
 | `warning` | Status |
 | `danger` | Errors, delete |
@@ -81,7 +82,7 @@ Bundled fonts (`ios/Redline/Fonts`), loaded as variable fonts through `PadFont` 
 - **Toast:** a 44 pt `floating` capsule with the message and an optional action. The action is a 44 pt target in `text`, weight 600. VoiceOver hears a delete toast as "Deleted step N. Undo available."
 - **Page canvas:** one VoiceOver element, "Page, drawing canvas", with the hint "Draw with Apple Pencil to mark the page". The rail and chrome stay separate elements.
 - **Orientation hint:** a toast, once per review and at most 3 times per kind, on iPad: "Documents read best in portrait" for a document in landscape, and "Pages read best in landscape" for an image in portrait. It goes away after 3 s. The app never forces a rotation.
-- **Margin rail:** one circle per step. Mark steps have a solid `accent` outline. Voice steps have a dashed `voiceOutline`. The selected step is filled `accentFill`. Unselected numbers use `text`, so small cluster labels pass 4.5:1; the outline carries the kind. `RailLayout.plan` places them: each at its mark, voice steps between marks, never closer than 38 pt. Numbers follow the page under zoom and scroll, and only numbers on screen render. Numbers that would overlap at the 38 pt pitch collapse into one cluster badge such as "12–17" in Marker. A tap on the badge zooms in until its numbers spread out; at the zoom limit, each tap selects the next step in the cluster.
+- **Margin rail:** one circle per step. Mark steps have a solid `accent` outline. Voice steps have a dashed `voiceOutline`. The selected step is filled `accentFill`. Unselected numbers take the kind colour: `accent` for mark steps, `voiceInk` for voice steps. Small labels (cluster badges and labels over 2 characters) use `accentInk` or `voiceInk`, so they pass 4.5:1. `RailLayout.plan` places them: each at its mark, voice steps between marks, never closer than 38 pt. Numbers follow the page under zoom and scroll, and only numbers on screen render. Numbers that would overlap at the 38 pt pitch collapse into one cluster badge such as "12–17" in Marker. A tap on the badge zooms in until its numbers spread out; at the zoom limit, each tap selects the next step in the cluster.
 - **Step card:** opens on a tap of a rail number or a timeline dot. It shows "Step N", the words (they scroll when the card would pass 40% of the screen height), a voice action, "Delete" and the start time. The voice action reads "Add voice" when the step has no words, "Say again" when it has words, and "Stop" in `accent` while it records. It opens with "Step N" centred on the rail number, and flips above the number near the bottom. It closes on an outside tap, the same number, a stroke or recording.
 - **Title cluster:** a Back circle, the title and "project, agent". Tap opens the full request in a popover.
 - **Tools:** the pen (`applepencil.tip` in `accent`; a second tap shows the system palette), highlighter, eraser, undo (redo in its long-press menu) and Send with the loop glyph. Portrait keeps the pen, undo and Send. The ink canvases are viewport-sized and follow the scroll view's zoom with their own `zoomScale`, so strokes stay vector-sharp at any zoom.
