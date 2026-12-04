@@ -39,9 +39,16 @@ const collectElements = ({ scale, cap, file }: { scale: number; cap: number; fil
     return tag;
   };
 
+  const svgText = (el: Element) => {
+    const copy = el.cloneNode(true);
+    if (!(copy instanceof Element)) return "";
+    for (const style of Array.from(copy.querySelectorAll("style"))) style.remove();
+    return copy.textContent;
+  };
+
   const textOf = (el: Element): string => {
     // biome-ignore lint/performance/useDomNodeTextContent: innerText skips hidden text, which the map must not report
-    const rendered = el instanceof HTMLElement ? el.innerText : el.textContent;
+    const rendered = el instanceof HTMLElement ? el.innerText : svgText(el);
     const raw = el.getAttribute("aria-label") || el.getAttribute("alt") || rendered || "";
     return collapse(raw).slice(0, 80);
   };
@@ -80,7 +87,7 @@ const collectElements = ({ scale, cap, file }: { scale: number; cap: number; fil
   const out: PageElement[] = [];
   for (const el of Array.from(document.querySelectorAll("*"))) {
     if (out.length >= cap) break;
-    if (SKIP.has(el.tagName)) continue;
+    if (SKIP.has(el.tagName) || el.matches('span[class^="hljs-"]')) continue;
     if (!el.matches(MEANINGFUL) && !hasOwnText(el)) continue;
     const rect = el.getBoundingClientRect();
     if (!isVisible(el, rect)) continue;
@@ -119,6 +126,11 @@ export const capture = async (url: string, opts: CaptureOptions = {}): Promise<C
       const page = await context.newPage();
       await page.goto(url, { waitUntil: "load" });
       await page.waitForLoadState("networkidle", { timeout: NETWORK_IDLE_CAP_MS }).catch(() => undefined);
+      await page
+        .waitForFunction(() => !document.documentElement.hasAttribute("data-redline-pending"), undefined, {
+          timeout: NETWORK_IDLE_CAP_MS,
+        })
+        .catch(() => undefined);
       const height = await page.evaluate(() =>
         Math.max(document.documentElement.scrollHeight, document.body?.scrollHeight ?? 0),
       );
