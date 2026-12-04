@@ -28,7 +28,9 @@ test("no personal data in tracked files", () => {
       const line = lines[i] ?? "";
       const loc = `${rel}:${i + 1}`;
       for (const m of line.matchAll(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g)) {
-        if (!m[0].toLowerCase().endsWith("@example.com")) hits.push(`${loc}: email ${m[0]}`);
+        const email = m[0].toLowerCase();
+        if (email.endsWith("@example.com") || email.startsWith("git@") || /@\d+(?:\.\d+)?x\./.test(email)) continue;
+        hits.push(`${loc}: email ${m[0]}`);
       }
       for (const m of line.matchAll(/\b(?:\d{1,3}\.){3}\d{1,3}\b/g)) {
         if (m[0] !== "127.0.0.1" && m[0] !== "0.0.0.0") hits.push(`${loc}: IPv4 ${m[0]}`);
@@ -55,14 +57,18 @@ test("code comments start with Why: or biome-ignore", () => {
     const abs = resolve(ROOT, rel);
     if (!existsSync(abs) || !lstatSync(abs).isFile()) continue;
     const lines = readFileSync(abs, "utf8").split("\n");
+    let continuesWhy = false;
     for (let i = 0; i < lines.length; i++) {
       const line = lines[i] ?? "";
-      const slash = line.match(/^\s*\/\/(.*)$/) ?? line.match(/\s\/\/\s(.*)$/);
+      const ownLine = /^\s*\/\//.test(line);
+      const slash = line.match(/^\s*\/\/(.*)$/) ?? line.match(/\s\/\/(.*)$/);
       if (slash) {
         const body = (slash[1] ?? "").trim();
-        if (!body.startsWith("Why:") && !body.startsWith("biome-ignore")) {
-          hits.push(`${rel}:${i + 1}: ${line.trim()}`);
-        }
+        const ok = body.startsWith("Why:") || body.startsWith("biome-ignore") || (ownLine && continuesWhy);
+        if (!ok) hits.push(`${rel}:${i + 1}: ${line.trim()}`);
+        continuesWhy = ownLine && ok;
+      } else {
+        continuesWhy = false;
       }
       const block = line.match(/(?:^|\s)\/\*([\s\S]*?)(?:\*\/|$)/);
       if (block) {
@@ -112,15 +118,14 @@ const extractApiRoutes = (src: string) => {
   return routes;
 };
 
-test("API routes in server/src/api.ts appear in docs/reference.md HTTP API table", () => {
+test("API routes in server/src/api.ts match docs/reference.md HTTP API table", () => {
   const codeRoutes = extractApiRoutes(read("server/src/api.ts"));
   const httpSection = section(read("docs/reference.md"), "HTTP API");
   const docRoutes = new Set<string>();
   for (const m of httpSection.matchAll(/`(?:GET|POST|PUT|PATCH|DELETE)\s+(\/api\/[^`?\s]+)/g)) {
     if (m[1]) docRoutes.add(normalizeRoute(m[1]));
   }
-  const missing = [...codeRoutes].filter((r) => !docRoutes.has(r)).sort();
-  expect(missing).toEqual([]);
+  expect([...docRoutes].sort()).toEqual([...codeRoutes].sort());
 });
 
 test("CLI subcommands and flags in docs match USAGE in server/src/cli.ts", () => {
@@ -128,6 +133,7 @@ test("CLI subcommands and flags in docs match USAGE in server/src/cli.ts", () =>
   const usageMatch = cliSrc.match(/const USAGE = `([\s\S]*?)`;/);
   expect(usageMatch).not.toBeNull();
   const usage = usageMatch?.[1] ?? "";
+  const inUsage = (flag: string) => new RegExp(`${flag}(?![a-z0-9-])`).test(usage);
   const docPaths = ["README.md", "docs/reference.md", ".agents/skills/redline/SKILL.md"];
   const missing: string[] = [];
 
@@ -136,7 +142,9 @@ test("CLI subcommands and flags in docs match USAGE in server/src/cli.ts", () =>
     for (const m of txt.matchAll(/```[\s\S]*?```|`[^`\n]+`/g)) {
       const snippet = m[0];
       const isBlock = snippet.startsWith("```");
-      const lines = isBlock ? snippet.split("\n").slice(1, -1) : [snippet.slice(1, -1)];
+      const lines = isBlock
+        ? snippet.split("\n").slice(1, -1).join("\n").replace(/\\\n\s*/g, " ").split("\n")
+        : [snippet.slice(1, -1)];
       for (const line of lines) {
         for (const sub of line.matchAll(/(?:^|[\s`(&|;])redline\s+([a-z][a-z0-9-]*)/g)) {
           const name = sub[1] ?? "";
@@ -144,11 +152,14 @@ test("CLI subcommands and flags in docs match USAGE in server/src/cli.ts", () =>
             missing.push(`${docPath}: subcommand "redline ${name}"`);
           }
         }
-        const checkFlags = !isBlock || /(?:^|[\s(&|;])redline\b/.test(line);
-        if (!checkFlags) continue;
-        for (const fl of line.matchAll(/(?:^|[\s`([|])(--[a-z][a-z0-9-]*)/g)) {
-          const name = fl[1] ?? "";
-          if (!usage.includes(name)) missing.push(`${docPath}: flag "${name}"`);
+        for (const seg of line.split(/&&|\|\||[|;]/)) {
+          const isRedline = /(?:^|[\s(])redline\b/.test(seg);
+          const bareFlag = !isBlock && /^--[a-z]/.test(seg.trim());
+          if (!isRedline && !bareFlag) continue;
+          for (const fl of seg.matchAll(/(?:^|[\s([])(--[a-z][a-z0-9-]*)/g)) {
+            const name = fl[1] ?? "";
+            if (!inUsage(name)) missing.push(`${docPath}: flag "${name}"`);
+          }
         }
       }
     }
@@ -186,7 +197,10 @@ test("backticked repo paths in docs exist", () => {
 
 test("Swift views use theme fonts and colors outside Theme.swift", () => {
   const badFont = /\.font\(\.(?:body|title\d*|headline|subheadline|footnote|caption\d*|callout|largeTitle)\b/;
-  const badColor = /\b(?:Color|UIColor)\(red:|\bColor\(hex\b/;
+  const named = "red|orange|yellow|green|mint|teal|cyan|blue|indigo|purple|pink|brown|white|gray|black|primary|secondary";
+  const badColor = new RegExp(
+    `\\b(?:Color|UIColor)\\((?:red|white|hue):|\\bColor\\(hex\\b|\\bUIColor\\.system[A-Z]|\\b(?:Color|UIColor)\\.(?:${named})\\b|\\.(?:foregroundStyle|foregroundColor|tint|background|fill|stroke)\\(\\.(?:${named})\\b`,
+  );
   const hits: string[] = [];
 
   for (const rel of trackedFiles()) {
