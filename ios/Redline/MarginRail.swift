@@ -166,6 +166,7 @@ enum RailLayout {
 struct MarginLines: View {
     let x: CGFloat
     let double: Bool
+    var top: CGFloat = 0
 
     var body: some View {
         ZStack(alignment: .topLeading) {
@@ -173,6 +174,7 @@ struct MarginLines: View {
             if double { Rectangle().fill(Theme.accent.opacity(0.35)).frame(width: 1).offset(x: x + 4) }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .padding(.top, top)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }

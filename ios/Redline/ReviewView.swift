@@ -88,7 +88,7 @@ struct ReviewView: View {
             ZStack(alignment: .topLeading) {
                 Theme.bg
                 content(m)
-                MarginLines(x: m.marginX, double: true)
+                MarginLines(x: m.marginX, double: true, top: m.safe.top)
                 MarginRail(
                     steps: steps.steps,
                     plan: plan,
@@ -300,6 +300,7 @@ struct ReviewView: View {
             .buttonStyle(.plain)
             .disabled(!enabled)
             .accessibilityLabel("Pen")
+            .accessibilityHint(canvas.activeTool == .pen ? "Tap again for the palette" : "")
             .accessibilityAddTraits(canvas.activeTool == .pen ? .isSelected : [])
             if m.landscape {
                 toolButton("highlighter", active: canvas.activeTool == .highlighter, label: "Highlighter") {
@@ -325,7 +326,7 @@ struct ReviewView: View {
             .accessibilityLabel("Undo")
             .disabled((!canvas.canUndo && !canvas.canRedo) || sending)
             sendButton(glyph: !m.phone)
-                .padding(.leading, 13)
+                .padding(.leading, Space.s12)
         }
     }
 
@@ -349,7 +350,7 @@ struct ReviewView: View {
 
     private func sendButton(glyph: Bool) -> some View {
         Button { Task { await send() } } label: {
-            HStack(spacing: 6) {
+            HStack(spacing: Space.s8) {
                 if glyph {
                     LoopGlyph()
                         .stroke(Theme.onAccent, style: StrokeStyle(lineWidth: 1.7, lineCap: .round, lineJoin: .round))
@@ -360,8 +361,8 @@ struct ReviewView: View {
             .foregroundStyle(Theme.onAccent)
             .opacity(sending ? 0 : 1)
             .overlay { if sending { ProgressView().controlSize(.small).tint(Theme.onAccent) } }
-            .padding(.leading, glyph ? 10 : 14)
-            .padding(.trailing, 14)
+            .padding(.leading, glyph ? 10 : Space.s12)
+            .padding(.trailing, Space.s12)
             .frame(height: 36)
             .background(Theme.accentFill, in: Capsule())
             .frame(height: 44)
@@ -371,6 +372,7 @@ struct ReviewView: View {
         .opacity(steps.steps.isEmpty || image == nil ? 0.4 : 1)
         .disabled(steps.steps.isEmpty || image == nil || sending || sent)
         .accessibilityLabel(sending ? "Sending" : "Send")
+        .accessibilityHint(steps.steps.isEmpty ? "Draw or speak first" : "")
     }
 
     private func bottomLayer(_ m: PadMetrics) -> some View {
@@ -385,10 +387,12 @@ struct ReviewView: View {
                         .frame(minHeight: 36)
                         .background(Theme.surface, in: Capsule())
                         .overlay(Capsule().strokeBorder(Theme.separator, lineWidth: Line.border))
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
                 }
                 .accessibilityLabel("Fit to screen")
                 .padding(.leading, m.contentLeft)
-                .padding(.bottom, 72 + m.safe.bottom)
+                .padding(.bottom, 68 + m.safe.bottom)
                 .transition(.opacity)
             }
             if replay.mode != .off, let caption = replay.caption {
@@ -408,7 +412,7 @@ struct ReviewView: View {
                     .allowsHitTesting(showTimeline)
                 if timelineAway {
                     Color.clear
-                        .frame(height: Space.s32)
+                        .frame(height: 44)
                         .contentShape(Rectangle())
                         .onTapGesture { bringTimelineBack() }
                         .accessibilityElement()
@@ -532,7 +536,7 @@ struct ReviewView: View {
         TimelineView(
             steps: steps,
             replay: replay,
-            showTime: m.landscape,
+            showTime: m.landscape || !m.phone,
             onSelect: select,
             onPlay: { Task { await togglePlay() } },
             onClose: closeReplay
@@ -587,6 +591,8 @@ struct ReviewView: View {
                 .shadow(color: Theme.shadow.opacity(document ? 0 : 0.16), radius: 22, y: 18)
                 .padding(EdgeInsets(top: m.pageInset.top, leading: m.pageInset.left, bottom: m.pageInset.bottom, trailing: m.pageInset.right))
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: document ? .top : .center)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Loading page")
         }
     }
 

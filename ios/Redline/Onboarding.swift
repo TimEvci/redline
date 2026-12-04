@@ -68,7 +68,7 @@ struct OnboardingView: View {
         .background(Theme.bg.ignoresSafeArea())
         .overlay {
             GeometryReader { geo in
-                MarginLines(x: OnboardingChrome.marginX(geo.size), double: geo.size.width >= 500)
+                MarginLines(x: OnboardingChrome.marginX(geo.size), double: geo.size.width >= 500, top: WindowInsets.merged(with: geo.safeAreaInsets).top)
                     .ignoresSafeArea()
             }
         }
