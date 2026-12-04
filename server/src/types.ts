@@ -172,8 +172,7 @@ const parseSteps = (v: unknown, strokes: Stroke[]): StepInput[] | null => {
     let text: string | undefined;
     if (step.text !== undefined) {
       if (typeof step.text !== "string") return null;
-      const trimmed = step.text.trim();
-      if (trimmed.length > HANDWRITING_MAX) return null;
+      const trimmed = Array.from(step.text.trim()).slice(0, HANDWRITING_MAX).join("");
       if (trimmed.length > 0) text = trimmed;
     }
     out.push({ strokeIds, speech, ...(text ? { text } : {}) });

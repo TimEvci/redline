@@ -351,14 +351,21 @@ describe("steps", () => {
     expect("handwriting" in (review.marks[2] ?? {})).toBe(false);
   });
 
-  test("step text that is not a string or is too long returns 400", async () => {
+  test("step text that is not a string returns 400", async () => {
     const id = await newItem();
-    for (const text of [5, null, "x".repeat(501)]) {
+    for (const text of [5, null]) {
       const steps = [{ strokeIds: ["a"], speech: [], text }];
       expect((await post(`${base}/api/items/${id}/review`, { ...big({}), steps })).status).toBe(400);
     }
-    const ok = [{ strokeIds: ["a"], speech: [], text: "x".repeat(500) }];
-    expect((await post(`${base}/api/items/${id}/review`, { ...big({}), steps: ok })).status).toBe(200);
+  });
+
+  test("long step text is cut to 500 characters without splitting an emoji", async () => {
+    const id = await newItem();
+    const steps = [{ strokeIds: ["a"], speech: [], text: "\u{1F600}".repeat(600) }];
+    const res = await post(`${base}/api/items/${id}/review`, { ...big({}), steps });
+    expect(res.status).toBe(200);
+    const review = (await res.json()) as Review;
+    expect(review.marks[0]?.handwriting).toBe("\u{1F600}".repeat(500));
   });
 
   test("bad steps return 400", async () => {
