@@ -29,6 +29,7 @@ const inflight = new Map<string, Promise<string | null>>();
 type ThumbJob = { source: string; dir: string; width: number; size: Size; document: boolean };
 
 const run = async ({ source, dir, width, size, document }: ThumbJob): Promise<string | null> => {
+  if (!hasSips()) return null;
   const out = join(dir, `${width}.jpg`);
   if (await Bun.file(out).exists()) return out;
   await mkdir(dirname(out), { recursive: true, mode: 0o700 });
