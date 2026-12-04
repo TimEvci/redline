@@ -74,7 +74,7 @@ final class CanvasModel {
     private(set) var toolsVisible = false
     private(set) var isDrawing = false
     private(set) var railY: [UUID: CGFloat] = [:]
-    private(set) var railHidden = false
+    private(set) var railLocked = false
     private(set) var activeTool = ToolKind.pen
     @ObservationIgnored weak var pageView: UIView?
     @ObservationIgnored private var latestMarks: [(id: UUID, number: Int, rect: CGRect)] = []
@@ -88,6 +88,7 @@ final class CanvasModel {
     @ObservationIgnored var onReplayTouch: (() -> Void)?
     @ObservationIgnored var onTapPage: (() -> Void)?
     @ObservationIgnored var onPencilTap: (() -> Void)?
+    @ObservationIgnored var onPencilSqueeze: (() -> Void)?
     @ObservationIgnored var picker: PKToolPicker?
     @ObservationIgnored var pen: PKToolPickerItem?
     @ObservationIgnored var eraser: PKToolPickerItem?
@@ -144,9 +145,18 @@ final class CanvasModel {
         pencilInteraction?.isEnabled = !visible
     }
 
+    @ObservationIgnored private var feedback: UICanvasFeedbackGenerator?
+
+    private var feedbackGenerator: UICanvasFeedbackGenerator? {
+        guard editable else { return nil }
+        if feedback == nil { feedback = UICanvasFeedbackGenerator(view: canvas) }
+        return feedback
+    }
+
     func setDrawing(_ drawing: Bool) {
         if isDrawing != drawing { isDrawing = drawing }
         if drawing {
+            feedbackGenerator?.prepare()
             settleTask?.cancel()
             settleTask = nil
         } else if hasUnsettled {
@@ -189,8 +199,12 @@ final class CanvasModel {
         picker.selectedToolItem = lastItem
     }
 
-    func runPreferredTapAction() {
-        switch UIPencilInteraction.preferredTapAction {
+    func runPreferredTapAction() { runPreferred(UIPencilInteraction.preferredTapAction) }
+
+    func runPreferredSqueezeAction() { runPreferred(UIPencilInteraction.preferredSqueezeAction) }
+
+    private func runPreferred(_ action: UIPencilPreferredAction) {
+        switch action {
         case .switchEraser: switchEraser()
         case .switchPrevious: switchPrevious()
         case .showColorPalette, .showInkAttributes, .showContextualPalette: setTools(!toolsVisible)
@@ -221,10 +235,30 @@ final class CanvasModel {
             try? await Task.sleep(for: .seconds(1))
             guard !Task.isCancelled, let self, !isDrawing else { return }
             settleTask = nil
+            let fresh = Self.newlySettled(old: settledRects, new: latestMarks)
             settledRects = Dictionary(uniqueKeysWithValues: latestMarks.map { ($0.id, $0.rect) })
             publishRail()
+            if let last = fresh.last, let rect = settledRects[last], let page = pageView {
+                feedbackGenerator?.pathCompleted(at: canvas.convert(CGPoint(x: rect.midX, y: rect.midY), from: page))
+            }
         }
     }
+
+    static func newlySettled(old: [UUID: CGRect], new: [(id: UUID, number: Int, rect: CGRect)]) -> [UUID] {
+        new.filter { old[$0.id] == nil }.map(\.id)
+    }
+
+    #if DEBUG
+    static func verifySettle() {
+        let a = UUID(), b = UUID(), c = UUID()
+        let rect = CGRect(x: 0, y: 0, width: 10, height: 10)
+        let marks = [(id: a, number: 1, rect: rect), (id: b, number: 2, rect: rect), (id: c, number: 3, rect: rect)]
+        assert(newlySettled(old: [:], new: marks) == [a, b, c], "Every mark is new when nothing has settled")
+        assert(newlySettled(old: [a: rect, c: rect], new: marks) == [b], "Only unsettled marks are new")
+        assert(newlySettled(old: [a: rect, b: rect, c: rect], new: marks).isEmpty, "Settled marks are not new")
+        assert(newlySettled(old: [a: rect], new: []).isEmpty, "No marks means nothing new")
+    }
+    #endif
 
     func publishRail() {
         guard let scroll = zoom.scroll, let page = pageView else { return }
@@ -276,7 +310,7 @@ final class CanvasModel {
         overlayMode = .replay
         canvas.isUserInteractionEnabled = false
         catcher?.isUserInteractionEnabled = true
-        railHidden = true
+        railLocked = true
     }
 
     func showReplay(_ frame: ReplayFrame, in timeline: ReplayTimeline) {
@@ -290,7 +324,7 @@ final class CanvasModel {
         overlayMode = .none
         canvas.isUserInteractionEnabled = editable
         catcher?.isUserInteractionEnabled = false
-        railHidden = false
+        railLocked = false
     }
 
 }
@@ -706,6 +740,11 @@ struct CanvasView: UIViewRepresentable {
 
         func pencilInteraction(_ interaction: UIPencilInteraction, didReceiveTap tap: UIPencilInteraction.Tap) {
             model.onPencilTap?()
+        }
+
+        func pencilInteraction(_ interaction: UIPencilInteraction, didReceiveSqueeze squeeze: UIPencilInteraction.Squeeze) {
+            guard squeeze.phase == .ended else { return }
+            model.onPencilSqueeze?()
         }
 
         @objc func tap(_ gesture: UITapGestureRecognizer) { model.onTapPage?() }

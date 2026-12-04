@@ -123,7 +123,7 @@ struct TimelineView: View {
         }
         .allowsHitTesting(false)
         .accessibilityElement()
-        .accessibilityLabel("Step \(step.number), \(step.kind == .mark ? "ink" : "voice")")
+        .accessibilityLabel("Step \(step.number), \(step.kind == .voice ? "voice" : (step.words.isEmpty ? "ink" : "ink and voice"))")
         .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
         .accessibilityAction { onSelect(step.id) }
     }

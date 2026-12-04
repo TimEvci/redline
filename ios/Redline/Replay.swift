@@ -69,6 +69,7 @@ struct ReplayFrame {
     let partial: [PKStroke]
     let caption: String?
     let stepID: UUID?
+    let speakingStepID: UUID?
 }
 
 struct ReplayTimeline {
@@ -80,6 +81,7 @@ struct ReplayTimeline {
 
     private struct Caption {
         let text: String
+        let step: UUID
         let start: Double
         let end: Double
     }
@@ -123,11 +125,11 @@ struct ReplayTimeline {
                 let to = offset(step.spoken.map(\.end).max() ?? step.end.addingTimeInterval(2))
                 let share = max(0.5, to - from) / Double(lines.count)
                 for (i, line) in lines.enumerated() {
-                    found.append(Caption(text: line, start: from + share * Double(i), end: from + share * Double(i + 1) + tail))
+                    found.append(Caption(text: line, step: step.id, start: from + share * Double(i), end: from + share * Double(i + 1) + tail))
                 }
             } else {
                 for (segment, line) in zip(step.spoken, step.lines) where !clean(line).isEmpty {
-                    found.append(Caption(text: clean(line), start: offset(segment.start), end: offset(segment.end) + tail))
+                    found.append(Caption(text: clean(line), step: step.id, start: offset(segment.start), end: offset(segment.end) + tail))
                 }
             }
         }
@@ -163,11 +165,13 @@ struct ReplayTimeline {
                 partial.append(cut)
             }
         }
+        let spoken = captions.last { $0.start <= real && real <= $0.end }
         return ReplayFrame(
             completed: completed,
             partial: partial,
-            caption: captions.last { $0.start <= real && real <= $0.end }?.text,
-            stepID: (stepStarts.last { $0.offset <= real } ?? stepStarts.first)?.id
+            caption: spoken?.text,
+            stepID: (stepStarts.last { $0.offset <= real } ?? stepStarts.first)?.id,
+            speakingStepID: spoken?.step
         )
     }
 
@@ -197,6 +201,7 @@ final class ReplayModel {
     private(set) var available = false
     private(set) var caption: String?
     private(set) var currentStepID: UUID?
+    private(set) var speakingStepID: UUID?
     private(set) var ticks: [Double] = []
 
     @ObservationIgnored weak var canvas: CanvasModel?
@@ -240,6 +245,7 @@ final class ReplayModel {
         mode = .off
         caption = nil
         currentStepID = nil
+        speakingStepID = nil
         canvas?.endReplay()
     }
 
@@ -305,5 +311,6 @@ final class ReplayModel {
         canvas?.showReplay(frame, in: timeline)
         if frame.caption != caption { caption = frame.caption }
         if frame.stepID != currentStepID { currentStepID = frame.stepID }
+        if frame.speakingStepID != speakingStepID { speakingStepID = frame.speakingStepID }
     }
 }

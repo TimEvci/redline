@@ -94,11 +94,12 @@ struct ReviewView: View {
                     plan: plan,
                     metrics: m,
                     selectedID: steps.selectedID,
+                    recording: activeVoice.phase == .listening,
+                    speakingID: replay.mode == .playing ? replay.speakingStepID : nil,
                     onSelect: select,
                     onCluster: spread
                 )
-                .opacity(canvas.railHidden ? 0 : 1)
-                .allowsHitTesting(!canvas.railHidden)
+                .allowsHitTesting(!canvas.railLocked)
                 chrome(m)
                 bottomLayer(m)
                 stepCard(m, positions: plan.positions)
@@ -116,7 +117,6 @@ struct ReviewView: View {
         .animation(.easeOut(duration: 0.2), value: replay.caption)
         .animation(.easeOut(duration: 0.2), value: showPill)
         .animation(.easeOut(duration: 0.18), value: steps.selectedID)
-        .animation(.easeOut(duration: 0.2), value: canvas.railHidden)
     }
 
     private var observed: some View {
@@ -244,10 +244,12 @@ struct ReviewView: View {
                 canvas.onReplayTouch = { [replay] in replay.stop() }
                 canvas.onTapPage = { [steps] in steps.selectedID = nil }
                 canvas.onPencilTap = { pencilTap() }
+                canvas.onPencilSqueeze = { pencilSqueeze() }
                 await loadImage()
                 #if DEBUG
                 debugVoice()
                 debugPencilTap()
+                debugPencilSqueeze()
                 await autoSend()
                 #endif
             }
@@ -653,6 +655,11 @@ struct ReviewView: View {
         if timelineAway { timelineAway = false }
     }
 
+    private func pencilSqueeze() {
+        guard !item.isDone, image != nil, !sending else { return }
+        canvas.runPreferredSqueezeAction()
+    }
+
     private func pencilTap() {
         guard !item.isDone, image != nil, !sending else { return }
         if pencilAction == .system || voice.phase == .unavailable {
@@ -868,8 +875,9 @@ struct ReviewView: View {
             let drawing = canvas.canvas.drawing
             let speech = voice.speech
             let plan = steps.plan()
+            let filled = await Handwriting.fill(plan, drawing: drawing)
             let body = try await Task.detached(priority: .userInitiated) {
-                try Composer.body(image: image, drawing: drawing, speech: speech, plan: plan)
+                try Composer.body(image: image, drawing: drawing, speech: speech, plan: filled)
             }.value
             #if DEBUG
             Trace.end("compose")
@@ -912,6 +920,14 @@ struct ReviewView: View {
         case "listening":
             voice.debugShow(.listening, settled: "Make the header calmer and", volatile: "drop the second")
         default: break
+        }
+    }
+
+    private func debugPencilSqueeze() {
+        guard app.debugPencilSqueeze else { return }
+        Task {
+            try? await Task.sleep(for: .seconds(2))
+            pencilSqueeze()
         }
     }
 

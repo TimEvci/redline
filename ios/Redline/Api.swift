@@ -140,9 +140,7 @@ struct Api: Sendable {
     }()
 
     func url(_ path: String) throws -> URL {
-        var trimmed = base.trimmingCharacters(in: .whitespacesAndNewlines)
-        while trimmed.hasSuffix("/") { trimmed.removeLast() }
-        guard !trimmed.isEmpty, let u = URL(string: trimmed + path), u.host() != nil else {
+        guard let u = SharedConfig.endpoint(base: base, path: path) else {
             throw ApiError(message: "That is not a valid server URL.")
         }
         return u

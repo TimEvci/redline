@@ -22,6 +22,7 @@ final class AppModel {
     var serverURL: String {
         didSet {
             UserDefaults.standard.set(serverURL, forKey: Self.urlKey)
+            SharedConfig.publishServerURL(serverURL)
             if oldValue != serverURL, !oldValue.isEmpty, let token = deviceToken {
                 let old = Api(base: oldValue)
                 Task { try? await old.unregisterDevice(token: token) }
@@ -83,6 +84,7 @@ final class AppModel {
     let debugSample = UserDefaults.standard.bool(forKey: "RedlineDebugSample")
     let debugReplay = UserDefaults.standard.bool(forKey: "RedlineDebugReplay")
     let debugPencilTap = UserDefaults.standard.bool(forKey: "RedlineDebugPencilTap")
+    let debugPencilSqueeze = UserDefaults.standard.bool(forKey: "RedlineDebugPencilSqueeze")
     let debugHighlight = UserDefaults.standard.integer(forKey: "RedlineDebugHighlight")
     let debugAllPermissions = UserDefaults.standard.bool(forKey: "RedlineDebugAllPermissions")
     let debugDisclosure = UserDefaults.standard.bool(forKey: "RedlineDebugDisclosure")
@@ -142,6 +144,7 @@ final class AppModel {
         #endif
         let stored = defaults.string(forKey: Self.urlKey) ?? ""
         serverURL = stored
+        SharedConfig.publishServerURL(stored)
         onboarding = stored.isEmpty
         #if DEBUG
         if defaults.integer(forKey: "RedlineDebugOnboardingPage") > 0 || defaults.bool(forKey: "RedlineDebugSample") {
