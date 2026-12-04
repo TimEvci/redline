@@ -261,6 +261,7 @@ struct ReviewView: View {
                 debugVoice()
                 debugPencilTap()
                 debugPencilSqueeze()
+                debugScrollMode()
                 await autoSend()
                 #endif
             }
@@ -302,23 +303,46 @@ struct ReviewView: View {
 
     private func tools(_ m: PadMetrics) -> some View {
         let enabled = image != nil && !sending
+        let drawing = canvas.inputMode == .draw
         return HStack(spacing: -4) {
+            if canScrollWithPencil {
+                Button {
+                    canvas.setInputMode(InputMode.tap(mode: canvas.inputMode, control: .hand).mode)
+                } label: {
+                    toolGlyph("hand.draw", active: !drawing)
+                }
+                .buttonStyle(.plain)
+                .disabled(!enabled)
+                .accessibilityLabel("Scroll with Pencil")
+                .accessibilityHint("Pencil scrolls the page and does not draw")
+                .accessibilityAddTraits(!drawing ? .isSelected : [])
+            }
             Button {
+                let next = InputMode.tap(mode: canvas.inputMode, control: .tool)
+                canvas.setInputMode(next.mode)
+                guard next.opensPalette else {
+                    canvas.select(.pen)
+                    return
+                }
                 if canvas.activeTool == .pen { canvas.setTools(!canvas.toolsVisible) } else { canvas.select(.pen) }
             } label: {
-                toolGlyph("applepencil.tip", active: canvas.activeTool == .pen, tint: Theme.accent)
+                toolGlyph("applepencil.tip", active: drawing && canvas.activeTool == .pen, tint: Theme.accent)
             }
             .buttonStyle(ChromePressStyle())
             .disabled(!enabled)
             .accessibilityLabel("Pen")
-            .accessibilityAddTraits(canvas.activeTool == .pen ? .isSelected : [])
+            .accessibilityAddTraits(drawing && canvas.activeTool == .pen ? .isSelected : [])
             if m.landscape {
-                toolButton("highlighter", active: canvas.activeTool == .highlighter, label: "Highlighter") {
-                    canvas.select(canvas.activeTool == .highlighter ? .pen : .highlighter)
+                toolButton("highlighter", active: drawing && canvas.activeTool == .highlighter, label: "Highlighter") {
+                    let wasDrawing = canvas.inputMode == .draw
+                    canvas.setInputMode(InputMode.tap(mode: canvas.inputMode, control: .tool).mode)
+                    canvas.select(wasDrawing && canvas.activeTool == .highlighter ? .pen : .highlighter)
                 }
                 .disabled(!enabled)
-                toolButton("eraser", active: canvas.activeTool == .eraser, label: "Eraser") {
-                    canvas.select(canvas.activeTool == .eraser ? .pen : .eraser)
+                toolButton("eraser", active: drawing && canvas.activeTool == .eraser, label: "Eraser") {
+                    let wasDrawing = canvas.inputMode == .draw
+                    canvas.setInputMode(InputMode.tap(mode: canvas.inputMode, control: .tool).mode)
+                    canvas.select(wasDrawing && canvas.activeTool == .eraser ? .pen : .eraser)
                 }
                 .disabled(!enabled)
             }
@@ -338,6 +362,10 @@ struct ReviewView: View {
             sendButton(glyph: !m.phone)
                 .padding(.leading, 13)
         }
+    }
+
+    private var canScrollWithPencil: Bool {
+        item.isDocument && UIDevice.current.userInterfaceIdiom == .pad
     }
 
     private func toolGlyph(_ symbol: String, active: Bool, tint: Color? = nil) -> some View {
@@ -942,6 +970,14 @@ struct ReviewView: View {
         case "listening":
             voice.debugShow(.listening, settled: "Make the header calmer and", volatile: "drop the second")
         default: break
+        }
+    }
+
+    private func debugScrollMode() {
+        guard app.debugScrollMode, canScrollWithPencil else { return }
+        Task {
+            try? await Task.sleep(for: .seconds(1))
+            canvas.setInputMode(.scroll)
         }
     }
 
