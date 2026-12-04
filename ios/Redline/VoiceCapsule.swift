@@ -22,7 +22,7 @@ struct VoiceCapsule: View {
             .shadow(color: Theme.shadow.opacity(expanded ? 0.16 : 0), radius: 15, y: 12)
             .contentShape(Capsule())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(ChromePressStyle())
         .animation(reduceMotion ? .easeOut(duration: 0.15) : .snappy(duration: 0.25), value: expanded)
         .task(id: open) { await listen() }
         .accessibilityLabel(label)

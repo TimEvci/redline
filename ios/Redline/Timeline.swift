@@ -45,7 +45,7 @@ struct TimelineView: View {
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(ChromePressStyle())
             .opacity(replay.mode == .off ? 0 : 1)
             .allowsHitTesting(replay.mode != .off)
             .accessibilityHidden(replay.mode == .off)
@@ -65,7 +65,7 @@ struct TimelineView: View {
                 .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(ChromePressStyle())
         .disabled(!replay.available)
         .opacity(replay.available ? 1 : 0.4)
         .accessibilityLabel(replay.mode == .playing ? "Pause replay" : "Play replay")

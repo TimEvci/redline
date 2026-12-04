@@ -70,6 +70,8 @@ Bundled fonts (`ios/Redline/Fonts`), loaded as variable fonts through `PadFont` 
 ## Motion and haptics
 
 - Motion shows a state change only, in 150 to 250 ms, with `.snappy` or `.easeOut`. There are no idle animations, except the one-time draw-on of the empty-state stroke. Animated SF Symbols show state only: the waveform's variable colour runs while speech is heard, `.bounce` marks a grant or a success, `.pulse` runs while the scanner is open, and the Try it hints repeat a gentle bounce. Reduce Motion turns them all off.
+- Chrome buttons (Back, tools, Send, Fit, replay controls, the mic and rail numbers) share one press style: they dim to 60% and scale to 0.96 in 120 ms. Reduce Motion keeps the dim and drops the scale. Inbox cards scale to 0.98.
+- Content fades in, it never moves in: the page fades over its skeleton in 200 ms, and a thumbnail fades only when it was not in the memory cache. Ink, scroll and zoom are never animated by the app. Inbox cards fade and scale in when the list changes.
 - Zoom uses UIScrollView physics. Double-tap toggles between fit and 2x around the tap point. A document fits to width.
 - Haptics: `.selection` when you open a review, select a step, or scrub the timeline playhead across a step or snap to one, `.success` when Send works, `.error` when it fails, and a light impact on undo and redo. The generators are prepared when a review opens.
 - Respect Reduce Motion. Swap motion for a cross-fade.
