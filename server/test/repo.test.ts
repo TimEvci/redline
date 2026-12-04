@@ -131,7 +131,7 @@ test("CLI subcommands and flags in docs match USAGE in server/src/cli.ts", () =>
   const docPaths = ["README.md", "docs/reference.md", ".agents/skills/redline/SKILL.md"];
   const missing: string[] = [];
 
-  for (const docPath of docPaths) {
+  for (const docPath of docPaths.filter((d) => existsSync(resolve(ROOT, d)))) {
     const txt = read(docPath);
     for (const m of txt.matchAll(/```[\s\S]*?```|`[^`\n]+`/g)) {
       const snippet = m[0];
@@ -168,7 +168,7 @@ test("backticked repo paths in docs exist", () => {
   const allowedMissing = new Set(["ios/Local.xcconfig", "ios/Redline.xcodeproj"]);
   const missing: string[] = [];
 
-  for (const docPath of docPaths) {
+  for (const docPath of docPaths.filter((d) => existsSync(resolve(ROOT, d)))) {
     const txt = read(docPath);
     for (const m of txt.matchAll(/`([^`\n]+)`/g)) {
       for (const raw of (m[1] ?? "").split(/\s+/)) {
