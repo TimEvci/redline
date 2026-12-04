@@ -2,6 +2,8 @@ import Foundation
 import PencilKit
 
 enum Handwriting {
+    static let maxLength = 500
+
     static func fill(_ plan: SendPlan, drawing: PKDrawing) async -> SendPlan {
         guard #available(iOS 27, *), plan.strokeIDs.count == drawing.strokes.count else { return plan }
         let recognizer = PKStrokeRecognizer(preferredLanguages: nil)
@@ -14,7 +16,7 @@ enum Handwriting {
             if !ids.isEmpty,
                let text = await recognizer.recognizedText(strokeIDs: ids)?.trimmingCharacters(in: .whitespacesAndNewlines),
                !text.isEmpty {
-                body.text = text
+                body.text = String(text.prefix(maxLength))
             }
             steps.append(body)
         }
