@@ -88,6 +88,7 @@ final class CanvasModel {
     @ObservationIgnored var onReplayTouch: (() -> Void)?
     @ObservationIgnored var onTapPage: (() -> Void)?
     @ObservationIgnored var onPencilTap: (() -> Void)?
+    @ObservationIgnored var onPencilSqueeze: (() -> Void)?
     @ObservationIgnored var picker: PKToolPicker?
     @ObservationIgnored var pen: PKToolPickerItem?
     @ObservationIgnored var eraser: PKToolPickerItem?
@@ -189,8 +190,12 @@ final class CanvasModel {
         picker.selectedToolItem = lastItem
     }
 
-    func runPreferredTapAction() {
-        switch UIPencilInteraction.preferredTapAction {
+    func runPreferredTapAction() { runPreferred(UIPencilInteraction.preferredTapAction) }
+
+    func runPreferredSqueezeAction() { runPreferred(UIPencilInteraction.preferredSqueezeAction) }
+
+    private func runPreferred(_ action: UIPencilPreferredAction) {
+        switch action {
         case .switchEraser: switchEraser()
         case .switchPrevious: switchPrevious()
         case .showColorPalette, .showInkAttributes, .showContextualPalette: setTools(!toolsVisible)
@@ -706,6 +711,11 @@ struct CanvasView: UIViewRepresentable {
 
         func pencilInteraction(_ interaction: UIPencilInteraction, didReceiveTap tap: UIPencilInteraction.Tap) {
             model.onPencilTap?()
+        }
+
+        func pencilInteraction(_ interaction: UIPencilInteraction, didReceiveSqueeze squeeze: UIPencilInteraction.Squeeze) {
+            guard squeeze.phase == .ended else { return }
+            model.onPencilSqueeze?()
         }
 
         @objc func tap(_ gesture: UITapGestureRecognizer) { model.onTapPage?() }

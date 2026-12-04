@@ -83,6 +83,7 @@ final class AppModel {
     let debugSample = UserDefaults.standard.bool(forKey: "RedlineDebugSample")
     let debugReplay = UserDefaults.standard.bool(forKey: "RedlineDebugReplay")
     let debugPencilTap = UserDefaults.standard.bool(forKey: "RedlineDebugPencilTap")
+    let debugPencilSqueeze = UserDefaults.standard.bool(forKey: "RedlineDebugPencilSqueeze")
     let debugHighlight = UserDefaults.standard.integer(forKey: "RedlineDebugHighlight")
     let debugAllPermissions = UserDefaults.standard.bool(forKey: "RedlineDebugAllPermissions")
     let debugDisclosure = UserDefaults.standard.bool(forKey: "RedlineDebugDisclosure")

@@ -244,10 +244,12 @@ struct ReviewView: View {
                 canvas.onReplayTouch = { [replay] in replay.stop() }
                 canvas.onTapPage = { [steps] in steps.selectedID = nil }
                 canvas.onPencilTap = { pencilTap() }
+                canvas.onPencilSqueeze = { pencilSqueeze() }
                 await loadImage()
                 #if DEBUG
                 debugVoice()
                 debugPencilTap()
+                debugPencilSqueeze()
                 await autoSend()
                 #endif
             }
@@ -653,6 +655,11 @@ struct ReviewView: View {
         if timelineAway { timelineAway = false }
     }
 
+    private func pencilSqueeze() {
+        guard !item.isDone, image != nil, !sending else { return }
+        canvas.runPreferredSqueezeAction()
+    }
+
     private func pencilTap() {
         guard !item.isDone, image != nil, !sending else { return }
         if pencilAction == .system || voice.phase == .unavailable {
@@ -912,6 +919,14 @@ struct ReviewView: View {
         case "listening":
             voice.debugShow(.listening, settled: "Make the header calmer and", volatile: "drop the second")
         default: break
+        }
+    }
+
+    private func debugPencilSqueeze() {
+        guard app.debugPencilSqueeze else { return }
+        Task {
+            try? await Task.sleep(for: .seconds(2))
+            pencilSqueeze()
         }
     }
 
