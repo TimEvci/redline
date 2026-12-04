@@ -441,6 +441,7 @@ enum InputMode {
     enum Control {
         case hand
         case tool
+        case penHold
     }
 
     static func config(mode: InputMode, pad: Bool, base: [NSNumber]) -> (drawingEnabled: Bool, panTouchTypes: [NSNumber]) {
@@ -451,8 +452,8 @@ enum InputMode {
 
     static func tap(mode: InputMode, control: Control) -> (mode: InputMode, opensPalette: Bool) {
         switch (mode, control) {
-        case (.draw, .hand): (.scroll, false)
-        case (.scroll, .hand): (.draw, false)
+        case (.draw, .hand), (.draw, .penHold): (.scroll, false)
+        case (.scroll, .hand), (.scroll, .penHold): (.draw, false)
         case (.draw, .tool): (.draw, true)
         case (.scroll, .tool): (.draw, false)
         }
@@ -473,6 +474,8 @@ enum InputMode {
         assert(tap(mode: .draw, control: .tool) == (.draw, true), "A tool tap in draw mode keeps its palette behaviour")
         assert(tap(mode: .draw, control: .hand).mode == .scroll, "The hand enters scroll mode")
         assert(tap(mode: .scroll, control: .hand).mode == .draw, "A second hand tap returns to draw")
+        assert(tap(mode: .draw, control: .penHold) == (.scroll, false), "A long press on the pen enters scroll mode without the palette")
+        assert(tap(mode: .scroll, control: .penHold) == (.draw, false), "A long press on the pen returns to draw without the palette")
         assert(UIImage(systemName: "hand.draw") != nil, "The hand.draw symbol exists")
     }
     #endif

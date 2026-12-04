@@ -27,6 +27,7 @@ struct ReviewView: View {
     @State private var voice = VoiceNotes()
     @State private var resay = VoiceNotes()
     @State private var resayingID: UUID?
+    @State private var penHeldAt: Date?
     @State private var resayFinishing = false
     @State private var stepToast: Toast?
     @State private var toastTask: Task<Void, Never>?
@@ -320,6 +321,10 @@ struct ReviewView: View {
                 .accessibilityAddTraits(!drawing ? .isSelected : [])
             }
             Button {
+                if let held = penHeldAt {
+                    penHeldAt = nil
+                    if Date.now.timeIntervalSince(held) < 2 { return }
+                }
                 let next = InputMode.tap(mode: canvas.inputMode, control: .tool)
                 canvas.setInputMode(next.mode)
                 guard next.opensPalette else {
@@ -335,6 +340,16 @@ struct ReviewView: View {
             .accessibilityLabel("Pen")
             .accessibilityHint(drawing && canvas.activeTool == .pen ? "Tap again for the palette" : "")
             .accessibilityAddTraits(drawing && canvas.activeTool == .pen ? .isSelected : [])
+            .simultaneousGesture(LongPressGesture(minimumDuration: 0.5).onEnded { _ in
+                guard canScrollWithPencil, enabled else { return }
+                penHeldAt = .now
+                togglePencilScroll()
+            })
+            .accessibilityActions {
+                if canScrollWithPencil {
+                    Button(drawing ? "Scroll with Pencil" : "Draw with Pencil") { togglePencilScroll() }
+                }
+            }
             if m.landscape {
                 toolButton("highlighter", active: drawing && canvas.activeTool == .highlighter, label: "Highlighter") {
                     let wasDrawing = canvas.inputMode == .draw
@@ -369,6 +384,11 @@ struct ReviewView: View {
 
     private var canScrollWithPencil: Bool {
         item.isDocument && UIDevice.current.userInterfaceIdiom == .pad
+    }
+
+    private func togglePencilScroll() {
+        Haptics.selection()
+        canvas.setInputMode(InputMode.tap(mode: canvas.inputMode, control: .penHold).mode)
     }
 
     private func toolGlyph(_ symbol: String, active: Bool, tint: Color? = nil) -> some View {
