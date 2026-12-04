@@ -27,7 +27,7 @@ enum Theme {
     static let textSecondaryUI = adaptive(0x6A665C, 0xA39E92)
     static let textTertiaryUI = adaptive(0x6A665C, 0xA39E92)
     static let accentUI = adaptive(0xD7322A, 0xEC4A3F)
-    static let accentInkUI = adaptive(0xC42B24, 0xEC4A3F)
+    static let accentInkUI = adaptive(0xC42B24, 0xF0675D)
     static let accentFillUI = adaptive(0xD7322A, 0xD7322A)
     static let onAccentUI = adaptive(0xFFFFFF, 0xFFFFFF)
     static let voiceOutlineUI = adaptive(0x8A8478, 0x7A7569)
