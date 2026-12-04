@@ -14,7 +14,7 @@ enum ScannerSupport {
         if UserDefaults.standard.bool(forKey: "RedlineDebugForceScanButton") { return true }
         #endif
         guard DataScannerViewController.isSupported else { return false }
-        // isAvailable is false when access is denied, but the sheet must still explain how to fix it.
+        // Why: isAvailable is false when access is denied, but the sheet must still explain how to fix it.
         return DataScannerViewController.isAvailable || cameraDenied
     }
 }

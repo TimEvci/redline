@@ -76,9 +76,11 @@ All paths work behind any prefix.
 | `GET /api/health` | Health check. Returns name, version and push state. |
 | `GET /api/items?status=pending\|done` | List items, newest first. |
 | `POST /api/items` | Create an item: title, note, base64 image, optional URL and elements. |
+| `GET /api/facets` | Projects and agents with their pending and total counts. |
 | `GET /api/items/:id` | One item. |
 | `DELETE /api/items/:id` | Delete an item. |
 | `GET /api/items/:id/image` | The original image. |
+| `GET /api/items/:id/thumb?w=480` | Resized thumbnail of the original image (width bucketed from `w`). |
 | `GET /api/items/:id/elements` | The element map from the capture. |
 | `POST /api/items/:id/review` | Send strokes, the annotated PNG, and optionally ordered `steps` (`strokeIds`, `speech`, optional `text`: recognised handwriting, cut to 500 characters, returned as `handwriting` on the mark). A step with no `strokeIds` must have `speech`; it becomes a `voice` mark with `bbox: null`. Older apps may send loose `notes`, which land in `unplacedSpeech`. Returns the marks, each with a `step` number. One review per item. |
 | `GET /api/items/:id/annotated` | The annotated PNG. |
