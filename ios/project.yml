@@ -10,7 +10,9 @@ targets:
   Redline:
     type: application
     platform: iOS
-    sources: [Redline]
+    sources: [Redline, Shared]
+    dependencies:
+      - target: RedlineNotifications
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.tevci.redline
@@ -58,6 +60,29 @@ targets:
           - UIInterfaceOrientationPortraitUpsideDown
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
+  RedlineNotifications:
+    type: app-extension
+    platform: iOS
+    sources: [NotificationService, Shared]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.tevci.redline.notifications
+        CODE_SIGN_STYLE: Automatic
+        CODE_SIGN_ENTITLEMENTS: NotificationService/NotificationService.entitlements
+        TARGETED_DEVICE_FAMILY: "2"
+        SWIFT_VERSION: "6.0"
+        GENERATE_INFOPLIST_FILE: NO
+        INFOPLIST_FILE: NotificationService/Info.plist
+        PRODUCT_NAME: RedlineNotifications
+    info:
+      path: NotificationService/Info.plist
+      properties:
+        CFBundleDisplayName: Redline
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.usernotifications.service
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).NotificationService
 schemes:
   Redline:
     build:

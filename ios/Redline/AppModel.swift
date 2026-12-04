@@ -22,6 +22,7 @@ final class AppModel {
     var serverURL: String {
         didSet {
             UserDefaults.standard.set(serverURL, forKey: Self.urlKey)
+            SharedConfig.publishServerURL(serverURL)
             if oldValue != serverURL, !oldValue.isEmpty, let token = deviceToken {
                 let old = Api(base: oldValue)
                 Task { try? await old.unregisterDevice(token: token) }
@@ -142,6 +143,7 @@ final class AppModel {
         #endif
         let stored = defaults.string(forKey: Self.urlKey) ?? ""
         serverURL = stored
+        SharedConfig.publishServerURL(stored)
         onboarding = stored.isEmpty
         #if DEBUG
         if defaults.integer(forKey: "RedlineDebugOnboardingPage") > 0 || defaults.bool(forKey: "RedlineDebugSample") {

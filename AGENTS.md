@@ -30,4 +30,5 @@ Run `bun run check`. It runs typecheck, lint and tests. All three must pass.
 - `push.ts` sends APNs alerts when an item is created. It turns on when `REDLINE_APNS_KEY_PATH`, `REDLINE_APNS_KEY_ID` and `REDLINE_APNS_TEAM_ID` are set. `REDLINE_APNS_TOPIC` defaults to `dev.tevci.redline`.
 - Devices live in `<home>/devices.json` (`POST /api/devices`, `DELETE /api/devices/:token`). APNs answers 410 or `BadDeviceToken` remove the device.
 - `redline push-test [--title T]` sends a test push to every registered device.
+- The `RedlineNotifications` service extension attaches the item thumbnail to the push. The app shares the server URL with it through the App Group `group.dev.tevci.redline`.
 - `REDLINE_APNS_HOST` points the client at a fake server in tests only.
