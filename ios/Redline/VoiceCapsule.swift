@@ -2,6 +2,7 @@ import SwiftUI
 
 struct VoiceCapsule: View {
     let notes: VoiceNotes
+    var maxWordsWidth: CGFloat = 360
     let action: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var speaking = false
@@ -45,7 +46,7 @@ struct VoiceCapsule: View {
         HStack(spacing: Space.s12) {
             wave
             words
-                .frame(maxWidth: 360, alignment: .leading)
+                .frame(maxWidth: maxWordsWidth, alignment: .leading)
             Image(systemName: "stop.fill")
                 .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(Theme.onAccent)

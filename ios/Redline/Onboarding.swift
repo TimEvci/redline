@@ -68,7 +68,9 @@ struct OnboardingView: View {
         .background(Theme.bg.ignoresSafeArea())
         .overlay {
             GeometryReader { geo in
-                MarginLines(x: OnboardingChrome.marginX(geo.size), double: geo.size.width >= 500, top: WindowInsets.merged(with: geo.safeAreaInsets).top)
+                let safe = WindowInsets.merged(with: geo.safeAreaInsets)
+                let full = CGSize(width: geo.size.width + safe.leading + safe.trailing, height: geo.size.height + safe.top + safe.bottom)
+                MarginLines(x: OnboardingChrome.marginX(full) + safe.leading, double: full.width >= 500, top: safe.top)
                     .ignoresSafeArea()
             }
         }
@@ -127,7 +129,7 @@ private struct OnboardingChrome: View {
                 .opacity(step == .welcome ? 0 : 1)
                 .disabled(step == .welcome)
                 .accessibilityHidden(step == .welcome)
-                .padding(.leading, Self.marginX(geo.size) + (geo.size.width < 500 ? Space.s12 : Space.s20) - geo.safeAreaInsets.leading)
+                .padding(.leading, Self.marginX(geo.size) + (geo.size.width < 500 ? Space.s12 : Space.s20))
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
         }

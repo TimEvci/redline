@@ -7,10 +7,10 @@ struct PadMetrics: Equatable {
 
     var landscape: Bool { size.width > size.height }
     var phone: Bool { size.width < 500 }
-    var marginX: CGFloat { landscape ? 44 : 28 }
-    var railX: CGFloat { marginX + 1 }
+    var marginX: CGFloat { (phone ? 16 : (landscape ? 44 : 28)) + safe.leading }
+    var railX: CGFloat { marginX + (phone ? 0 : 1) }
     var railDiameter: CGFloat { landscape ? 30 : 26 }
-    var contentLeft: CGFloat { (landscape ? 92 : 52) + safe.leading }
+    var contentLeft: CGFloat { (phone ? 36 : (landscape ? 92 : 52)) + safe.leading }
     var contentRight: CGFloat { (landscape ? 81 : 16) + safe.trailing }
     var pageInset: UIEdgeInsets {
         UIEdgeInsets(
@@ -24,11 +24,20 @@ struct PadMetrics: Equatable {
     var railBottom: CGFloat { size.height - pageInset.bottom - 15 }
     var timelineRight: CGFloat { (landscape ? 81 : 72) + safe.trailing }
     var cardWidth: CGFloat { 330 }
-    var clipLeft: CGFloat { railX + railDiameter / 2 + 4 + safe.leading }
+    var clipLeft: CGFloat { railX + railDiameter / 2 + 4 }
     var clipTop: CGFloat { pageInset.top - 6 }
     var clipBottom: CGFloat { 66 + safe.bottom }
     var chromeRight: CGFloat { (landscape ? 22 : 16) + safe.trailing }
 
+    #if DEBUG
+    static func verify() {
+        let phone = PadMetrics(size: CGSize(width: 375, height: 812), safe: EdgeInsets(top: 47, leading: 0, bottom: 34, trailing: 0))
+        assert(phone.phone && phone.marginX == 16 && phone.contentLeft >= phone.clipLeft, "Compact layout uses a 16 pt margin and stays clear of the rail")
+        let notch = PadMetrics(size: CGSize(width: 844, height: 390), safe: EdgeInsets(top: 0, leading: 59, bottom: 21, trailing: 59))
+        assert(notch.marginX == 44 + 59 && notch.railX > 59 && notch.clipLeft == notch.railX + notch.railDiameter / 2 + 4, "Landscape notch keeps margin and rail clear of leading safe area")
+        assert(notch.contentLeft > notch.clipLeft, "Page content starts right of the clip edge")
+    }
+    #endif
 }
 
 struct RailStep: Equatable {

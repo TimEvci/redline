@@ -93,7 +93,7 @@ struct ReviewView: View {
                 Theme.bg
                 content(m)
                     .animation(.easeOut(duration: 0.2), value: image == nil)
-                MarginLines(x: m.marginX, double: true, top: m.safe.top)
+                MarginLines(x: m.marginX, double: !m.phone, top: m.safe.top)
                 MarginRail(
                     steps: steps.steps,
                     plan: plan,
@@ -505,12 +505,13 @@ struct ReviewView: View {
             }
             if replay.mode == .off, showPill {
                 let talking = voiceActive
-                VoiceCapsule(notes: activeVoice) { tapPill() }
+                let wordsMax = min(360, max(120, m.size.width - m.clipLeft - m.safe.trailing - 124))
+                VoiceCapsule(notes: activeVoice, maxWordsWidth: wordsMax) { tapPill() }
                     .disabled(sending)
                     .transition(.opacity)
                     .frame(maxWidth: .infinity, alignment: talking ? .center : .trailing)
-                    .padding(.leading, talking ? m.clipLeft : 0)
-                    .padding(.trailing, talking ? 0 : m.chromeRight)
+                    .padding(.leading, talking ? m.clipLeft + Space.s12 : 0)
+                    .padding(.trailing, talking ? m.safe.trailing + Space.s12 : m.chromeRight)
                     .padding(.bottom, (m.landscape && !talking ? 76 : 18) + m.safe.bottom)
                     .animation(reduceMotion ? nil : .snappy(duration: 0.25), value: talking)
             }

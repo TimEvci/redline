@@ -111,7 +111,7 @@ struct AskDetail: View {
             }
         }
         .padding(Space.s20)
-        .frame(width: 380, alignment: .leading)
+        .frame(minWidth: 260, idealWidth: 360, maxWidth: 380, alignment: .leading)
         .presentationBackground(Theme.surface)
     }
 }

@@ -6,7 +6,7 @@ struct GalleryMetrics {
 
     var phone: Bool { size.width < 500 }
     var landscape: Bool { size.width > size.height && !phone }
-    var marginX: CGFloat { phone ? 16 : (landscape ? 44 : 28) }
+    var marginX: CGFloat { (phone ? 16 : (landscape ? 44 : 28)) + safe.leading }
     var left: CGFloat { (phone ? 36 : (landscape ? 92 : 52)) + safe.leading }
     var right: CGFloat { (phone ? 16 : (landscape ? 40 : 24)) + safe.trailing }
     var waitingColumns: Int { phone ? 1 : (landscape ? 3 : 2) }
