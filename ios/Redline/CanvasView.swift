@@ -1077,7 +1077,9 @@ struct CanvasView: UIViewRepresentable {
         }
 
         func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
-            false
+            if (g === tapGesture && other === doubleTapGesture) || (g === doubleTapGesture && other === tapGesture) { return false }
+            if (g === tapGesture || other === tapGesture), (g === model.canvas.drawingGestureRecognizer || other === model.canvas.drawingGestureRecognizer) { return false }
+            return true
         }
 
         @objc func doubleTap(_ gesture: UITapGestureRecognizer) {

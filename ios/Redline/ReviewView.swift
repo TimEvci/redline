@@ -29,6 +29,7 @@ struct ReviewView: View {
     @State private var resayingID: UUID?
     @State private var penHoldTriggered = false
     @State private var suppressPenTap = false
+    @State private var penSuppressTask: Task<Void, Never>?
     @State private var resayFinishing = false
     @State private var stepToast: Toast?
     @State private var toastTask: Task<Void, Never>?
@@ -206,6 +207,7 @@ struct ReviewView: View {
                 replay.stop()
                 toastTask?.cancel()
                 returnTask?.cancel()
+                penSuppressTask?.cancel()
                 Task {
                     await saveDraft()
                     voice.discard()
@@ -218,7 +220,7 @@ struct ReviewView: View {
         observed
             .toolbar(.hidden, for: .navigationBar)
             .navigationBarBackButtonHidden(true)
-            .background(SwipeBackEnabler(active: reduceMotion && demo == nil, canPop: !canvas.zoom.isOffFit))
+            .background(SwipeBackEnabler(active: demo == nil, canPop: !canvas.zoom.isOffFit))
             .alert(
                 "This review was deleted",
                 isPresented: $sendGone
@@ -339,6 +341,8 @@ struct ReviewView: View {
             Button {
                 if suppressPenTap {
                     suppressPenTap = false
+                    penSuppressTask?.cancel()
+                    penSuppressTask = nil
                     return
                 }
                 let next = InputMode.tap(mode: canvas.inputMode, control: .tool)
@@ -363,13 +367,22 @@ struct ReviewView: View {
                         guard canScrollWithPencil, enabled, !penHoldTriggered else { return }
                         if case .second(true, _) = value {
                             penHoldTriggered = true
+                            penSuppressTask?.cancel()
+                            penSuppressTask = nil
                             suppressPenTap = true
                             togglePencilScroll()
                         }
                     }
                     .onEnded { _ in
                         penHoldTriggered = false
-                        DispatchQueue.main.async { suppressPenTap = false }
+                        guard suppressPenTap else { return }
+                        penSuppressTask?.cancel()
+                        penSuppressTask = Task {
+                            try? await Task.sleep(for: .milliseconds(250))
+                            guard !Task.isCancelled else { return }
+                            suppressPenTap = false
+                            penSuppressTask = nil
+                        }
                     }
             )
             .accessibilityActions {
