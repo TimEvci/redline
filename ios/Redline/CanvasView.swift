@@ -76,6 +76,8 @@ final class CanvasModel {
     private(set) var railY: [UUID: CGFloat] = [:]
     private(set) var railLocked = false
     private(set) var activeTool = ToolKind.pen
+    private(set) var inputMode = InputMode.draw
+    @ObservationIgnored var basePanTouchTypes: [NSNumber] = []
     @ObservationIgnored weak var pageView: UIView?
     @ObservationIgnored private var latestMarks: [(id: UUID, number: Int, rect: CGRect)] = []
     @ObservationIgnored private var settledRects: [UUID: CGRect] = [:]
@@ -137,6 +139,15 @@ final class CanvasModel {
         if visible { canvas.becomeFirstResponder() }
         picker.setVisible(visible, forFirstResponder: canvas)
         toolsDidChange(visible)
+    }
+
+    func setInputMode(_ mode: InputMode) {
+        guard inputMode != mode else { return }
+        if mode == .scroll, toolsVisible { setTools(false) }
+        inputMode = mode
+        let config = InputMode.config(mode: mode, pad: UIDevice.current.userInterfaceIdiom == .pad, base: basePanTouchTypes)
+        canvas.drawingGestureRecognizer.isEnabled = config.drawingEnabled
+        zoom.scroll?.panGestureRecognizer.allowedTouchTypes = config.panTouchTypes
     }
 
     func toolsDidChange(_ visible: Bool) {
@@ -331,6 +342,50 @@ final class CanvasModel {
 
 enum ToolKind {
     case pen, highlighter, eraser, other
+}
+
+enum InputMode {
+    case draw
+    case scroll
+
+    enum Control {
+        case hand
+        case tool
+    }
+
+    static func config(mode: InputMode, pad: Bool, base: [NSNumber]) -> (drawingEnabled: Bool, panTouchTypes: [NSNumber]) {
+        let pencil = NSNumber(value: UITouch.TouchType.pencil.rawValue)
+        guard pad, mode == .scroll else { return (true, base) }
+        return (false, base.contains(pencil) ? base : base + [pencil])
+    }
+
+    static func tap(mode: InputMode, control: Control) -> (mode: InputMode, opensPalette: Bool) {
+        switch (mode, control) {
+        case (.draw, .hand): (.scroll, false)
+        case (.scroll, .hand): (.draw, false)
+        case (.draw, .tool): (.draw, true)
+        case (.scroll, .tool): (.draw, false)
+        }
+    }
+
+    #if DEBUG
+    static func verify() {
+        let direct = NSNumber(value: UITouch.TouchType.direct.rawValue)
+        let pencil = NSNumber(value: UITouch.TouchType.pencil.rawValue)
+        let scroll = config(mode: .scroll, pad: true, base: [direct])
+        assert(!scroll.drawingEnabled && scroll.panTouchTypes.contains(pencil) && scroll.panTouchTypes.contains(direct), "Scroll mode: Pencil pans, drawing is off")
+        let draw = config(mode: .draw, pad: true, base: [direct])
+        assert(draw.drawingEnabled && !draw.panTouchTypes.contains(pencil) && draw.panTouchTypes == [direct], "Draw mode: drawing is on, Pencil does not pan")
+        let phone = config(mode: .scroll, pad: false, base: [direct])
+        assert(phone.drawingEnabled && !phone.panTouchTypes.contains(pencil), "Scroll mode does nothing off iPad")
+        let pen = tap(mode: .scroll, control: .tool)
+        assert(pen.mode == .draw && !pen.opensPalette, "A tool tap in scroll mode only returns to draw")
+        assert(tap(mode: .draw, control: .tool) == (.draw, true), "A tool tap in draw mode keeps its palette behaviour")
+        assert(tap(mode: .draw, control: .hand).mode == .scroll, "The hand enters scroll mode")
+        assert(tap(mode: .scroll, control: .hand).mode == .draw, "A second hand tap returns to draw")
+        assert(UIImage(systemName: "hand.draw") != nil, "The hand.draw symbol exists")
+    }
+    #endif
 }
 
 final class TiledPageLayer: CATiledLayer {
@@ -653,6 +708,7 @@ struct CanvasView: UIViewRepresentable {
         scroll.contentSize = content
         context.coordinator.container = container
         context.coordinator.scroll = scroll
+        model.basePanTouchTypes = scroll.panGestureRecognizer.allowedTouchTypes
         context.coordinator.document = document
         context.coordinator.pages = pages
         model.zoom.scroll = scroll
