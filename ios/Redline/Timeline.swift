@@ -1,9 +1,39 @@
 import SwiftUI
 
 struct ResayControl {
+    enum Voice: Equatable {
+        case add
+        case again
+        case stop
+        case waiting
+    }
+
     let active: UUID?
+    let recording: Bool
     let busy: Bool
     let start: (UUID) -> Void
+
+    func voice(for id: UUID, hasWords: Bool) -> Voice {
+        if active == id || (active == nil && recording) { return .stop }
+        if busy { return .waiting }
+        return hasWords ? .again : .add
+    }
+
+    #if DEBUG
+    static func verify() {
+        let a = UUID()
+        let b = UUID()
+        func control(active: UUID? = nil, recording: Bool = false, busy: Bool = false) -> ResayControl {
+            ResayControl(active: active, recording: recording, busy: busy, start: { _ in })
+        }
+        assert(control().voice(for: a, hasWords: false) == .add, "Idle step without words adds voice")
+        assert(control().voice(for: a, hasWords: true) == .again, "Idle step with words says again")
+        assert(control(recording: true, busy: true).voice(for: a, hasWords: true) == .stop, "Recording shows Stop on any open card")
+        assert(control(active: a, busy: true).voice(for: a, hasWords: true) == .stop, "The step being re-said shows Stop")
+        assert(control(active: a, busy: true).voice(for: b, hasWords: true) == .waiting, "Another step waits while one is re-said")
+        assert(control(busy: true).voice(for: a, hasWords: false) == .waiting, "A starting recorder waits")
+    }
+    #endif
 }
 
 struct TimelineView: View {

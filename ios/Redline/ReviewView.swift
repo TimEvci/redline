@@ -157,6 +157,9 @@ struct ReviewView: View {
                     scheduleTimelineReturn()
                 }
             }
+            .onChange(of: voiceActive) { _, active in
+                if active { canvas.setTools(false) }
+            }
             .onChange(of: canvas.isDrawing) { _, drawing in
                 if drawing {
                     sendTimelineAway()
@@ -594,7 +597,8 @@ struct ReviewView: View {
 
     private var resayControl: ResayControl? {
         guard voice.phase != .unavailable else { return nil }
-        return ResayControl(active: resayingID, busy: voice.phase != .idle || resayingID != nil, start: toggleResay)
+        let recording = voice.phase == .preparing || voice.phase == .listening
+        return ResayControl(active: resayingID, recording: recording, busy: voice.phase != .idle || resayingID != nil, start: toggleResay)
     }
 
     private static func openableLink(_ raw: String) -> URL? {
@@ -846,6 +850,8 @@ struct ReviewView: View {
     private func toggleResay(_ id: UUID) {
         if resayingID == id {
             Task { await finishResay(id) }
+        } else if resayingID == nil, voice.phase == .preparing || voice.phase == .listening {
+            tapPill()
         } else if resayingID == nil, voice.phase == .idle {
             replay.stop()
             canvas.setTools(false)
