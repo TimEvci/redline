@@ -27,7 +27,9 @@ struct ReviewView: View {
     @State private var voice = VoiceNotes()
     @State private var resay = VoiceNotes()
     @State private var resayingID: UUID?
-    @State private var penHeldAt: Date?
+    @State private var penHoldTriggered = false
+    @State private var suppressPenTap = false
+    @State private var penSuppressTask: Task<Void, Never>?
     @State private var resayFinishing = false
     @State private var stepToast: Toast?
     @State private var toastTask: Task<Void, Never>?
@@ -35,13 +37,16 @@ struct ReviewView: View {
     @State private var timelineAway = false
     @State private var returnTask: Task<Void, Never>?
     @State private var pencilAnnounce = false
-    @State private var cardSize: CGSize = .zero
+    @State private var measuredCardID: UUID?
+    @State private var measuredCardWidth: CGFloat = 0
+    @State private var zoomedStepID: UUID?
     @State private var cardAnchor: CGFloat = 23
     @State private var phoneLayout = false
     @State private var hintShown = false
     @State private var stepsStale = false
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var colorScheme
 
     init(item: Item, demo: Demo? = nil) {
         self.item = item
@@ -91,7 +96,7 @@ struct ReviewView: View {
                 Theme.bg
                 content(m)
                     .animation(.easeOut(duration: 0.2), value: image == nil)
-                MarginLines(x: m.marginX, double: true, top: m.safe.top)
+                MarginLines(x: m.marginX, double: !m.phone, top: m.safe.top)
                 MarginRail(
                     steps: steps.steps,
                     plan: plan,
@@ -106,6 +111,7 @@ struct ReviewView: View {
                 chrome(m)
                 bottomLayer(m)
                 stepCard(m, positions: plan.positions)
+                    .animation(.easeOut(duration: 0.18), value: steps.selectedID)
                 pageLayer(m)
                 toastLayer(m)
                 guideLayer(m)
@@ -119,7 +125,6 @@ struct ReviewView: View {
         .animation(.easeOut(duration: 0.2), value: canvas.zoom.isOffFit)
         .animation(.easeOut(duration: 0.2), value: replay.caption)
         .animation(.easeOut(duration: 0.2), value: showPill)
-        .animation(.easeOut(duration: 0.18), value: steps.selectedID)
     }
 
     private var observed: some View {
@@ -135,8 +140,16 @@ struct ReviewView: View {
                 }
             }
             .onChange(of: steps.revision) { syncMarks() }
-            .onChange(of: steps.selectedID) { applyHighlight() }
-            .onChange(of: cardSize.width) { applyHighlight() }
+            .onChange(of: steps.selectedID) {
+                canvas.setHasSelection(steps.selectedID != nil)
+                if steps.selectedID != measuredCardID {
+                    measuredCardID = nil
+                    measuredCardWidth = 0
+                }
+                if steps.selectedID != zoomedStepID { zoomedStepID = nil }
+                applyHighlight()
+            }
+            .onChange(of: measuredCardWidth) { applyHighlight() }
             .onChange(of: replay.currentStepID) { _, id in
                 guard replay.mode == .playing, let id, let rect = steps.steps.first(where: { $0.id == id })?.rect else { return }
                 canvas.zoom.follow(rect, maxFactor: 2.5, animated: !reduceMotion)
@@ -194,6 +207,7 @@ struct ReviewView: View {
                 replay.stop()
                 toastTask?.cancel()
                 returnTask?.cancel()
+                penSuppressTask?.cancel()
                 Task {
                     await saveDraft()
                     voice.discard()
@@ -206,7 +220,7 @@ struct ReviewView: View {
         observed
             .toolbar(.hidden, for: .navigationBar)
             .navigationBarBackButtonHidden(true)
-            .background(SwipeBackEnabler())
+            .background(SwipeBackEnabler(active: demo == nil, canPop: !canvas.zoom.isOffFit))
             .alert(
                 "This review was deleted",
                 isPresented: $sendGone
@@ -313,20 +327,23 @@ struct ReviewView: View {
         return HStack(spacing: -4) {
             if canScrollWithPencil {
                 Button {
+                    Haptics.selection()
                     canvas.setInputMode(InputMode.tap(mode: canvas.inputMode, control: .hand).mode)
                 } label: {
                     toolGlyph("hand.draw", active: !drawing)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(ChromePressStyle())
                 .disabled(!enabled)
                 .accessibilityLabel("Scroll with Pencil")
                 .accessibilityHint("Pencil scrolls the page and does not draw")
                 .accessibilityAddTraits(!drawing ? .isSelected : [])
             }
             Button {
-                if let held = penHeldAt {
-                    penHeldAt = nil
-                    if Date.now.timeIntervalSince(held) < 2 { return }
+                if suppressPenTap {
+                    suppressPenTap = false
+                    penSuppressTask?.cancel()
+                    penSuppressTask = nil
+                    return
                 }
                 let next = InputMode.tap(mode: canvas.inputMode, control: .tool)
                 canvas.setInputMode(next.mode)
@@ -343,11 +360,31 @@ struct ReviewView: View {
             .accessibilityLabel("Pen")
             .accessibilityHint(drawing && canvas.activeTool == .pen ? "Tap again for the palette" : "")
             .accessibilityAddTraits(drawing && canvas.activeTool == .pen ? .isSelected : [])
-            .simultaneousGesture(LongPressGesture(minimumDuration: 0.5).onEnded { _ in
-                guard canScrollWithPencil, enabled else { return }
-                penHeldAt = .now
-                togglePencilScroll()
-            })
+            .simultaneousGesture(
+                LongPressGesture(minimumDuration: 0.5)
+                    .sequenced(before: DragGesture(minimumDistance: 0))
+                    .onChanged { value in
+                        guard canScrollWithPencil, enabled, !penHoldTriggered else { return }
+                        if case .second(true, _) = value {
+                            penHoldTriggered = true
+                            penSuppressTask?.cancel()
+                            penSuppressTask = nil
+                            suppressPenTap = true
+                            togglePencilScroll()
+                        }
+                    }
+                    .onEnded { _ in
+                        penHoldTriggered = false
+                        guard suppressPenTap else { return }
+                        penSuppressTask?.cancel()
+                        penSuppressTask = Task {
+                            try? await Task.sleep(for: .milliseconds(250))
+                            guard !Task.isCancelled else { return }
+                            suppressPenTap = false
+                            penSuppressTask = nil
+                        }
+                    }
+            )
             .accessibilityActions {
                 if canScrollWithPencil {
                     Button(drawing ? "Scroll with Pencil" : "Draw with Pencil") { togglePencilScroll() }
@@ -414,30 +451,32 @@ struct ReviewView: View {
     }
 
     private func sendButton(glyph: Bool) -> some View {
-        Button { Task { await send() } } label: {
+        let ready = !steps.steps.isEmpty && image != nil
+        let ink = ready ? Theme.onAccent : Theme.textSecondary
+        return Button { Task { await send() } } label: {
             HStack(spacing: Space.s8) {
                 if glyph {
                     LoopGlyph()
-                        .stroke(Theme.onAccent, style: StrokeStyle(lineWidth: 1.7, lineCap: .round, lineJoin: .round))
+                        .stroke(ink, style: StrokeStyle(lineWidth: 1.7, lineCap: .round, lineJoin: .round))
                         .frame(width: 22, height: 16)
                 }
                 Text("Send").padFont(.cardTitle, points: 14)
             }
-            .foregroundStyle(Theme.onAccent)
+            .foregroundStyle(ink)
             .opacity(sending ? 0 : 1)
             .overlay { if sending { ProgressView().controlSize(.small).tint(Theme.onAccent) } }
             .padding(.leading, glyph ? 10 : Space.s12)
             .padding(.trailing, Space.s12)
             .frame(height: 36)
-            .background(Theme.accentFill, in: Capsule())
+            .background(ready ? Theme.accentFill : Theme.surfaceSunken, in: Capsule())
+            .overlay(Capsule().strokeBorder(ready ? .clear : Theme.separator, lineWidth: Line.border))
             .frame(height: 44)
             .contentShape(Rectangle())
             .animation(.easeOut(duration: 0.2), value: sending)
+            .animation(.easeOut(duration: 0.2), value: ready)
         }
         .buttonStyle(ChromePressStyle())
-        .opacity(steps.steps.isEmpty || image == nil ? 0.4 : 1)
-        .animation(.easeOut(duration: 0.2), value: steps.steps.isEmpty || image == nil)
-        .disabled(steps.steps.isEmpty || image == nil || sending || sent)
+        .disabled(!ready || sending || sent)
         .accessibilityLabel(sending ? "Sending" : "Send")
         .accessibilityHint(steps.steps.isEmpty ? "Draw or speak first" : "")
     }
@@ -486,6 +525,7 @@ struct ReviewView: View {
                         .frame(height: 44)
                         .contentShape(Rectangle())
                         .onTapGesture { bringTimelineBack() }
+                        .padding(.bottom, m.safe.bottom)
                         .accessibilityElement()
                         .accessibilityLabel("Show timeline")
                         .accessibilityAddTraits(.isButton)
@@ -494,14 +534,24 @@ struct ReviewView: View {
             }
             if replay.mode == .off, showPill {
                 let talking = voiceActive
-                VoiceCapsule(notes: activeVoice) { tapPill() }
+                let wordsMax = min(360, max(120, m.size.width - m.clipLeft - m.safe.trailing - 124))
+                let capsule = VoiceCapsule(notes: activeVoice, maxWordsWidth: wordsMax) { tapPill() }
                     .disabled(sending)
-                    .transition(.opacity)
                     .frame(maxWidth: .infinity, alignment: talking ? .center : .trailing)
-                    .padding(.leading, talking ? m.clipLeft : 0)
-                    .padding(.trailing, talking ? 0 : m.chromeRight)
+                    .padding(.leading, talking ? m.clipLeft + Space.s12 : 0)
+                    .padding(.trailing, talking ? m.safe.trailing + Space.s12 : m.chromeRight)
                     .padding(.bottom, (m.landscape && !talking ? 76 : 18) + m.safe.bottom)
-                    .animation(reduceMotion ? nil : .snappy(duration: 0.25), value: talking)
+                ZStack {
+                    if reduceMotion {
+                        capsule
+                            .id(talking)
+                            .transition(.opacity)
+                    } else {
+                        capsule
+                    }
+                }
+                .transition(.opacity)
+                .animation(reduceMotion ? .easeOut(duration: 0.15) : .snappy(duration: 0.25), value: talking)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -509,40 +559,49 @@ struct ReviewView: View {
 
     @ViewBuilder
     private func stepCard(_ m: PadMetrics, positions: [UUID: CGFloat]) -> some View {
-        if replay.mode == .off, let id = steps.selectedID, let step = steps.steps.first(where: { $0.id == id }) {
-            let time = steps.timeline?.replayTime(ofStep: id) ?? 0
-            let card = StepCard(
-                step: step,
-                time: time,
-                editable: !item.isDone,
-                width: m.phone ? max(200, m.size.width - m.contentLeft - 16 - m.safe.trailing) : m.cardWidth,
-                maxHeight: m.size.height * 0.4,
-                resay: resayControl,
-                onDelete: { deleteStep(id) },
-                onHeader: { cardAnchor = StepCard.anchor(header: $0) }
-            )
-            .onGeometryChange(for: CGSize.self) { $0.size } action: { cardSize = $0 }
-            .transition(reduceMotion ? .opacity : .opacity.combined(with: .offset(x: -6)))
-            if m.phone {
-                card
-                    .padding(.leading, m.contentLeft)
-                    .padding(.bottom, 64 + m.safe.bottom)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
-            } else {
-                let y = positions[id] ?? m.railTop
-                if y - cardAnchor + cardSize.height > m.size.height - 88 - m.safe.bottom {
+        ZStack(alignment: .topLeading) {
+            if replay.mode == .off, let id = steps.selectedID, let step = steps.steps.first(where: { $0.id == id }) {
+                let time = steps.timeline?.replayTime(ofStep: id) ?? 0
+                let card = StepCard(
+                    step: step,
+                    time: time,
+                    editable: !item.isDone,
+                    width: m.phone ? max(200, m.size.width - m.contentLeft - 16 - m.safe.trailing) : m.cardWidth,
+                    maxHeight: m.size.height * 0.4,
+                    resay: resayControl,
+                    onDelete: { deleteStep(id) },
+                    onHeader: { cardAnchor = StepCard.anchor(header: $0) }
+                )
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
+                    guard steps.selectedID == id else { return }
+                    measuredCardID = id
+                    if abs(measuredCardWidth - width) > 0.5 { measuredCardWidth = width }
+                }
+                let transition: AnyTransition = reduceMotion ? .opacity : .opacity.combined(with: .offset(x: -6))
+                if m.phone {
                     card
                         .padding(.leading, m.contentLeft)
-                        .padding(.bottom, m.size.height - (y + cardAnchor))
+                        .padding(.bottom, 64 + m.safe.bottom)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+                        .id(id)
+                        .transition(transition)
                 } else {
-                    card
-                        .padding(.leading, m.contentLeft)
-                        .padding(.top, y - cardAnchor)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    StepCardPlacement(
+                        y: positions[id] ?? m.railTop,
+                        anchor: cardAnchor,
+                        leading: m.contentLeft,
+                        topLimit: m.clipTop,
+                        bottomLimit: m.size.height - 88 - m.safe.bottom
+                    ) {
+                        card
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .id(id)
+                    .transition(transition)
                 }
             }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private var guideStage: TryItGuide.Stage? {
@@ -660,9 +719,9 @@ struct ReviewView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
             let document = item.isDocument
-            SkeletonBlock(radius: 2, fill: Theme.paper)
-                .aspectRatio(document ? DocumentSheet.width / DocumentSheet.height : max(0.2, 1.4 * item.imageSize.w / max(1, item.imageSize.h)), contentMode: .fit)
-                .shadow(color: Theme.shadow.opacity(document ? 0 : 0.16), radius: 22, y: 18)
+            SkeletonBlock(radius: Radius.block, fill: Theme.surfaceSunken)
+                .aspectRatio(document ? DocumentSheet.width / DocumentSheet.height : max(0.2, item.imageSize.w / max(1, item.imageSize.h)), contentMode: .fit)
+                .shadow(color: Theme.shadow.opacity(document ? 0 : Double(Theme.pageLiftOpacity(dark: colorScheme == .dark))), radius: 22, y: 18)
                 .padding(EdgeInsets(top: m.pageInset.top, leading: m.pageInset.left, bottom: m.pageInset.bottom, trailing: m.pageInset.right))
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: document ? .top : .center)
                 .transition(.opacity)
@@ -804,6 +863,7 @@ struct ReviewView: View {
 
     private func applyHighlight() {
         guard let id = steps.selectedID, let step = steps.steps.first(where: { $0.id == id }), let rect = step.rect else {
+            zoomedStepID = nil
             canvas.clearHighlight()
             canvas.zoom.releaseReserve(animated: !reduceMotion)
             return
@@ -814,7 +874,10 @@ struct ReviewView: View {
             selected: step.strokeIndexes.map { all[$0] },
             others: all.indices.filter { !chosen.contains($0) }.map { all[$0] }
         )
-        canvas.zoom.zoom(to: rect, leadingObstruction: phoneLayout ? 0 : cardSize.width + Space.s16)
+        guard zoomedStepID != id else { return }
+        if !phoneLayout, measuredCardID != id || measuredCardWidth <= 0 { return }
+        zoomedStepID = id
+        canvas.zoom.zoom(to: rect, leadingObstruction: phoneLayout ? 0 : measuredCardWidth + Space.s16)
     }
 
     private func deleteStep(_ id: UUID) {
@@ -1131,14 +1194,69 @@ struct ReviewView: View {
 }
 
 private struct SwipeBackEnabler: UIViewControllerRepresentable {
-    final class Controller: UIViewController {
+    let active: Bool
+    let canPop: Bool
+
+    final class Controller: UIViewController, UIGestureRecognizerDelegate {
+        var active = false { didSet { sync() } }
+        var canPop = true
+        private weak var installedOn: UIGestureRecognizer?
+        private weak var previousDelegate: (any UIGestureRecognizerDelegate)?
+
         override func didMove(toParent parent: UIViewController?) {
             super.didMove(toParent: parent)
-            navigationController?.interactivePopGestureRecognizer?.delegate = nil
-            navigationController?.interactivePopGestureRecognizer?.isEnabled = true
+            if parent == nil {
+                restore()
+            } else {
+                sync()
+            }
+        }
+
+        override func viewWillDisappear(_ animated: Bool) {
+            super.viewWillDisappear(animated)
+            restore()
+        }
+
+        private func sync() {
+            guard active, let recognizer = navigationController?.interactivePopGestureRecognizer else {
+                restore()
+                return
+            }
+            if installedOn !== recognizer {
+                restore()
+                previousDelegate = recognizer.delegate
+                installedOn = recognizer
+            }
+            recognizer.delegate = self
+            recognizer.isEnabled = true
+        }
+
+        private func restore() {
+            guard let recognizer = installedOn else { return }
+            if recognizer.delegate === self { recognizer.delegate = previousDelegate }
+            installedOn = nil
+            previousDelegate = nil
+        }
+
+        func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+            guard active, canPop, let nav = navigationController else { return false }
+            return nav.viewControllers.count > 1
         }
     }
 
-    func makeUIViewController(context: Context) -> Controller { Controller() }
-    func updateUIViewController(_ controller: Controller, context: Context) {}
+    func makeUIViewController(context: Context) -> Controller {
+        let controller = Controller()
+        controller.active = active
+        controller.canPop = canPop
+        return controller
+    }
+
+    func updateUIViewController(_ controller: Controller, context: Context) {
+        controller.canPop = canPop
+        controller.active = active
+    }
+
+    static func dismantleUIViewController(_ controller: Controller, coordinator: ()) {
+        controller.active = false
+    }
 }

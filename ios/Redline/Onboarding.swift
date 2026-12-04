@@ -68,7 +68,9 @@ struct OnboardingView: View {
         .background(Theme.bg.ignoresSafeArea())
         .overlay {
             GeometryReader { geo in
-                MarginLines(x: OnboardingChrome.marginX(geo.size), double: geo.size.width >= 500, top: WindowInsets.merged(with: geo.safeAreaInsets).top)
+                let safe = WindowInsets.merged(with: geo.safeAreaInsets)
+                let full = CGSize(width: geo.size.width + safe.leading + safe.trailing, height: geo.size.height + safe.top + safe.bottom)
+                MarginLines(x: OnboardingChrome.marginX(full) + safe.leading, double: full.width >= 500, top: safe.top)
                     .ignoresSafeArea()
             }
         }
@@ -122,12 +124,12 @@ private struct OnboardingChrome: View {
                     .frame(minHeight: 44)
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(ChromePressStyle())
                 .foregroundStyle(Theme.text)
                 .opacity(step == .welcome ? 0 : 1)
                 .disabled(step == .welcome)
                 .accessibilityHidden(step == .welcome)
-                .padding(.leading, Self.marginX(geo.size) + (geo.size.width < 500 ? Space.s12 : Space.s20) - geo.safeAreaInsets.leading)
+                .padding(.leading, Self.marginX(geo.size) + (geo.size.width < 500 ? Space.s12 : Space.s20))
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
@@ -292,21 +294,25 @@ private struct CopyButton: View {
     let value: String
     let label: String
     @State private var copied = false
+    @State private var copyTask: Task<Void, Never>?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         Button {
             UIPasteboard.general.string = value
             Haptics.selection()
             copied = true
-            Task {
+            copyTask?.cancel()
+            copyTask = Task {
                 try? await Task.sleep(for: .seconds(2))
+                guard !Task.isCancelled else { return }
                 copied = false
             }
         } label: {
             Label {
                 Text(copied ? "Copied" : title)
             } icon: {
-                Image.icon(copied ? "checkmark" : "doc.on.doc").contentTransition(.symbolEffect(.replace))
+                Image.icon(copied ? "checkmark" : "doc.on.doc").symbolReplace(reduceMotion: reduceMotion)
             }
             .padFont(.label)
             .foregroundStyle(Theme.text)
@@ -318,7 +324,7 @@ private struct CopyButton: View {
             .frame(minHeight: 44)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(ChromePressStyle())
         .accessibilityLabel(copied ? "Copied" : label)
     }
 }

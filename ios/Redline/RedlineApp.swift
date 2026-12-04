@@ -10,7 +10,9 @@ struct RedlineApp: App {
     init() {
         #if DEBUG
         PadFont.verify()
+        PadMetrics.verify()
         RailLayout.verify()
+        StepCardPlacement.verify()
         InputMode.verify()
         VoiceCapsule.verify()
         StepGrouping.verify()

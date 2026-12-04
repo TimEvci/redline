@@ -102,7 +102,7 @@ struct Thumbnail: View {
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                         .transition(.opacity)
                 } else {
-                    SkeletonBlock(radius: 0, fill: Theme.separator)
+                    SkeletonBlock(radius: 0, fill: Theme.surfaceSunken)
                         .transition(.opacity)
                 }
             }

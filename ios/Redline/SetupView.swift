@@ -103,7 +103,7 @@ struct SetupView: View {
                             .frame(minHeight: 44)
                             .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(ChromePressStyle())
                 }
             }
             .padding(.horizontal, Space.s16)
@@ -210,7 +210,7 @@ private struct SettingsCard<Trailing: View>: View {
                     trailing
                         .padFont(.meta, weight: 500)
                         .foregroundStyle(Theme.textSecondary)
-                        .buttonStyle(.plain)
+                        .buttonStyle(ChromePressStyle())
                         .frame(minHeight: 44)
                         .contentShape(Rectangle())
                 }

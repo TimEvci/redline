@@ -3,30 +3,62 @@ import SwiftUI
 import UIKit
 
 @MainActor
+private final class CameraLinkTarget: NSObject {
+    var onTick: ((CADisplayLink) -> Void)?
+
+    @objc func tick(_ link: CADisplayLink) { onTick?(link) }
+}
+
+@MainActor
 @Observable
 final class ZoomModel {
+    private struct CameraMotion {
+        let startTime: CFTimeInterval
+        let duration: CFTimeInterval
+        let startScale: CGFloat
+        let endScale: CGFloat
+        let startCenter: CGPoint
+        let endCenter: CGPoint
+        let respectPause: Bool
+    }
+
     var isOffFit = false
     @ObservationIgnored weak var scroll: UIScrollView?
     @ObservationIgnored var recenter: (() -> Void)?
     var leadingReserve: CGFloat = 0
-    @ObservationIgnored var followPaused = false
+    @ObservationIgnored var followPaused = false {
+        didSet { if followPaused { stopCamera() } }
+    }
+    @ObservationIgnored private var cameraLink: CADisplayLink?
+    @ObservationIgnored private let cameraTarget = CameraLinkTarget()
+    @ObservationIgnored private var cameraMotion: CameraMotion?
 
     static var animates: Bool { !UIAccessibility.isReduceMotionEnabled }
 
+    var isAnimatingCamera: Bool { cameraLink != nil }
+
+    func stopCamera() {
+        cameraLink?.invalidate()
+        cameraLink = nil
+        cameraMotion = nil
+    }
+
     func fit() {
+        stopCamera()
         guard let scroll else { return }
         scroll.setZoomScale(scroll.minimumZoomScale, animated: Self.animates)
     }
 
     func fit(animated: Bool) {
+        stopCamera()
         guard let scroll, scroll.zoomScale != scroll.minimumZoomScale else { return }
-        guard animated else {
-            scroll.setZoomScale(scroll.minimumZoomScale, animated: false)
+        let targetScale = scroll.minimumZoomScale
+        guard animated && Self.animates else {
+            scroll.setZoomScale(targetScale, animated: false)
             return
         }
-        UIView.animate(withDuration: 0.35, delay: 0, options: [.curveEaseInOut, .beginFromCurrentState, .allowUserInteraction]) {
-            scroll.setZoomScale(scroll.minimumZoomScale, animated: false)
-        }
+        let center = currentContentCenter(in: scroll)
+        animateCamera(toScale: targetScale, center: center, respectPause: false)
     }
 
     static func targetRect(for rect: CGRect, content: CGRect, leadingObstruction: CGFloat, viewportWidth: CGFloat) -> CGRect {
@@ -46,6 +78,7 @@ final class ZoomModel {
     }
 
     func zoom(to rect: CGRect, leadingObstruction: CGFloat = 0) {
+        stopCamera()
         guard let scroll, let content = scroll.delegate?.viewForZooming?(in: scroll)?.bounds else { return }
         leadingReserve = leadingObstruction
         recenter?()
@@ -64,6 +97,7 @@ final class ZoomModel {
     }
 
     func spread(_ rect: CGRect, factor: CGFloat, animated: Bool) -> Bool {
+        stopCamera()
         guard let scroll, scroll.bounds.width > 0 else { return false }
         let scale = min(scroll.maximumZoomScale, scroll.zoomScale * max(1, factor))
         guard scale > scroll.zoomScale * 1.05 else { return false }
@@ -80,15 +114,71 @@ final class ZoomModel {
         let fit = scroll.minimumZoomScale
         let scale = min(fit * maxFactor, scroll.maximumZoomScale, scroll.bounds.width / padded.width, scroll.bounds.height / padded.height)
         let target = max(fit, scale)
-        let size = CGSize(width: scroll.bounds.width / target, height: scroll.bounds.height / target)
-        let frame = CGRect(x: rect.midX - size.width / 2, y: rect.midY - size.height / 2, width: size.width, height: size.height)
-        guard animated else {
-            scroll.zoom(to: frame, animated: false)
+        let endCenter = CGPoint(x: rect.midX, y: rect.midY)
+        guard animated && Self.animates else {
+            stopCamera()
+            applyCamera(in: scroll, scale: target, center: endCenter)
             return
         }
-        UIView.animate(withDuration: 0.35, delay: 0, options: [.curveEaseInOut, .beginFromCurrentState, .allowUserInteraction]) {
-            scroll.zoom(to: frame, animated: false)
+        animateCamera(toScale: target, center: endCenter, respectPause: true)
+    }
+
+    private func currentContentCenter(in scroll: UIScrollView) -> CGPoint {
+        let scale = max(0.001, scroll.zoomScale)
+        return CGPoint(
+            x: (scroll.contentOffset.x + scroll.bounds.width / 2) / scale,
+            y: (scroll.contentOffset.y + scroll.bounds.height / 2) / scale
+        )
+    }
+
+    private func applyCamera(in scroll: UIScrollView, scale: CGFloat, center: CGPoint) {
+        scroll.setZoomScale(scale, animated: false)
+        let minX = -scroll.contentInset.left
+        let maxX = max(minX, scroll.contentSize.width + scroll.contentInset.right - scroll.bounds.width)
+        let minY = -scroll.contentInset.top
+        let maxY = max(minY, scroll.contentSize.height + scroll.contentInset.bottom - scroll.bounds.height)
+        let x = min(max(center.x * scale - scroll.bounds.width / 2, minX), maxX)
+        let y = min(max(center.y * scale - scroll.bounds.height / 2, minY), maxY)
+        scroll.setContentOffset(CGPoint(x: x, y: y), animated: false)
+    }
+
+    private func animateCamera(toScale endScale: CGFloat, center endCenter: CGPoint, respectPause: Bool) {
+        stopCamera()
+        guard let scroll else { return }
+        cameraMotion = CameraMotion(
+            startTime: CACurrentMediaTime(),
+            duration: 0.35,
+            startScale: scroll.zoomScale,
+            endScale: endScale,
+            startCenter: currentContentCenter(in: scroll),
+            endCenter: endCenter,
+            respectPause: respectPause
+        )
+        cameraTarget.onTick = { [weak self] link in self?.stepCamera(at: link.timestamp) }
+        let link = CADisplayLink(target: cameraTarget, selector: #selector(CameraLinkTarget.tick(_:)))
+        link.add(to: .main, forMode: .common)
+        cameraLink = link
+    }
+
+    private func stepCamera(at now: CFTimeInterval) {
+        guard let scroll, let motion = cameraMotion else {
+            stopCamera()
+            return
         }
+        if (motion.respectPause && followPaused) || scroll.isTracking || scroll.isDragging || scroll.isZooming {
+            stopCamera()
+            return
+        }
+        let raw = min(1, max(0, (now - motion.startTime) / motion.duration))
+        let eased = raw < 0.5 ? 4 * raw * raw * raw : 1 - pow(-2 * raw + 2, 3) / 2
+        let t = CGFloat(eased)
+        let scale = motion.startScale + (motion.endScale - motion.startScale) * t
+        let center = CGPoint(
+            x: motion.startCenter.x + (motion.endCenter.x - motion.startCenter.x) * t,
+            y: motion.startCenter.y + (motion.endCenter.y - motion.startCenter.y) * t
+        )
+        applyCamera(in: scroll, scale: scale, center: center)
+        if raw >= 1 { stopCamera() }
     }
 
     #if DEBUG
@@ -117,6 +207,13 @@ final class ZoomModel {
         model.followPaused = false
         model.follow(target, maxFactor: 2.5, animated: false)
         assert(scroll.zoomScale > 1, "Follow must zoom in once resumed")
+        model.follow(target, maxFactor: 2.5, animated: true)
+        if Self.animates {
+            assert(model.isAnimatingCamera, "Animated follow drives the camera per frame")
+            model.followPaused = true
+            assert(!model.isAnimatingCamera, "Pausing follow stops the camera animation")
+        }
+        model.stopCamera()
         withExtendedLifetime(host) {}
     }
     #endif
@@ -152,6 +249,7 @@ final class CanvasModel {
     @ObservationIgnored var catcher: PencilCatcher?
     @ObservationIgnored private(set) var overlayMode = OverlayMode.none
     @ObservationIgnored var editable = true
+    @ObservationIgnored private(set) var hasSelection = false
     @ObservationIgnored var onBeginDrawing: (() -> Void)?
     @ObservationIgnored var onReplayTouch: (() -> Void)?
     @ObservationIgnored var onTapPage: (() -> Void)?
@@ -211,8 +309,19 @@ final class CanvasModel {
         guard inputMode != mode else { return }
         if mode == .scroll, toolsVisible { setTools(false) }
         inputMode = mode
-        let config = InputMode.config(mode: mode, pad: UIDevice.current.userInterfaceIdiom == .pad, base: basePanTouchTypes)
-        canvas.drawingGestureRecognizer.isEnabled = config.drawingEnabled
+        syncInputGestures()
+    }
+
+    func setHasSelection(_ selected: Bool) {
+        guard hasSelection != selected else { return }
+        hasSelection = selected
+        syncInputGestures()
+    }
+
+    func syncInputGestures() {
+        let pad = UIDevice.current.userInterfaceIdiom == .pad
+        let config = InputMode.config(mode: inputMode, pad: pad, base: basePanTouchTypes)
+        canvas.drawingGestureRecognizer.isEnabled = InputMode.drawingEnabled(mode: inputMode, pad: pad, hasSelection: hasSelection, editable: editable)
         zoom.scroll?.panGestureRecognizer.allowedTouchTypes = config.panTouchTypes
     }
 
@@ -450,6 +559,16 @@ enum InputMode {
         return (false, base.contains(pencil) ? base : base + [pencil])
     }
 
+    static func drawingEnabled(mode: InputMode, pad: Bool, hasSelection: Bool, editable: Bool) -> Bool {
+        guard editable else { return false }
+        if !pad && hasSelection { return false }
+        return config(mode: mode, pad: pad, base: []).drawingEnabled
+    }
+
+    static func allowDoubleTap(pad: Bool, interactive: Bool) -> Bool {
+        pad || !interactive
+    }
+
     static func tap(mode: InputMode, control: Control) -> (mode: InputMode, opensPalette: Bool) {
         switch (mode, control) {
         case (.draw, .hand), (.draw, .penHold): (.scroll, false)
@@ -477,6 +596,11 @@ enum InputMode {
         assert(tap(mode: .draw, control: .penHold) == (.scroll, false), "A long press on the pen enters scroll mode without the palette")
         assert(tap(mode: .scroll, control: .penHold) == (.draw, false), "A long press on the pen returns to draw without the palette")
         assert(UIImage(systemName: "hand.draw") != nil, "The hand.draw symbol exists")
+        assert(!drawingEnabled(mode: .draw, pad: false, hasSelection: true, editable: true), "Phone pauses drawing while a step card is open")
+        assert(drawingEnabled(mode: .draw, pad: true, hasSelection: true, editable: true), "iPad keeps Pencil drawing enabled while a step card is open")
+        assert(allowDoubleTap(pad: false, interactive: false), "Read-only reviews allow double-tap zoom on phone")
+        assert(!allowDoubleTap(pad: false, interactive: true), "Interactive phone reviews avoid double-tap conflict with finger ink")
+        assert(allowDoubleTap(pad: true, interactive: true), "iPad allows double-tap zoom during interactive reviews")
     }
     #endif
 }
@@ -818,18 +942,23 @@ struct CanvasView: UIViewRepresentable {
             coordinator?.followInk()
         }
 
-        let doubleTap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.doubleTap(_:)))
-        doubleTap.numberOfTapsRequired = 2
-        doubleTap.cancelsTouchesInView = false
-        doubleTap.delegate = context.coordinator
-        doubleTap.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.direct.rawValue)]
-        if UIDevice.current.userInterfaceIdiom == .pad { scroll.addGestureRecognizer(doubleTap) }
-
         let tap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.tap(_:)))
         tap.cancelsTouchesInView = false
         tap.delegate = context.coordinator
         tap.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.direct.rawValue)]
         scroll.addGestureRecognizer(tap)
+        context.coordinator.tapGesture = tap
+
+        if InputMode.allowDoubleTap(pad: UIDevice.current.userInterfaceIdiom == .pad, interactive: interactive) {
+            let doubleTap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.doubleTap(_:)))
+            doubleTap.numberOfTapsRequired = 2
+            doubleTap.cancelsTouchesInView = false
+            doubleTap.delegate = context.coordinator
+            doubleTap.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.direct.rawValue)]
+            scroll.addGestureRecognizer(doubleTap)
+            tap.require(toFail: doubleTap)
+            context.coordinator.doubleTapGesture = doubleTap
+        }
         return scroll
     }
 
@@ -854,6 +983,7 @@ struct CanvasView: UIViewRepresentable {
     }
 
     static func dismantleUIView(_ uiView: ZoomScrollView, coordinator: Coordinator) {
+        coordinator.model.zoom.stopCamera()
         coordinator.model.picker?.setVisible(false, forFirstResponder: coordinator.model.canvas)
         coordinator.model.releaseForeignPencil()
     }
@@ -867,6 +997,8 @@ struct CanvasView: UIViewRepresentable {
         var fit = UIEdgeInsets.zero
         var container: UIView?
         var scroll: UIScrollView?
+        var tapGesture: UITapGestureRecognizer?
+        var doubleTapGesture: UITapGestureRecognizer?
         var document = false
         var pages: Int?
         private var lastBounds: CGSize = .zero
@@ -939,7 +1071,16 @@ struct CanvasView: UIViewRepresentable {
             model.zoomScale = scrollView.zoomScale
         }
 
-        func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
+        func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+            if gestureRecognizer === tapGesture { return model.hasSelection }
+            return true
+        }
+
+        func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
+            if (g === tapGesture && other === doubleTapGesture) || (g === doubleTapGesture && other === tapGesture) { return false }
+            if (g === tapGesture || other === tapGesture), (g === model.canvas.drawingGestureRecognizer || other === model.canvas.drawingGestureRecognizer) { return false }
+            return true
+        }
 
         @objc func doubleTap(_ gesture: UITapGestureRecognizer) {
             guard let scroll, let container else { return }

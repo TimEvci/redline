@@ -7,10 +7,10 @@ struct PadMetrics: Equatable {
 
     var landscape: Bool { size.width > size.height }
     var phone: Bool { size.width < 500 }
-    var marginX: CGFloat { landscape ? 44 : 28 }
-    var railX: CGFloat { marginX + 1 }
+    var marginX: CGFloat { (phone ? 16 : (landscape ? 44 : 28)) + safe.leading }
+    var railX: CGFloat { marginX + (phone ? 0 : 1) }
     var railDiameter: CGFloat { landscape ? 30 : 26 }
-    var contentLeft: CGFloat { (landscape ? 92 : 52) + safe.leading }
+    var contentLeft: CGFloat { (phone ? 36 : (landscape ? 92 : 52)) + safe.leading }
     var contentRight: CGFloat { (landscape ? 81 : 16) + safe.trailing }
     var pageInset: UIEdgeInsets {
         UIEdgeInsets(
@@ -24,11 +24,20 @@ struct PadMetrics: Equatable {
     var railBottom: CGFloat { size.height - pageInset.bottom - 15 }
     var timelineRight: CGFloat { (landscape ? 81 : 72) + safe.trailing }
     var cardWidth: CGFloat { 330 }
-    var clipLeft: CGFloat { railX + railDiameter / 2 + 4 + safe.leading }
+    var clipLeft: CGFloat { railX + railDiameter / 2 + 4 }
     var clipTop: CGFloat { pageInset.top - 6 }
     var clipBottom: CGFloat { 66 + safe.bottom }
     var chromeRight: CGFloat { (landscape ? 22 : 16) + safe.trailing }
 
+    #if DEBUG
+    static func verify() {
+        let phone = PadMetrics(size: CGSize(width: 375, height: 812), safe: EdgeInsets(top: 47, leading: 0, bottom: 34, trailing: 0))
+        assert(phone.phone && phone.marginX == 16 && phone.contentLeft >= phone.clipLeft, "Compact layout uses a 16 pt margin and stays clear of the rail")
+        let notch = PadMetrics(size: CGSize(width: 844, height: 390), safe: EdgeInsets(top: 0, leading: 59, bottom: 21, trailing: 59))
+        assert(notch.marginX == 44 + 59 && notch.railX > 59 && notch.clipLeft == notch.railX + notch.railDiameter / 2 + 4, "Landscape notch keeps margin and rail clear of leading safe area")
+        assert(notch.contentLeft > notch.clipLeft, "Page content starts right of the clip edge")
+    }
+    #endif
 }
 
 struct RailStep: Equatable {
@@ -219,7 +228,8 @@ struct MarginRail: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .animation(.easeOut(duration: 0.2), value: plan)
+        .animation(reduceMotion ? .easeOut(duration: 0.15) : .easeOut(duration: 0.2), value: plan.entries.map(\.ids))
+        .animation(.easeOut(duration: 0.18), value: selectedID)
         .sensoryFeedback(.alignment, trigger: pops)
         .onAppear {
             heard = voiced
@@ -256,6 +266,7 @@ struct MarginRail: View {
             Text(entry.label)
                 .padFont(.stepNumber, points: entry.isCluster ? (metrics.landscape ? 14 : 12) : (entry.label.count > 2 ? numberSize - 4 : numberSize))
                 .fixedSize()
+                .offset(y: -1)
                 .foregroundStyle(selected ? Theme.onAccent : label(isMark: isMark, small: entry.isCluster || entry.label.count > 2))
                 .padding(.horizontal, entry.isCluster ? (metrics.landscape ? 7 : 5) : 2)
                 .frame(minWidth: diameter, minHeight: diameter)
@@ -423,6 +434,42 @@ private struct HugWidth: Layout {
         guard let child = subviews.first else { return }
         child.place(at: bounds.origin, proposal: ProposedViewSize(width: bounds.width, height: bounds.height))
     }
+}
+
+struct StepCardPlacement: Layout {
+    let y: CGFloat
+    let anchor: CGFloat
+    let leading: CGFloat
+    let topLimit: CGFloat
+    let bottomLimit: CGFloat
+
+    static func originY(for cardHeight: CGFloat, y: CGFloat, anchor: CGFloat, topLimit: CGFloat, bottomLimit: CGFloat) -> CGFloat {
+        let below = y - anchor
+        let preferred = below + cardHeight > bottomLimit ? y + anchor - cardHeight : below
+        let maxTop = max(topLimit, bottomLimit - cardHeight)
+        return min(max(preferred, topLimit), maxTop)
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        proposal.replacingUnspecifiedDimensions()
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        for child in subviews {
+            let size = child.sizeThatFits(.unspecified)
+            let top = Self.originY(for: size.height, y: y, anchor: anchor, topLimit: topLimit, bottomLimit: bottomLimit)
+            child.place(at: CGPoint(x: bounds.minX + leading, y: bounds.minY + top), proposal: ProposedViewSize(size))
+        }
+    }
+
+    #if DEBUG
+    static func verify() {
+        assert(originY(for: 120, y: 300, anchor: 23, topLimit: 60, bottomLimit: 700) == 277, "Mid-rail card centers its header on the rail number")
+        assert(originY(for: 120, y: 650, anchor: 23, topLimit: 60, bottomLimit: 700) == 553, "Near-bottom card flips above the rail number")
+        assert(originY(for: 120, y: 70, anchor: 23, topLimit: 60, bottomLimit: 700) == 60, "Near-top card clamps below the top chrome")
+        assert(originY(for: 320, y: 690, anchor: 23, topLimit: 60, bottomLimit: 700) == 380, "Tall card near the bottom stays within bounds")
+    }
+    #endif
 }
 
 @MainActor

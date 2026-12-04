@@ -7,13 +7,9 @@ struct ReviewHeader: View {
 
     @State private var showDetail = false
 
-    private var meta: String? {
-        guard showMeta else { return nil }
-        if item.isDone {
-            let parts = ["Sent", item.displayDate?.relativeLabel, item.originLabel].compactMap { $0 }
-            return parts.joined(separator: " \u{00B7} ")
-        }
-        return item.originLabel
+    private var doneTail: String? {
+        let parts = [item.displayDate?.relativeLabel, item.originLabel].compactMap { $0 }
+        return parts.isEmpty ? nil : parts.joined(separator: " \u{00B7} ")
     }
 
     private var titleText: some View {
@@ -22,6 +18,32 @@ struct ReviewHeader: View {
             .foregroundStyle(Theme.text)
             .lineLimit(1)
             .truncationMode(.tail)
+    }
+
+    @ViewBuilder
+    private var landscapeMeta: some View {
+        if item.isDone {
+            HStack(spacing: Space.s8) {
+                item.statusLabel
+                if let tail = doneTail {
+                    Text("\u{00B7} \(tail)")
+                }
+            }
+            .padFont(.meta)
+            .foregroundStyle(Theme.textSecondary)
+            .lineLimit(1)
+            .fixedSize()
+        } else if let origin = item.originLabel {
+            Text(origin)
+                .padFont(.meta)
+                .foregroundStyle(Theme.textSecondary)
+                .lineLimit(1)
+                .fixedSize()
+        }
+    }
+
+    private var hasLandscapeMeta: Bool {
+        showMeta && (item.isDone || item.originLabel != nil)
     }
 
     var body: some View {
@@ -38,14 +60,10 @@ struct ReviewHeader: View {
                     }
                 } else {
                     ViewThatFits(in: .horizontal) {
-                        if let meta {
+                        if hasLandscapeMeta {
                             HStack(alignment: .firstTextBaseline, spacing: Space.s12) {
                                 titleText.fixedSize()
-                                Text(meta)
-                                    .padFont(.meta)
-                                    .foregroundStyle(Theme.textSecondary)
-                                    .lineLimit(1)
-                                    .fixedSize()
+                                landscapeMeta
                             }
                         }
                         titleText.fixedSize()
@@ -56,7 +74,7 @@ struct ReviewHeader: View {
             .frame(minHeight: 44)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(ChromePressStyle())
         .popover(isPresented: $showDetail) {
             AskDetail(item: item, link: link)
                 .presentationCompactAdaptation(.popover)
@@ -111,7 +129,7 @@ struct AskDetail: View {
             }
         }
         .padding(Space.s20)
-        .frame(width: 380, alignment: .leading)
+        .frame(minWidth: 260, idealWidth: 360, maxWidth: 380, alignment: .leading)
         .presentationBackground(Theme.surface)
     }
 }

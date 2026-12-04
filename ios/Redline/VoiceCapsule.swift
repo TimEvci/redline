@@ -2,8 +2,10 @@ import SwiftUI
 
 struct VoiceCapsule: View {
     let notes: VoiceNotes
+    var maxWordsWidth: CGFloat = 360
     let action: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var colorScheme
     @State private var speaking = false
     @State private var level: CGFloat = 0
     @State private var breathing = false
@@ -19,11 +21,11 @@ struct VoiceCapsule: View {
             }
             .background(Theme.surface, in: Capsule())
             .overlay(Capsule().strokeBorder(Theme.separator, lineWidth: Line.border))
-            .shadow(color: Theme.shadow.opacity(expanded ? 0.16 : 0), radius: 15, y: 12)
+            .shadow(color: Theme.shadow.opacity(expanded ? (colorScheme == .dark ? 0.45 : 0.16) : 0), radius: 15, y: 12)
             .contentShape(Capsule())
         }
         .buttonStyle(ChromePressStyle())
-        .animation(reduceMotion ? .easeOut(duration: 0.15) : .snappy(duration: 0.25), value: expanded)
+        .animation(reduceMotion ? nil : .snappy(duration: 0.25), value: expanded)
         .task(id: open) { await listen() }
         .accessibilityLabel(label)
         .accessibilityValue(open ? spoken : "")
@@ -45,7 +47,7 @@ struct VoiceCapsule: View {
         HStack(spacing: Space.s12) {
             wave
             words
-                .frame(maxWidth: 360, alignment: .leading)
+                .frame(maxWidth: maxWordsWidth, alignment: .leading)
             Image(systemName: "stop.fill")
                 .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(Theme.onAccent)
