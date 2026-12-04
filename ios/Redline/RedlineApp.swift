@@ -16,6 +16,7 @@ struct RedlineApp: App {
         StepGrouping.verify()
         ReplayModel.verify()
         CanvasModel.verifySettle()
+        CanvasModel.verifyTarget()
         ReviewArchive.verify()
         ZoomModel.verifyFollow()
         TimelineView.verify()
