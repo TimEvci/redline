@@ -337,10 +337,7 @@ private struct WaitingCard: View {
             Thumbnail(item: item, api: api, radius: Radius.thumb, draft: draft)
                 .matchedTransitionSource(id: item.id, in: zoom)
                 .overlay(alignment: .topTrailing) {
-                    Text(tag ?? "new")
-                        .padFont(.scribble)
-                        .foregroundStyle(Theme.accent)
-                        .rotationEffect(.degrees(-6))
+                    ScribbleTag(text: tag ?? "new")
                         .padding(.top, 8)
                         .padding(.trailing, 10)
                         .opacity(tag == nil ? 0 : 1)
@@ -734,5 +731,19 @@ private struct EmptyInbox: View {
                 withAnimation(.easeInOut(duration: 0.9)) { progress = 1 }
             }
         }
+    }
+}
+
+struct ScribbleTag: View {
+    let text: String
+
+    var body: some View {
+        Text(text)
+            .padFont(.scribble)
+            .foregroundStyle(Theme.accentInk)
+            .padding(.horizontal, Space.s8)
+            .padding(.vertical, 2)
+            .background(Theme.surface, in: RoundedRectangle.smooth(Radius.thumb))
+            .rotationEffect(.degrees(-6))
     }
 }

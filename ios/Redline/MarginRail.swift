@@ -358,18 +358,20 @@ struct StepCard: View {
                         .frame(height: Line.border)
                         .padding(.horizontal, -Space.s16)
                         .padding(.top, Space.s12)
-                    HStack(spacing: Space.s16) {
+                    HStack(spacing: 0) {
                         if let resay {
                             let voice = resay.voice(for: step.id, hasWords: !step.words.isEmpty)
                             let stop = voice == .stop
-                            action(Self.voiceTitle(voice, fresh: step.words.isEmpty), color: stop ? Theme.text : Theme.textSecondary, stop: stop) { resay.start(step.id) }
+                            action(stop ? "stop.fill" : "mic", color: stop ? Theme.accent : Theme.textSecondary) { resay.start(step.id) }
                                 .disabled(voice == .waiting)
+                                .opacity(voice == .waiting ? 0.4 : 1)
                                 .accessibilityLabel(Self.voiceLabel(voice, resaying: resay.active == step.id))
                         }
-                        action("Delete", color: Theme.textSecondary, run: onDelete)
+                        action("trash", color: Theme.textSecondary, run: onDelete)
                             .accessibilityLabel("Delete step")
                         Spacer(minLength: 0)
                     }
+                    .padding(.leading, -Space.s12)
                     .frame(height: Self.actionHeight)
                 } else {
                     Color.clear.frame(height: Space.s12)
@@ -379,11 +381,6 @@ struct StepCard: View {
         }
         .floating(in: RoundedRectangle.smooth(Radius.card))
         .accessibilityElement(children: .contain)
-    }
-
-    private static func voiceTitle(_ voice: ResayControl.Voice, fresh: Bool) -> String {
-        if voice == .stop { return "Stop" }
-        return fresh ? "Add voice" : "Say again"
     }
 
     private static func voiceLabel(_ voice: ResayControl.Voice, resaying: Bool) -> String {
@@ -400,22 +397,15 @@ struct StepCard: View {
             .foregroundStyle(step.words.isEmpty ? Theme.textSecondary : Theme.text)
     }
 
-    private func action(_ title: String, color: Color, stop: Bool = false, run: @escaping () -> Void) -> some View {
+    private func action(_ symbol: String, color: Color, run: @escaping () -> Void) -> some View {
         Button(action: run) {
-            HStack(spacing: Space.s4) {
-                if stop {
-                    Image(systemName: "stop.fill")
-                        .font(.system(size: 8))
-                        .foregroundStyle(Theme.accent)
-                }
-                Text(title)
-                    .padFont(.meta, weight: 500)
-                    .foregroundStyle(color)
-            }
-            .frame(minHeight: Self.actionHeight)
-            .contentShape(Rectangle())
+            Image.icon(symbol)
+                .font(.system(size: 17))
+                .foregroundStyle(color)
+                .frame(width: Self.actionHeight, height: Self.actionHeight)
+                .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(ChromePressStyle())
     }
 }
 
