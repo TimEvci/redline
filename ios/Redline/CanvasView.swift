@@ -11,9 +11,11 @@ final class ZoomModel {
     var leadingReserve: CGFloat = 0
     @ObservationIgnored var followPaused = false
 
+    static var animates: Bool { !UIAccessibility.isReduceMotionEnabled }
+
     func fit() {
         guard let scroll else { return }
-        scroll.setZoomScale(scroll.minimumZoomScale, animated: true)
+        scroll.setZoomScale(scroll.minimumZoomScale, animated: Self.animates)
     }
 
     func fit(animated: Bool) {
@@ -47,7 +49,7 @@ final class ZoomModel {
         guard let scroll, let content = scroll.delegate?.viewForZooming?(in: scroll)?.bounds else { return }
         leadingReserve = leadingObstruction
         recenter?()
-        scroll.zoom(to: Self.targetRect(for: rect, content: content, leadingObstruction: leadingObstruction, viewportWidth: scroll.bounds.width), animated: true)
+        scroll.zoom(to: Self.targetRect(for: rect, content: content, leadingObstruction: leadingObstruction, viewportWidth: scroll.bounds.width), animated: Self.animates)
     }
 
     func releaseReserve(animated: Bool) {
@@ -67,7 +69,7 @@ final class ZoomModel {
         guard scale > scroll.zoomScale * 1.05 else { return false }
         let size = CGSize(width: scroll.bounds.width / scale, height: scroll.bounds.height / scale)
         let target = CGRect(x: rect.midX - size.width / 2, y: rect.midY - size.height / 2, width: size.width, height: size.height)
-        scroll.zoom(to: target, animated: animated)
+        scroll.zoom(to: target, animated: animated && Self.animates)
         return true
     }
 
@@ -729,6 +731,10 @@ struct CanvasView: UIViewRepresentable {
         scroll.showsVerticalScrollIndicator = false
         scroll.bouncesZoom = true
         scroll.contentInsetAdjustmentBehavior = .never
+        scroll.isAccessibilityElement = true
+        scroll.accessibilityLabel = "Page, drawing canvas"
+        scroll.accessibilityHint = "Draw with Apple Pencil to mark the page"
+        scroll.accessibilityTraits = .allowsDirectInteraction
 
         let container = UIView(frame: CGRect(origin: .zero, size: content))
         container.backgroundColor = Theme.paperUI
@@ -937,7 +943,7 @@ struct CanvasView: UIViewRepresentable {
             model.zoom.followPaused = true
             let fit = scroll.minimumZoomScale
             if scroll.zoomScale > fit * 1.05 {
-                scroll.setZoomScale(fit, animated: true)
+                scroll.setZoomScale(fit, animated: ZoomModel.animates)
                 return
             }
             let target = min(fit * 2, scroll.maximumZoomScale)
@@ -945,7 +951,7 @@ struct CanvasView: UIViewRepresentable {
             let size = CGSize(width: scroll.bounds.width / target, height: scroll.bounds.height / target)
             scroll.zoom(
                 to: CGRect(x: p.x - size.width / 2, y: p.y - size.height / 2, width: size.width, height: size.height),
-                animated: true
+                animated: ZoomModel.animates
             )
         }
 

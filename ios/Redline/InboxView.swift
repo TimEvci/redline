@@ -66,7 +66,7 @@ struct InboxView: View {
                     }
                     #endif
                     }
-                    MarginLines(x: m.marginX, double: !m.phone)
+                    MarginLines(x: m.marginX, double: !m.phone, top: m.safe.top)
                     if filterOpen, showsFilter, let facets = model.facets {
                         Color.clear
                             .contentShape(Rectangle())

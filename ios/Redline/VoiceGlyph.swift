@@ -72,7 +72,7 @@ struct VoiceNotch: View {
                         .scaleEffect(1 + t * 0.6)
                         .opacity(t > 0 && t < 1 ? 0.45 * Double(1 - t) : 0)
                 } keyframes: { _ in
-                    LinearKeyframe(1, duration: 0.6)
+                    LinearKeyframe(1, duration: 0.25)
                 }
             VoiceGlyph(height: 9, pulsing: pulsing && !reduceMotion)
                 .foregroundStyle(selected ? Theme.onAccent : Theme.accent)
@@ -93,9 +93,7 @@ struct VoiceNotch: View {
             withAnimation(.easeOut(duration: 0.2)) { scale = 1 }
             return
         }
-        withAnimation(.spring(duration: 0.18, bounce: 0)) { scale = 1.3 } completion: {
-            withAnimation(.spring(duration: 0.3, bounce: 0.4)) { scale = 1 }
-        }
+        withAnimation(.snappy(duration: 0.25)) { scale = 1 }
         fired = true
     }
 }

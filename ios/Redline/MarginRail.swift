@@ -166,6 +166,7 @@ enum RailLayout {
 struct MarginLines: View {
     let x: CGFloat
     let double: Bool
+    var top: CGFloat = 0
 
     var body: some View {
         ZStack(alignment: .topLeading) {
@@ -173,6 +174,7 @@ struct MarginLines: View {
             if double { Rectangle().fill(Theme.accent.opacity(0.35)).frame(width: 1).offset(x: x + 4) }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .padding(.top, top)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
@@ -239,6 +241,10 @@ struct MarginRail: View {
         ready && recording && (!heard.contains(id) || waiting.contains(id))
     }
 
+    private func label(isMark: Bool, small: Bool) -> Color {
+        isMark ? (small ? Theme.accentInk : Theme.accent) : Theme.voiceInk
+    }
+
     private func badge(_ entry: RailEntry, kinds: [UUID: Step.Kind], voiced: Set<UUID>) -> some View {
         let selected = selectedID.map(entry.ids.contains) ?? false
         let isMark = entry.ids.contains { kinds[$0] == .mark }
@@ -250,7 +256,7 @@ struct MarginRail: View {
             Text(entry.label)
                 .padFont(.stepNumber, points: entry.isCluster ? (metrics.landscape ? 14 : 12) : (entry.label.count > 2 ? numberSize - 4 : numberSize))
                 .fixedSize()
-                .foregroundStyle(selected ? Theme.onAccent : (isMark ? Theme.accent : Theme.voiceInk))
+                .foregroundStyle(selected ? Theme.onAccent : label(isMark: isMark, small: entry.isCluster || entry.label.count > 2))
                 .padding(.horizontal, entry.isCluster ? (metrics.landscape ? 7 : 5) : 2)
                 .frame(minWidth: diameter, minHeight: diameter)
                 .overlay {
