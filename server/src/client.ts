@@ -151,7 +151,8 @@ export const createClient = (config: Pick<Config, "url" | "home">) => {
     const review = join(out, "review.json");
     const png = await api(`/api/items/${id}/annotated`);
     if (!png.ok) throw new RedlineError(`Download failed: ${await errorText(png)}`);
-    await Bun.write(annotated, png);
+    // Why: out can be the server's own item folder; streaming would truncate the file the server is still sending.
+    await Bun.write(annotated, await png.bytes());
     await Bun.write(review, JSON.stringify(item.review, null, 2));
     return { annotated, review };
   };

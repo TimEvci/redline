@@ -45,3 +45,35 @@ test("waitForReview survives a server restart", async () => {
   second.stop(true);
   expect(done?.status).toBe("done");
 }, 30_000);
+
+test("downloadReview into the server's own item folder keeps the annotated image whole", async () => {
+  const home = mkdtempSync(join(tmpdir(), "redline-client-"));
+  const server = startServer({ home, port: 0, host: "127.0.0.1", basePath: "" });
+  const url = `http://127.0.0.1:${server.port}`;
+  const created = await fetch(`${url}/api/items`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ title: "Big", image: Buffer.from(makePng(4, 4)).toString("base64") }),
+  });
+  const { id } = (await created.json()) as { id: string };
+  const annotated = Buffer.concat([makePng(4, 4), crypto.getRandomValues(new Uint8Array(4 * 1024 * 1024))]);
+  await fetch(`${url}/api/items/${id}/review`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      annotatedPng: annotated.toString("base64"),
+      imageSize: { w: 4, h: 4 },
+      canvasSize: { w: 4, h: 4 },
+      strokes: [{ id: "s1", tool: "pen", color: "#FF0000", width: 4, bbox: { x: 1, y: 1, w: 2, h: 2 } }],
+    }),
+  });
+
+  const client = createClient({ url, home });
+  const done = await client.waitForReview(id, { timeoutS: 5 });
+  if (!done) throw new Error("review missing");
+  const files = await client.downloadReview(id, done, client.itemDir(id));
+  const saved = new Uint8Array(await Bun.file(files.annotated).arrayBuffer());
+  server.stop(true);
+  expect(saved.length).toBe(annotated.length);
+  expect(Buffer.from(saved).equals(annotated)).toBe(true);
+}, 30_000);
