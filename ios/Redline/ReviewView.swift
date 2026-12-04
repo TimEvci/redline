@@ -135,7 +135,10 @@ struct ReviewView: View {
                 }
             }
             .onChange(of: steps.revision) { syncMarks() }
-            .onChange(of: steps.selectedID) { applyHighlight() }
+            .onChange(of: steps.selectedID) {
+                canvas.setHasSelection(steps.selectedID != nil)
+                applyHighlight()
+            }
             .onChange(of: cardSize.width) { applyHighlight() }
             .onChange(of: replay.currentStepID) { _, id in
                 guard replay.mode == .playing, let id, let rect = steps.steps.first(where: { $0.id == id })?.rect else { return }
@@ -206,7 +209,7 @@ struct ReviewView: View {
         observed
             .toolbar(.hidden, for: .navigationBar)
             .navigationBarBackButtonHidden(true)
-            .background(SwipeBackEnabler())
+            .background(SwipeBackEnabler(active: reduceMotion && demo == nil, canPop: !canvas.zoom.isOffFit))
             .alert(
                 "This review was deleted",
                 isPresented: $sendGone
@@ -1131,14 +1134,69 @@ struct ReviewView: View {
 }
 
 private struct SwipeBackEnabler: UIViewControllerRepresentable {
-    final class Controller: UIViewController {
+    let active: Bool
+    let canPop: Bool
+
+    final class Controller: UIViewController, UIGestureRecognizerDelegate {
+        var active = false { didSet { sync() } }
+        var canPop = true
+        private weak var installedOn: UIGestureRecognizer?
+        private weak var previousDelegate: (any UIGestureRecognizerDelegate)?
+
         override func didMove(toParent parent: UIViewController?) {
             super.didMove(toParent: parent)
-            navigationController?.interactivePopGestureRecognizer?.delegate = nil
-            navigationController?.interactivePopGestureRecognizer?.isEnabled = true
+            if parent == nil {
+                restore()
+            } else {
+                sync()
+            }
+        }
+
+        override func viewWillDisappear(_ animated: Bool) {
+            super.viewWillDisappear(animated)
+            restore()
+        }
+
+        private func sync() {
+            guard active, let recognizer = navigationController?.interactivePopGestureRecognizer else {
+                restore()
+                return
+            }
+            if installedOn !== recognizer {
+                restore()
+                previousDelegate = recognizer.delegate
+                installedOn = recognizer
+            }
+            recognizer.delegate = self
+            recognizer.isEnabled = true
+        }
+
+        private func restore() {
+            guard let recognizer = installedOn else { return }
+            if recognizer.delegate === self { recognizer.delegate = previousDelegate }
+            installedOn = nil
+            previousDelegate = nil
+        }
+
+        func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+            guard active, canPop, let nav = navigationController else { return false }
+            return nav.viewControllers.count > 1
         }
     }
 
-    func makeUIViewController(context: Context) -> Controller { Controller() }
-    func updateUIViewController(_ controller: Controller, context: Context) {}
+    func makeUIViewController(context: Context) -> Controller {
+        let controller = Controller()
+        controller.active = active
+        controller.canPop = canPop
+        return controller
+    }
+
+    func updateUIViewController(_ controller: Controller, context: Context) {
+        controller.canPop = canPop
+        controller.active = active
+    }
+
+    static func dismantleUIViewController(_ controller: Controller, coordinator: ()) {
+        controller.active = false
+    }
 }

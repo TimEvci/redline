@@ -249,6 +249,7 @@ final class CanvasModel {
     @ObservationIgnored var catcher: PencilCatcher?
     @ObservationIgnored private(set) var overlayMode = OverlayMode.none
     @ObservationIgnored var editable = true
+    @ObservationIgnored private(set) var hasSelection = false
     @ObservationIgnored var onBeginDrawing: (() -> Void)?
     @ObservationIgnored var onReplayTouch: (() -> Void)?
     @ObservationIgnored var onTapPage: (() -> Void)?
@@ -308,8 +309,19 @@ final class CanvasModel {
         guard inputMode != mode else { return }
         if mode == .scroll, toolsVisible { setTools(false) }
         inputMode = mode
-        let config = InputMode.config(mode: mode, pad: UIDevice.current.userInterfaceIdiom == .pad, base: basePanTouchTypes)
-        canvas.drawingGestureRecognizer.isEnabled = config.drawingEnabled
+        syncInputGestures()
+    }
+
+    func setHasSelection(_ selected: Bool) {
+        guard hasSelection != selected else { return }
+        hasSelection = selected
+        syncInputGestures()
+    }
+
+    func syncInputGestures() {
+        let pad = UIDevice.current.userInterfaceIdiom == .pad
+        let config = InputMode.config(mode: inputMode, pad: pad, base: basePanTouchTypes)
+        canvas.drawingGestureRecognizer.isEnabled = InputMode.drawingEnabled(mode: inputMode, pad: pad, hasSelection: hasSelection, editable: editable)
         zoom.scroll?.panGestureRecognizer.allowedTouchTypes = config.panTouchTypes
     }
 
@@ -547,6 +559,16 @@ enum InputMode {
         return (false, base.contains(pencil) ? base : base + [pencil])
     }
 
+    static func drawingEnabled(mode: InputMode, pad: Bool, hasSelection: Bool, editable: Bool) -> Bool {
+        guard editable else { return false }
+        if !pad && hasSelection { return false }
+        return config(mode: mode, pad: pad, base: []).drawingEnabled
+    }
+
+    static func allowDoubleTap(pad: Bool, interactive: Bool) -> Bool {
+        pad || !interactive
+    }
+
     static func tap(mode: InputMode, control: Control) -> (mode: InputMode, opensPalette: Bool) {
         switch (mode, control) {
         case (.draw, .hand), (.draw, .penHold): (.scroll, false)
@@ -574,6 +596,11 @@ enum InputMode {
         assert(tap(mode: .draw, control: .penHold) == (.scroll, false), "A long press on the pen enters scroll mode without the palette")
         assert(tap(mode: .scroll, control: .penHold) == (.draw, false), "A long press on the pen returns to draw without the palette")
         assert(UIImage(systemName: "hand.draw") != nil, "The hand.draw symbol exists")
+        assert(!drawingEnabled(mode: .draw, pad: false, hasSelection: true, editable: true), "Phone pauses drawing while a step card is open")
+        assert(drawingEnabled(mode: .draw, pad: true, hasSelection: true, editable: true), "iPad keeps Pencil drawing enabled while a step card is open")
+        assert(allowDoubleTap(pad: false, interactive: false), "Read-only reviews allow double-tap zoom on phone")
+        assert(!allowDoubleTap(pad: false, interactive: true), "Interactive phone reviews avoid double-tap conflict with finger ink")
+        assert(allowDoubleTap(pad: true, interactive: true), "iPad allows double-tap zoom during interactive reviews")
     }
     #endif
 }
@@ -915,18 +942,23 @@ struct CanvasView: UIViewRepresentable {
             coordinator?.followInk()
         }
 
-        let doubleTap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.doubleTap(_:)))
-        doubleTap.numberOfTapsRequired = 2
-        doubleTap.cancelsTouchesInView = false
-        doubleTap.delegate = context.coordinator
-        doubleTap.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.direct.rawValue)]
-        if UIDevice.current.userInterfaceIdiom == .pad { scroll.addGestureRecognizer(doubleTap) }
-
         let tap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.tap(_:)))
         tap.cancelsTouchesInView = false
         tap.delegate = context.coordinator
         tap.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.direct.rawValue)]
         scroll.addGestureRecognizer(tap)
+        context.coordinator.tapGesture = tap
+
+        if InputMode.allowDoubleTap(pad: UIDevice.current.userInterfaceIdiom == .pad, interactive: interactive) {
+            let doubleTap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.doubleTap(_:)))
+            doubleTap.numberOfTapsRequired = 2
+            doubleTap.cancelsTouchesInView = false
+            doubleTap.delegate = context.coordinator
+            doubleTap.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.direct.rawValue)]
+            scroll.addGestureRecognizer(doubleTap)
+            tap.require(toFail: doubleTap)
+            context.coordinator.doubleTapGesture = doubleTap
+        }
         return scroll
     }
 
@@ -965,6 +997,8 @@ struct CanvasView: UIViewRepresentable {
         var fit = UIEdgeInsets.zero
         var container: UIView?
         var scroll: UIScrollView?
+        var tapGesture: UITapGestureRecognizer?
+        var doubleTapGesture: UITapGestureRecognizer?
         var document = false
         var pages: Int?
         private var lastBounds: CGSize = .zero
@@ -1037,7 +1071,14 @@ struct CanvasView: UIViewRepresentable {
             model.zoomScale = scrollView.zoomScale
         }
 
-        func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
+        func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+            if gestureRecognizer === tapGesture { return model.hasSelection }
+            return true
+        }
+
+        func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
+            false
+        }
 
         @objc func doubleTap(_ gesture: UITapGestureRecognizer) {
             guard let scroll, let container else { return }
