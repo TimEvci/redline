@@ -217,6 +217,48 @@ test("a heading moves to the next sheet with the block after it", async () => {
   expect(sheetOf("Next")).toBe(1);
 }, 60_000);
 
+type Placed = { text: string; role: string; rect: Rect };
+
+const placed = async (id: string) => (await (await fetch(`${base}/api/items/${id}/elements`)).json()) as Placed[];
+
+const SHEET = 1088 * 2;
+const sheetIndex = (y: number) => Math.floor((y - 64) / SHEET);
+const insideContent = (r: Rect) => {
+  const top = 64 + sheetIndex(r.y) * SHEET + 2 * 72;
+  return r.y >= top && r.y + r.h <= top + 912 * 2;
+};
+
+test("a tall image shrinks to share its sheet with the heading", async () => {
+  const dir = join(home, "tallhead");
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, "tall.svg"), svg(400, 3000));
+  const filler = Array.from({ length: 12 }, (_, i) => `Filler paragraph ${i + 1}.\n`);
+  const path = join(dir, "doc.md");
+  writeFileSync(path, [...filler, "## Tall", "", "![Tall](tall.svg)", ""].join("\n"));
+  const item = await createClient({ url: base, home }).createReview({ markdownPath: path });
+  const elements = await placed(item.id);
+  const heading = elements.find((e) => e.text === "Tall" && e.role === "heading");
+  const image = elements.find((e) => e.text === "Tall" && e.role === "img");
+  if (!heading || !image) throw new Error("heading or image missing");
+  expect(sheetIndex(heading.rect.y)).toBe(sheetIndex(image.rect.y));
+  expect(image.rect.h).toBeLessThan(912 * 2);
+  expect(image.rect.h).toBeGreaterThanOrEqual(800 * 2);
+  expect(insideContent(image.rect)).toBe(true);
+  expect(item.pages).toBe(2);
+}, 60_000);
+
+test("a paragraph holding an image and a caption stays inside one sheet", async () => {
+  const dir = join(home, "caption");
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, "tall.svg"), svg(400, 3000));
+  const path = join(dir, "doc.md");
+  writeFileSync(path, ["Intro line.", "", "![Tall](tall.svg)  ", "caption words", ""].join("\n"));
+  const item = await createClient({ url: base, home }).createReview({ markdownPath: path });
+  const paragraph = (await placed(item.id)).find((e) => e.role === "p" && e.text.includes("caption words"));
+  if (!paragraph) throw new Error("paragraph missing");
+  expect(insideContent(paragraph.rect)).toBe(true);
+}, 60_000);
+
 test("long code lines and wide table cells wrap inside the page", async () => {
   const long = "x".repeat(200);
   const path = join(home, "wide.md");
@@ -269,6 +311,7 @@ test("a mermaid diagram renders as a graph that maps to its fence", async () => 
     source?: { lineStart: number; lineEnd: number };
   }[];
   const node = elements.find((e) => e.text === "Redline");
+  expect(item.imageSize.h).toBe(2 * (32 + 1088 * (item.pages ?? 0)));
   expect(node?.source).toMatchObject({ lineStart: 3, lineEnd: 6 });
   expect(elements.some((e) => e.text.includes("-->"))).toBe(false);
   expect(elements.some((e) => e.text.includes("font-family"))).toBe(false);

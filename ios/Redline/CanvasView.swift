@@ -7,10 +7,22 @@ import UIKit
 final class ZoomModel {
     var isOffFit = false
     @ObservationIgnored weak var scroll: UIScrollView?
+    @ObservationIgnored var followPaused = false
 
     func fit() {
         guard let scroll else { return }
         scroll.setZoomScale(scroll.minimumZoomScale, animated: true)
+    }
+
+    func fit(animated: Bool) {
+        guard let scroll, scroll.zoomScale != scroll.minimumZoomScale else { return }
+        guard animated else {
+            scroll.setZoomScale(scroll.minimumZoomScale, animated: false)
+            return
+        }
+        UIView.animate(withDuration: 0.35, delay: 0, options: [.curveEaseInOut, .beginFromCurrentState, .allowUserInteraction]) {
+            scroll.setZoomScale(scroll.minimumZoomScale, animated: false)
+        }
     }
 
     func zoom(to rect: CGRect, leadingObstruction: CGFloat = 0) {
@@ -39,7 +51,8 @@ final class ZoomModel {
     }
 
     func follow(_ rect: CGRect, maxFactor: CGFloat, animated: Bool) {
-        guard let scroll, scroll.bounds.width > 0 else { return }
+        guard let scroll, scroll.bounds.width > 0, !followPaused,
+              !(scroll.isTracking || scroll.isDragging || scroll.isZooming || scroll.isDecelerating) else { return }
         let padded = rect.insetBy(dx: -48, dy: -48)
         let fit = scroll.minimumZoomScale
         let scale = min(fit * maxFactor, scroll.maximumZoomScale, scroll.bounds.width / padded.width, scroll.bounds.height / padded.height)
@@ -54,6 +67,36 @@ final class ZoomModel {
             scroll.zoom(to: frame, animated: false)
         }
     }
+
+    #if DEBUG
+    private final class ZoomHost: NSObject, UIScrollViewDelegate {
+        let content: UIView
+        init(content: UIView) { self.content = content }
+        func viewForZooming(in scrollView: UIScrollView) -> UIView? { content }
+    }
+
+    static func verifyFollow() {
+        let frame = CGRect(x: 0, y: 0, width: 400, height: 400)
+        let content = UIView(frame: frame)
+        let host = ZoomHost(content: content)
+        let scroll = UIScrollView(frame: frame)
+        scroll.contentSize = frame.size
+        scroll.minimumZoomScale = 1
+        scroll.maximumZoomScale = 4
+        scroll.delegate = host
+        scroll.addSubview(content)
+        let model = ZoomModel()
+        model.scroll = scroll
+        let target = CGRect(x: 100, y: 100, width: 50, height: 50)
+        model.followPaused = true
+        model.follow(target, maxFactor: 2.5, animated: false)
+        assert(scroll.zoomScale == 1, "Follow must not move the camera while paused")
+        model.followPaused = false
+        model.follow(target, maxFactor: 2.5, animated: false)
+        assert(scroll.zoomScale > 1, "Follow must zoom in once resumed")
+        withExtendedLifetime(host) {}
+    }
+    #endif
 }
 
 enum OverlayMode {
@@ -685,7 +728,6 @@ struct CanvasView: UIViewRepresentable {
         tap.cancelsTouchesInView = false
         tap.delegate = context.coordinator
         tap.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.direct.rawValue)]
-        if UIDevice.current.userInterfaceIdiom == .pad { tap.require(toFail: doubleTap) }
         scroll.addGestureRecognizer(tap)
         return scroll
     }
@@ -767,6 +809,15 @@ struct CanvasView: UIViewRepresentable {
 
         @objc func tap(_ gesture: UITapGestureRecognizer) { model.onTapPage?() }
 
+        func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
+            model.zoom.followPaused = true
+        }
+
+        func scrollViewWillBeginZooming(_ scrollView: UIScrollView, with view: UIView?) {
+            guard let state = scrollView.pinchGestureRecognizer?.state, state == .began || state == .changed else { return }
+            model.zoom.followPaused = true
+        }
+
         func scrollViewDidScroll(_ scrollView: UIScrollView) {
             followInk()
             model.publishRail()
@@ -791,6 +842,7 @@ struct CanvasView: UIViewRepresentable {
 
         @objc func doubleTap(_ gesture: UITapGestureRecognizer) {
             guard let scroll, let container else { return }
+            model.zoom.followPaused = true
             let fit = scroll.minimumZoomScale
             if scroll.zoomScale > fit * 1.05 {
                 scroll.setZoomScale(fit, animated: true)
