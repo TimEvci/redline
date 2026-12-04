@@ -158,7 +158,10 @@ struct ReviewView: View {
                     refreshAfterStroke()
                 }
             }
-            .onChange(of: voice.phase) { old, new in announcePencil(from: old, to: new) }
+            .onChange(of: voice.phase) { old, new in
+                announcePencil(from: old, to: new)
+                canvas.ownsPencilTap = pencilAction == .record && new != .unavailable
+            }
             .onChange(of: resay.phase) { _, phase in
                 if phase == .idle, resayingID != nil, !resayFinishing { resayingID = nil }
             }
