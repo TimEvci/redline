@@ -23,6 +23,7 @@ struct InboxView: View {
     @ScaledMetric(relativeTo: .largeTitle) private var capHalf: CGFloat = 10
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Namespace private var zoom
 
     var body: some View {
         NavigationStack {
@@ -94,6 +95,7 @@ struct InboxView: View {
                 )
             ) { item in
                 ReviewView(item: item).id(item.id)
+                    .zoomTransition(from: item.id, in: zoom, enabled: !reduceMotion)
             }
         }
         .onChange(of: model.selection) { _, new in
@@ -225,7 +227,8 @@ struct InboxView: View {
                                 item: item,
                                 api: model.api,
                                 isNew: !model.openedIDs.contains(item.id),
-                                draft: model.drafts[item.id]
+                                draft: model.drafts[item.id],
+                                zoom: zoom
                             )
                         }
                         .buttonStyle(CardPressStyle())
@@ -249,7 +252,7 @@ struct InboxView: View {
                     ) {
                         ForEach(shown) { item in
                             Button { model.selection = item.id } label: {
-                                SentThumb(item: item, api: model.api)
+                                SentThumb(item: item, api: model.api, zoom: zoom)
                             }
                             .buttonStyle(CardPressStyle())
                             .contextMenu { deleteAction(item) }
@@ -279,6 +282,17 @@ struct InboxView: View {
     }
 }
 
+private extension View {
+    @ViewBuilder
+    func zoomTransition(from id: String, in namespace: Namespace.ID, enabled: Bool) -> some View {
+        if enabled {
+            navigationTransition(.zoom(sourceID: id, in: namespace))
+        } else {
+            self
+        }
+    }
+}
+
 private struct CardPressStyle: ButtonStyle {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -295,6 +309,7 @@ private struct WaitingCard: View {
     let api: Api
     let isNew: Bool
     let draft: Date?
+    let zoom: Namespace.ID
 
     private var hasDraft: Bool { draft != nil }
 
@@ -317,6 +332,7 @@ private struct WaitingCard: View {
         #endif
         VStack(alignment: .leading, spacing: 10) {
             Thumbnail(item: item, api: api, radius: Radius.thumb, draft: draft)
+                .matchedTransitionSource(id: item.id, in: zoom)
                 .overlay(alignment: .topTrailing) {
                     Text(tag ?? "new")
                         .padFont(.scribble)
@@ -366,9 +382,11 @@ private struct WaitingCard: View {
 private struct SentThumb: View {
     let item: Item
     let api: Api
+    let zoom: Namespace.ID
 
     var body: some View {
         Thumbnail(item: item, api: api, radius: 5)
+            .matchedTransitionSource(id: item.id, in: zoom)
             .opacity(0.55)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(
