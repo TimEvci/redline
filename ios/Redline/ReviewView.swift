@@ -34,7 +34,8 @@ struct ReviewView: View {
     @State private var timelineAway = false
     @State private var returnTask: Task<Void, Never>?
     @State private var pencilAnnounce = false
-    @State private var cardHeight: CGFloat = 0
+    @State private var cardSize: CGSize = .zero
+    @State private var cardAnchor: CGFloat = 23
     @State private var phoneLayout = false
     @State private var hintShown = false
     @State private var stepsStale = false
@@ -133,6 +134,7 @@ struct ReviewView: View {
             }
             .onChange(of: steps.revision) { syncMarks() }
             .onChange(of: steps.selectedID) { applyHighlight() }
+            .onChange(of: cardSize.width) { applyHighlight() }
             .onChange(of: replay.currentStepID) { _, id in
                 guard replay.mode == .playing, let id, let rect = steps.steps.first(where: { $0.id == id })?.rect else { return }
                 canvas.zoom.follow(rect, maxFactor: 2.5, animated: !reduceMotion)
@@ -443,10 +445,11 @@ struct ReviewView: View {
                 width: m.phone ? max(200, m.size.width - m.contentLeft - 16 - m.safe.trailing) : m.cardWidth,
                 maxHeight: m.size.height * 0.4,
                 resay: resayControl,
-                onDelete: { deleteStep(id) }
+                onDelete: { deleteStep(id) },
+                onHeader: { cardAnchor = StepCard.anchor(header: $0) }
             )
-            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { cardHeight = $0 }
-            .transition(.opacity.combined(with: .offset(x: -6)))
+            .onGeometryChange(for: CGSize.self) { $0.size } action: { cardSize = $0 }
+            .transition(reduceMotion ? .opacity : .opacity.combined(with: .offset(x: -6)))
             if m.phone {
                 card
                     .padding(.leading, m.contentLeft)
@@ -454,15 +457,15 @@ struct ReviewView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
             } else {
                 let y = positions[id] ?? m.railTop
-                if y - 23 + cardHeight > m.size.height - 88 - m.safe.bottom {
+                if y - cardAnchor + cardSize.height > m.size.height - 88 - m.safe.bottom {
                     card
                         .padding(.leading, m.contentLeft)
-                        .padding(.bottom, m.size.height - (y + 23))
+                        .padding(.bottom, m.size.height - (y + cardAnchor))
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
                 } else {
                     card
                         .padding(.leading, m.contentLeft)
-                        .padding(.top, y - 23)
+                        .padding(.top, y - cardAnchor)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 }
             }
@@ -730,7 +733,7 @@ struct ReviewView: View {
             selected: step.strokeIndexes.map { all[$0] },
             others: all.indices.filter { !chosen.contains($0) }.map { all[$0] }
         )
-        canvas.zoom.zoom(to: rect, leadingObstruction: phoneLayout ? 0 : 346)
+        canvas.zoom.zoom(to: rect, leadingObstruction: phoneLayout ? 0 : cardSize.width + Space.s16)
     }
 
     private func deleteStep(_ id: UUID) {
