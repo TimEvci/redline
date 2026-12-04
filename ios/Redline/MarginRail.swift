@@ -284,7 +284,7 @@ struct MarginRail: View {
                 .frame(minWidth: 44, minHeight: 44)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(ChromePressStyle())
         .accessibilityLabel(entry.isCluster ? "Steps \(entry.first) to \(entry.last)" : (hasVoice ? "Step \(entry.first), ink with voice note" : "Step \(entry.first)"))
         .accessibilityHint(entry.isCluster ? "Zooms in to spread these steps out" : (isMark ? "Shows this mark" : "Shows this spoken note"))
         .accessibilityAddTraits(selected ? .isSelected : [])
@@ -292,6 +292,9 @@ struct MarginRail: View {
 }
 
 struct StepCard: View {
+    static let minWidth: CGFloat = 220
+    static let actionHeight: CGFloat = 44
+
     let step: Step
     let time: Double
     let editable: Bool
@@ -299,6 +302,11 @@ struct StepCard: View {
     let maxHeight: CGFloat
     let resay: ResayControl?
     let onDelete: () -> Void
+    let onHeader: (CGFloat) -> Void
+
+    @State private var wordsHeight: CGFloat = 0
+
+    static func anchor(header: CGFloat) -> CGFloat { Space.s12 + header / 2 }
 
     private var headline: String {
         let words = step.words.joined(separator: " ")
@@ -306,61 +314,115 @@ struct StepCard: View {
         return step.kind == .mark ? step.strokeSummary : "Voice"
     }
 
+    private var chrome: CGFloat {
+        Space.s12 + 24 + Space.s8 + Space.s12 + (editable ? Line.border + Self.actionHeight : Space.s12)
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text("Step \(step.number)")
-                .padFont(.stepLabel)
-                .foregroundStyle(step.kind == .mark ? Theme.accent : Theme.voiceInk)
-            ViewThatFits(in: .vertical) {
-                words.fixedSize(horizontal: false, vertical: true)
-                ScrollView { words.frame(maxWidth: .infinity, alignment: .leading) }
-                    .scrollIndicators(.visible)
-            }
-            .frame(maxHeight: max(60, maxHeight - 96))
-            HStack(spacing: 14) {
-                if editable {
-                    if let resay {
-                        let active = resay.active == step.id
-                        let fresh = step.words.isEmpty
-                        action(active ? "Stop" : (fresh ? "Add voice" : "Say again"), color: active ? Theme.accent : Theme.textSecondary) { resay.start(step.id) }
-                            .disabled(resay.busy && !active)
-                            .accessibilityLabel(active ? "Stop and keep the new words" : (fresh ? "Add spoken words to this step" : "Say this step again"))
-                    }
-                    action("Delete", color: Theme.textSecondary, run: onDelete)
-                        .accessibilityLabel("Delete step")
+        HugWidth(min: Self.minWidth, max: width) {
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(alignment: .firstTextBaseline, spacing: Space.s16) {
+                    Text("Step \(step.number)")
+                        .padFont(.stepLabel)
+                        .foregroundStyle(step.kind == .mark ? Theme.accent : Theme.voiceInk)
+                    Spacer(minLength: 0)
+                    Text(ClockLabel.text(time))
+                        .padFont(.meta)
+                        .monospacedDigit()
+                        .foregroundStyle(Theme.textTertiary)
                 }
-                Spacer(minLength: 0)
-                Text(ClockLabel.text(time))
-                    .padFont(.meta)
-                    .monospacedDigit()
-                    .foregroundStyle(Theme.textSecondary)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { onHeader($0) }
+                .padding(.top, Space.s12)
+                if !headline.isEmpty {
+                    let cap = Swift.max(60, maxHeight - chrome)
+                    Group {
+                        if wordsHeight > cap {
+                            ScrollView { wordsText.frame(maxWidth: .infinity, alignment: .leading) }
+                                .scrollIndicators(.automatic)
+                                .frame(width: width - Space.s16 * 2, height: cap)
+                        } else {
+                            wordsText.fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                    .padding(.top, Space.s8)
+                    .background(alignment: .topLeading) {
+                        wordsText.fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .hidden()
+                            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { wordsHeight = $0 }
+                    }
+                }
+                if editable {
+                    Rectangle()
+                        .fill(Theme.separator)
+                        .frame(height: Line.border)
+                        .padding(.horizontal, -Space.s16)
+                        .padding(.top, Space.s12)
+                    HStack(spacing: Space.s16) {
+                        if let resay {
+                            let active = resay.active == step.id
+                            let fresh = step.words.isEmpty
+                            action(active ? "Stop" : (fresh ? "Add voice" : "Say again"), color: active ? Theme.text : Theme.textSecondary, stop: active) { resay.start(step.id) }
+                                .disabled(resay.busy && !active)
+                                .accessibilityLabel(active ? "Stop and keep the new words" : (fresh ? "Add spoken words to this step" : "Say this step again"))
+                        }
+                        action("Delete", color: Theme.textSecondary, run: onDelete)
+                            .accessibilityLabel("Delete step")
+                        Spacer(minLength: 0)
+                    }
+                    .frame(height: Self.actionHeight)
+                } else {
+                    Color.clear.frame(height: Space.s12)
+                }
             }
-            .frame(height: 18)
-            .padding(.top, 8)
+            .padding(.horizontal, Space.s16)
         }
-        .padding(.horizontal, 14)
-        .padding(.top, 12)
-        .padding(.bottom, 12)
-        .frame(width: width, alignment: .leading)
         .floating(in: RoundedRectangle.smooth(Radius.card))
         .accessibilityElement(children: .contain)
     }
 
-    private var words: some View {
+    private var wordsText: some View {
         Text(headline)
             .padFont(.note)
             .foregroundStyle(step.words.isEmpty ? Theme.textSecondary : Theme.text)
     }
 
-    private func action(_ title: String, color: Color, run: @escaping () -> Void) -> some View {
+    private func action(_ title: String, color: Color, stop: Bool = false, run: @escaping () -> Void) -> some View {
         Button(action: run) {
-            Text(title)
-                .padFont(.meta, weight: 500)
-                .foregroundStyle(color)
-                .frame(minHeight: 44)
-                .contentShape(Rectangle())
+            HStack(spacing: Space.s4) {
+                if stop {
+                    Image(systemName: "stop.fill")
+                        .font(.system(size: 8))
+                        .foregroundStyle(Theme.accent)
+                }
+                Text(title)
+                    .padFont(.meta, weight: 500)
+                    .foregroundStyle(color)
+            }
+            .frame(minHeight: Self.actionHeight)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+    }
+}
+
+private struct HugWidth: Layout {
+    let min: CGFloat
+    let max: CGFloat
+
+    private func width(_ subview: LayoutSubview) -> CGFloat {
+        Swift.min(max, Swift.max(min, subview.sizeThatFits(.unspecified).width))
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let child = subviews.first else { return .zero }
+        let w = width(child)
+        return CGSize(width: w, height: child.sizeThatFits(ProposedViewSize(width: w, height: nil)).height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard let child = subviews.first else { return }
+        child.place(at: bounds.origin, proposal: ProposedViewSize(width: bounds.width, height: bounds.height))
     }
 }
 

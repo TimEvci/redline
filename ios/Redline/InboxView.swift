@@ -233,6 +233,7 @@ struct InboxView: View {
                         }
                         .buttonStyle(CardPressStyle())
                         .contextMenu { deleteAction(item) }
+                        .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.97)))
                     }
                 }
             }
@@ -256,6 +257,7 @@ struct InboxView: View {
                             }
                             .buttonStyle(CardPressStyle())
                             .contextMenu { deleteAction(item) }
+                            .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.97)))
                         }
                     }
                     if done.count > Self.reviewedLimit {
@@ -273,6 +275,7 @@ struct InboxView: View {
             }
         }
         .padding(.top, 36)
+        .animation(reduceMotion ? .easeOut(duration: 0.15) : .snappy(duration: 0.25), value: waiting.map(\.id) + done.map(\.id))
     }
 
     private func deleteAction(_ item: Item) -> some View {

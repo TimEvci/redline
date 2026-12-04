@@ -34,7 +34,8 @@ struct ReviewView: View {
     @State private var timelineAway = false
     @State private var returnTask: Task<Void, Never>?
     @State private var pencilAnnounce = false
-    @State private var cardHeight: CGFloat = 0
+    @State private var cardSize: CGSize = .zero
+    @State private var cardAnchor: CGFloat = 23
     @State private var phoneLayout = false
     @State private var hintShown = false
     @State private var stepsStale = false
@@ -88,6 +89,7 @@ struct ReviewView: View {
             ZStack(alignment: .topLeading) {
                 Theme.bg
                 content(m)
+                    .animation(.easeOut(duration: 0.2), value: image == nil)
                 MarginLines(x: m.marginX, double: true, top: m.safe.top)
                 MarginRail(
                     steps: steps.steps,
@@ -133,9 +135,13 @@ struct ReviewView: View {
             }
             .onChange(of: steps.revision) { syncMarks() }
             .onChange(of: steps.selectedID) { applyHighlight() }
+            .onChange(of: cardSize.width) { applyHighlight() }
             .onChange(of: replay.currentStepID) { _, id in
                 guard replay.mode == .playing, let id, let rect = steps.steps.first(where: { $0.id == id })?.rect else { return }
                 canvas.zoom.follow(rect, maxFactor: 2.5, animated: !reduceMotion)
+            }
+            .onChange(of: replay.finishes) {
+                canvas.zoom.fit(animated: !reduceMotion)
             }
             .onChange(of: replay.mode) { _, mode in
                 if mode != .off {
@@ -158,7 +164,10 @@ struct ReviewView: View {
                     refreshAfterStroke()
                 }
             }
-            .onChange(of: voice.phase) { old, new in announcePencil(from: old, to: new) }
+            .onChange(of: voice.phase) { old, new in
+                announcePencil(from: old, to: new)
+                canvas.ownsPencilTap = pencilAction == .record && new != .unavailable
+            }
             .onChange(of: resay.phase) { _, phase in
                 if phase == .idle, resayingID != nil, !resayFinishing { resayingID = nil }
             }
@@ -170,6 +179,9 @@ struct ReviewView: View {
                     await resay.stop()
                     await saveDraft()
                 }
+            }
+            .onChange(of: pencilAction) { _, action in
+                canvas.ownsPencilTap = action == .record && voice.phase != .unavailable
             }
             .onDisappear {
                 #if DEBUG
@@ -228,9 +240,9 @@ struct ReviewView: View {
                 Text(alert.message)
             }
             .task {
+                Haptics.prepare()
                 #if DEBUG
                 Trace.end("open chrome")
-                Haptics.prepare()
                 let meter = FrameMeter()
                 meter.start()
                 Task {
@@ -243,6 +255,7 @@ struct ReviewView: View {
                 canvas.onBeginDrawing = { [steps] in steps.selectedID = nil }
                 canvas.onReplayTouch = { [replay] in replay.stop() }
                 canvas.onTapPage = { [steps] in steps.selectedID = nil }
+                canvas.ownsPencilTap = pencilAction == .record && voice.phase != .unavailable
                 canvas.onPencilTap = { pencilTap() }
                 canvas.onPencilSqueeze = { pencilSqueeze() }
                 await loadImage()
@@ -250,6 +263,7 @@ struct ReviewView: View {
                 debugVoice()
                 debugPencilTap()
                 debugPencilSqueeze()
+                debugScrollMode()
                 await autoSend()
                 #endif
             }
@@ -285,30 +299,53 @@ struct ReviewView: View {
                 .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(ChromePressStyle())
         .accessibilityLabel(demo == nil ? "Back to inbox" : "Back")
     }
 
     private func tools(_ m: PadMetrics) -> some View {
         let enabled = image != nil && !sending
+        let drawing = canvas.inputMode == .draw
         return HStack(spacing: -4) {
+            if canScrollWithPencil {
+                Button {
+                    canvas.setInputMode(InputMode.tap(mode: canvas.inputMode, control: .hand).mode)
+                } label: {
+                    toolGlyph("hand.draw", active: !drawing)
+                }
+                .buttonStyle(.plain)
+                .disabled(!enabled)
+                .accessibilityLabel("Scroll with Pencil")
+                .accessibilityHint("Pencil scrolls the page and does not draw")
+                .accessibilityAddTraits(!drawing ? .isSelected : [])
+            }
             Button {
+                let next = InputMode.tap(mode: canvas.inputMode, control: .tool)
+                canvas.setInputMode(next.mode)
+                guard next.opensPalette else {
+                    canvas.select(.pen)
+                    return
+                }
                 if canvas.activeTool == .pen { canvas.setTools(!canvas.toolsVisible) } else { canvas.select(.pen) }
             } label: {
-                toolGlyph("applepencil.tip", active: canvas.activeTool == .pen, tint: Theme.accent)
+                toolGlyph("applepencil.tip", active: drawing && canvas.activeTool == .pen, tint: Theme.accent)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(ChromePressStyle())
             .disabled(!enabled)
             .accessibilityLabel("Pen")
-            .accessibilityHint(canvas.activeTool == .pen ? "Tap again for the palette" : "")
-            .accessibilityAddTraits(canvas.activeTool == .pen ? .isSelected : [])
+            .accessibilityHint(drawing && canvas.activeTool == .pen ? "Tap again for the palette" : "")
+            .accessibilityAddTraits(drawing && canvas.activeTool == .pen ? .isSelected : [])
             if m.landscape {
-                toolButton("highlighter", active: canvas.activeTool == .highlighter, label: "Highlighter") {
-                    canvas.select(canvas.activeTool == .highlighter ? .pen : .highlighter)
+                toolButton("highlighter", active: drawing && canvas.activeTool == .highlighter, label: "Highlighter") {
+                    let wasDrawing = canvas.inputMode == .draw
+                    canvas.setInputMode(InputMode.tap(mode: canvas.inputMode, control: .tool).mode)
+                    canvas.select(wasDrawing && canvas.activeTool == .highlighter ? .pen : .highlighter)
                 }
                 .disabled(!enabled)
-                toolButton("eraser", active: canvas.activeTool == .eraser, label: "Eraser") {
-                    canvas.select(canvas.activeTool == .eraser ? .pen : .eraser)
+                toolButton("eraser", active: drawing && canvas.activeTool == .eraser, label: "Eraser") {
+                    let wasDrawing = canvas.inputMode == .draw
+                    canvas.setInputMode(InputMode.tap(mode: canvas.inputMode, control: .tool).mode)
+                    canvas.select(wasDrawing && canvas.activeTool == .eraser ? .pen : .eraser)
                 }
                 .disabled(!enabled)
             }
@@ -322,12 +359,16 @@ struct ReviewView: View {
             } primaryAction: {
                 undo()
             }
-            .buttonStyle(.plain)
+            .buttonStyle(ChromePressStyle())
             .accessibilityLabel("Undo")
             .disabled((!canvas.canUndo && !canvas.canRedo) || sending)
             sendButton(glyph: !m.phone)
                 .padding(.leading, Space.s12)
         }
+    }
+
+    private var canScrollWithPencil: Bool {
+        item.isDocument && UIDevice.current.userInterfaceIdiom == .pad
     }
 
     private func toolGlyph(_ symbol: String, active: Bool, tint: Color? = nil) -> some View {
@@ -339,11 +380,12 @@ struct ReviewView: View {
             .overlay(Circle().strokeBorder(active ? Theme.separator : .clear, lineWidth: Line.border))
             .frame(width: 44, height: 44)
             .contentShape(Rectangle())
+            .animation(.easeOut(duration: 0.15), value: active)
     }
 
     private func toolButton(_ symbol: String, active: Bool, label: String, action: @escaping () -> Void) -> some View {
         Button(action: action) { toolGlyph(symbol, active: active) }
-            .buttonStyle(.plain)
+            .buttonStyle(ChromePressStyle())
             .accessibilityLabel(label)
             .accessibilityAddTraits(active ? .isSelected : [])
     }
@@ -367,9 +409,11 @@ struct ReviewView: View {
             .background(Theme.accentFill, in: Capsule())
             .frame(height: 44)
             .contentShape(Rectangle())
+            .animation(.easeOut(duration: 0.2), value: sending)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(ChromePressStyle())
         .opacity(steps.steps.isEmpty || image == nil ? 0.4 : 1)
+        .animation(.easeOut(duration: 0.2), value: steps.steps.isEmpty || image == nil)
         .disabled(steps.steps.isEmpty || image == nil || sending || sent)
         .accessibilityLabel(sending ? "Sending" : "Send")
         .accessibilityHint(steps.steps.isEmpty ? "Draw or speak first" : "")
@@ -379,7 +423,10 @@ struct ReviewView: View {
         ZStack(alignment: .bottomLeading) {
             Color.clear
             if image != nil, canvas.zoom.isOffFit {
-                Button { canvas.zoom.fit() } label: {
+                Button {
+                    canvas.zoom.followPaused = true
+                    canvas.zoom.fit()
+                } label: {
                     Label { Text("Fit") } icon: { Image.icon("arrow.down.right.and.arrow.up.left") }
                         .padFont(.label)
                         .foregroundStyle(Theme.textSecondary)
@@ -390,6 +437,7 @@ struct ReviewView: View {
                         .frame(minHeight: 44)
                         .contentShape(Rectangle())
                 }
+                .buttonStyle(ChromePressStyle())
                 .accessibilityLabel("Fit to screen")
                 .padding(.leading, m.contentLeft)
                 .padding(.bottom, 68 + m.safe.bottom)
@@ -447,10 +495,11 @@ struct ReviewView: View {
                 width: m.phone ? max(200, m.size.width - m.contentLeft - 16 - m.safe.trailing) : m.cardWidth,
                 maxHeight: m.size.height * 0.4,
                 resay: resayControl,
-                onDelete: { deleteStep(id) }
+                onDelete: { deleteStep(id) },
+                onHeader: { cardAnchor = StepCard.anchor(header: $0) }
             )
-            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { cardHeight = $0 }
-            .transition(.opacity.combined(with: .offset(x: -6)))
+            .onGeometryChange(for: CGSize.self) { $0.size } action: { cardSize = $0 }
+            .transition(reduceMotion ? .opacity : .opacity.combined(with: .offset(x: -6)))
             if m.phone {
                 card
                     .padding(.leading, m.contentLeft)
@@ -458,15 +507,15 @@ struct ReviewView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
             } else {
                 let y = positions[id] ?? m.railTop
-                if y - 23 + cardHeight > m.size.height - 88 - m.safe.bottom {
+                if y - cardAnchor + cardSize.height > m.size.height - 88 - m.safe.bottom {
                     card
                         .padding(.leading, m.contentLeft)
-                        .padding(.bottom, m.size.height - (y + 23))
+                        .padding(.bottom, m.size.height - (y + cardAnchor))
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
                 } else {
                     card
                         .padding(.leading, m.contentLeft)
-                        .padding(.top, y - 23)
+                        .padding(.top, y - cardAnchor)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 }
             }
@@ -524,7 +573,7 @@ struct ReviewView: View {
             if let toast = stepToast {
                 ToastView(toast: toast)
                     .id(toast.id)
-                    .transition(.opacity)
+                    .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
@@ -568,6 +617,7 @@ struct ReviewView: View {
             )
             .frame(width: m.size.width - m.clipLeft, height: m.size.height - m.clipTop - m.clipBottom)
             .offset(x: m.clipLeft, y: m.clipTop)
+            .transition(.opacity)
         } else if let loadError {
             VStack(spacing: Space.s12) {
                 Text("Couldn\u{2019}t load the image")
@@ -591,6 +641,7 @@ struct ReviewView: View {
                 .shadow(color: Theme.shadow.opacity(document ? 0 : 0.16), radius: 22, y: 18)
                 .padding(EdgeInsets(top: m.pageInset.top, leading: m.pageInset.left, bottom: m.pageInset.bottom, trailing: m.pageInset.right))
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: document ? .top : .center)
+                .transition(.opacity)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("Loading page")
         }
@@ -663,17 +714,19 @@ struct ReviewView: View {
 
     private func pencilSqueeze() {
         guard !item.isDone, image != nil, !sending else { return }
+        if canvas.toolsVisible && !canvas.ownsPencilTap { return }
         canvas.runPreferredSqueezeAction()
     }
 
     private func pencilTap() {
         guard !item.isDone, image != nil, !sending else { return }
-        if pencilAction == .system || voice.phase == .unavailable {
-            canvas.runPreferredTapAction()
-            return
+        switch PencilRouting.action(setting: pencilAction, voiceAvailable: voice.phase != .unavailable, toolsVisible: canvas.toolsVisible) {
+        case .voice:
+            pencilAnnounce = true
+            tapPill()
+        case .system: canvas.runPreferredTapAction()
+        case .ignore: break
         }
-        pencilAnnounce = true
-        tapPill()
     }
 
     private func announcePencil(from old: VoicePhase, to new: VoicePhase) {
@@ -703,10 +756,10 @@ struct ReviewView: View {
     }
 
     private func select(_ id: UUID) {
+        Haptics.selection()
         if replay.mode != .off {
             replay.seek(toStep: id)
         } else {
-            Haptics.selection()
             steps.selectedID = steps.selectedID == id ? nil : id
         }
     }
@@ -728,6 +781,7 @@ struct ReviewView: View {
     private func applyHighlight() {
         guard let id = steps.selectedID, let step = steps.steps.first(where: { $0.id == id }), let rect = step.rect else {
             canvas.clearHighlight()
+            canvas.zoom.releaseReserve(animated: !reduceMotion)
             return
         }
         let all = steps.drawing.strokes
@@ -736,7 +790,7 @@ struct ReviewView: View {
             selected: step.strokeIndexes.map { all[$0] },
             others: all.indices.filter { !chosen.contains($0) }.map { all[$0] }
         )
-        canvas.zoom.zoom(to: rect, leadingObstruction: phoneLayout ? 0 : 346)
+        canvas.zoom.zoom(to: rect, leadingObstruction: phoneLayout ? 0 : cardSize.width + Space.s16)
     }
 
     private func deleteStep(_ id: UUID) {
@@ -927,6 +981,14 @@ struct ReviewView: View {
         case "listening":
             voice.debugShow(.listening, settled: "Make the header calmer and", volatile: "drop the second")
         default: break
+        }
+    }
+
+    private func debugScrollMode() {
+        guard app.debugScrollMode, canScrollWithPencil else { return }
+        Task {
+            try? await Task.sleep(for: .seconds(1))
+            canvas.setInputMode(.scroll)
         }
     }
 
