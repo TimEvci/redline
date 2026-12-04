@@ -496,6 +496,7 @@ struct ReviewView: View {
                         .frame(height: 44)
                         .contentShape(Rectangle())
                         .onTapGesture { bringTimelineBack() }
+                        .padding(.bottom, m.safe.bottom)
                         .accessibilityElement()
                         .accessibilityLabel("Show timeline")
                         .accessibilityAddTraits(.isButton)

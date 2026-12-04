@@ -45,7 +45,9 @@ struct TimelineView: View {
     let onClose: () -> Void
 
     @State private var scrubbing = false
+    @State private var scrubTarget: UUID?
     @GestureState private var touching = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var focusedID: UUID? { replay.mode != .off ? replay.currentStepID : steps.selectedID }
 
@@ -77,6 +79,7 @@ struct TimelineView: View {
             }
             .buttonStyle(ChromePressStyle())
             .opacity(replay.mode == .off ? 0 : 1)
+            .animation(.easeOut(duration: 0.18), value: replay.mode == .off)
             .allowsHitTesting(replay.mode != .off)
             .accessibilityHidden(replay.mode == .off)
             .accessibilityLabel("Close replay")
@@ -118,16 +121,23 @@ struct TimelineView: View {
                     dot(mark.step, selected: mark.step.id == focusedID)
                         .position(x: inset + width * min(1, max(0, mark.time / total)), y: geo.size.height / 2)
                 }
+                if scrubbing {
+                    Circle()
+                        .fill(Theme.surface)
+                        .overlay(Circle().strokeBorder(Theme.accent, lineWidth: 2.5))
+                        .frame(width: 14, height: 14)
+                        .position(x: inset + width * progress, y: geo.size.height / 2)
+                        .allowsHitTesting(false)
+                        .transition(reduceMotion ? .opacity : .scale(scale: 0.5).combined(with: .opacity))
+                }
             }
             .frame(width: geo.size.width, height: geo.size.height)
             .contentShape(Rectangle())
             .gesture(scrub(inset: inset, width: width, total: total, marks: marks.map { ($0.step.id, $0.time) }))
             .onChange(of: touching) { _, now in
-                if !now, scrubbing {
-                    scrubbing = false
-                    replay.scrub(began: false)
-                }
+                if !now, scrubbing { finishScrub(target: scrubTarget) }
             }
+            .animation(.easeOut(duration: 0.15), value: scrubbing)
             .accessibilityElement(children: .contain)
             .accessibilityLabel("Replay position")
             .accessibilityValue(ClockLabel.text(elapsed))
@@ -175,6 +185,10 @@ struct TimelineView: View {
         forward ? ticks.filter { $0 > time + 0.001 }.min() : ticks.filter { $0 < time - 0.001 }.max()
     }
 
+    nonisolated static func shouldTickHaptic(before: UUID?, after: UUID?) -> Bool {
+        after != nil && after != before
+    }
+
     #if DEBUG
     static func verify() {
         let ticks: [Double] = [0, 2, 5]
@@ -185,13 +199,28 @@ struct TimelineView: View {
         assert(stepTime(from: 0, ticks: ticks, forward: false) == nil, "Back from the first tick has no target")
         assert(stepTime(from: 3, ticks: ticks, forward: false) == 2, "Back between ticks goes to the earlier tick")
         assert(stepTime(from: 1, ticks: [], forward: true) == nil, "No ticks means no target")
+        let a = UUID(), b = UUID()
+        assert(shouldTickHaptic(before: nil, after: a), "Entering the first step from idle triggers a haptic")
+        assert(shouldTickHaptic(before: a, after: b), "Crossing to a new step triggers a haptic")
+        assert(!shouldTickHaptic(before: a, after: a), "Staying on the same step does not retrigger")
+        assert(!shouldTickHaptic(before: a, after: nil), "Clearing step does not trigger a haptic")
     }
     #endif
 
     private func seek(_ move: () -> Void) {
         let before = replay.currentStepID
         move()
-        if before != nil, replay.currentStepID != before { Haptics.selection() }
+        if Self.shouldTickHaptic(before: before, after: replay.currentStepID) { Haptics.selection() }
+    }
+
+    private func finishScrub(target: UUID?) {
+        scrubbing = false
+        scrubTarget = nil
+        if let target {
+            replay.seek(toStep: target)
+            Haptics.selection()
+        }
+        replay.scrub(began: false)
     }
 
     private func scrub(inset: CGFloat, width: CGFloat, total: Double, marks: [(UUID, Double)]) -> some Gesture {
@@ -200,21 +229,22 @@ struct TimelineView: View {
             .updating($touching) { _, state, _ in state = true }
             .onChanged { value in
                 guard replay.available, scrubbing || abs(value.translation.width) > 6 else { return }
+                let at = time(value.location.x)
+                scrubTarget = Self.nearest(marks, to: at)
                 if !scrubbing {
                     scrubbing = true
                     replay.scrub(began: true)
                 }
-                seek { replay.seek(to: time(value.location.x)) }
+                seek { replay.seek(to: at) }
             }
             .onEnded { value in
                 let target = Self.nearest(marks, to: time(value.location.x))
                 guard scrubbing else {
+                    scrubTarget = nil
                     if let target { onSelect(target) }
                     return
                 }
-                scrubbing = false
-                if let target { seek { replay.seek(toStep: target) } }
-                replay.scrub(began: false)
+                finishScrub(target: target)
             }
     }
 }
