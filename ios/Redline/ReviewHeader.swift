@@ -56,7 +56,7 @@ struct ReviewHeader: View {
             .frame(minHeight: 44)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(ChromePressStyle())
         .popover(isPresented: $showDetail) {
             AskDetail(item: item, link: link)
                 .presentationCompactAdaptation(.popover)

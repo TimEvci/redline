@@ -124,7 +124,7 @@ private struct OnboardingChrome: View {
                     .frame(minHeight: 44)
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(ChromePressStyle())
                 .foregroundStyle(Theme.text)
                 .opacity(step == .welcome ? 0 : 1)
                 .disabled(step == .welcome)
@@ -294,21 +294,25 @@ private struct CopyButton: View {
     let value: String
     let label: String
     @State private var copied = false
+    @State private var copyTask: Task<Void, Never>?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         Button {
             UIPasteboard.general.string = value
             Haptics.selection()
             copied = true
-            Task {
+            copyTask?.cancel()
+            copyTask = Task {
                 try? await Task.sleep(for: .seconds(2))
+                guard !Task.isCancelled else { return }
                 copied = false
             }
         } label: {
             Label {
                 Text(copied ? "Copied" : title)
             } icon: {
-                Image.icon(copied ? "checkmark" : "doc.on.doc").contentTransition(.symbolEffect(.replace))
+                Image.icon(copied ? "checkmark" : "doc.on.doc").symbolReplace(reduceMotion: reduceMotion)
             }
             .padFont(.label)
             .foregroundStyle(Theme.text)
@@ -320,7 +324,7 @@ private struct CopyButton: View {
             .frame(minHeight: 44)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(ChromePressStyle())
         .accessibilityLabel(copied ? "Copied" : label)
     }
 }

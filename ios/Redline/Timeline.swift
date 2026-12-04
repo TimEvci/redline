@@ -90,7 +90,7 @@ struct TimelineView: View {
     private var playButton: some View {
         Button(action: onPlay) {
             Image(systemName: replay.mode == .playing ? "pause.fill" : "play.fill")
-                .contentTransition(.symbolEffect(.replace))
+                .symbolReplace(reduceMotion: reduceMotion)
                 .font(.system(size: 11))
                 .foregroundStyle(Theme.bg)
                 .frame(width: 28, height: 28)

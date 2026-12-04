@@ -151,9 +151,13 @@ struct ServerAddress: View {
     var expands = false
 
     @State private var revealed = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        Button { revealed.toggle() } label: {
+        Button {
+            Haptics.selection()
+            revealed.toggle()
+        } label: {
             HStack(spacing: Space.s8) {
                 Text(text)
                     .font(font)
@@ -163,13 +167,15 @@ struct ServerAddress: View {
                     .blur(radius: revealed ? 0 : 6)
                 if expands { Spacer(minLength: 0) }
                 Image.icon(revealed ? "eye.slash" : "eye")
+                    .symbolReplace(reduceMotion: reduceMotion)
                     .font(font)
                     .foregroundStyle(color)
             }
+            .animation(.easeOut(duration: 0.18), value: revealed)
             .frame(minHeight: 44)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(ChromePressStyle())
         .accessibilityLabel("Server address")
         .accessibilityValue(revealed ? text : "Hidden")
         .accessibilityHint(revealed ? "Hides the address" : "Shows the address")

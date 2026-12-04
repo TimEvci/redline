@@ -27,7 +27,8 @@ struct ReviewView: View {
     @State private var voice = VoiceNotes()
     @State private var resay = VoiceNotes()
     @State private var resayingID: UUID?
-    @State private var penHeldAt: Date?
+    @State private var penHoldTriggered = false
+    @State private var suppressPenTap = false
     @State private var resayFinishing = false
     @State private var stepToast: Toast?
     @State private var toastTask: Task<Void, Never>?
@@ -323,20 +324,21 @@ struct ReviewView: View {
         return HStack(spacing: -4) {
             if canScrollWithPencil {
                 Button {
+                    Haptics.selection()
                     canvas.setInputMode(InputMode.tap(mode: canvas.inputMode, control: .hand).mode)
                 } label: {
                     toolGlyph("hand.draw", active: !drawing)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(ChromePressStyle())
                 .disabled(!enabled)
                 .accessibilityLabel("Scroll with Pencil")
                 .accessibilityHint("Pencil scrolls the page and does not draw")
                 .accessibilityAddTraits(!drawing ? .isSelected : [])
             }
             Button {
-                if let held = penHeldAt {
-                    penHeldAt = nil
-                    if Date.now.timeIntervalSince(held) < 2 { return }
+                if suppressPenTap {
+                    suppressPenTap = false
+                    return
                 }
                 let next = InputMode.tap(mode: canvas.inputMode, control: .tool)
                 canvas.setInputMode(next.mode)
@@ -353,11 +355,22 @@ struct ReviewView: View {
             .accessibilityLabel("Pen")
             .accessibilityHint(drawing && canvas.activeTool == .pen ? "Tap again for the palette" : "")
             .accessibilityAddTraits(drawing && canvas.activeTool == .pen ? .isSelected : [])
-            .simultaneousGesture(LongPressGesture(minimumDuration: 0.5).onEnded { _ in
-                guard canScrollWithPencil, enabled else { return }
-                penHeldAt = .now
-                togglePencilScroll()
-            })
+            .simultaneousGesture(
+                LongPressGesture(minimumDuration: 0.5)
+                    .sequenced(before: DragGesture(minimumDistance: 0))
+                    .onChanged { value in
+                        guard canScrollWithPencil, enabled, !penHoldTriggered else { return }
+                        if case .second(true, _) = value {
+                            penHoldTriggered = true
+                            suppressPenTap = true
+                            togglePencilScroll()
+                        }
+                    }
+                    .onEnded { _ in
+                        penHoldTriggered = false
+                        DispatchQueue.main.async { suppressPenTap = false }
+                    }
+            )
             .accessibilityActions {
                 if canScrollWithPencil {
                     Button(drawing ? "Scroll with Pencil" : "Draw with Pencil") { togglePencilScroll() }
@@ -506,14 +519,23 @@ struct ReviewView: View {
             if replay.mode == .off, showPill {
                 let talking = voiceActive
                 let wordsMax = min(360, max(120, m.size.width - m.clipLeft - m.safe.trailing - 124))
-                VoiceCapsule(notes: activeVoice, maxWordsWidth: wordsMax) { tapPill() }
+                let capsule = VoiceCapsule(notes: activeVoice, maxWordsWidth: wordsMax) { tapPill() }
                     .disabled(sending)
-                    .transition(.opacity)
                     .frame(maxWidth: .infinity, alignment: talking ? .center : .trailing)
                     .padding(.leading, talking ? m.clipLeft + Space.s12 : 0)
                     .padding(.trailing, talking ? m.safe.trailing + Space.s12 : m.chromeRight)
                     .padding(.bottom, (m.landscape && !talking ? 76 : 18) + m.safe.bottom)
-                    .animation(reduceMotion ? nil : .snappy(duration: 0.25), value: talking)
+                ZStack {
+                    if reduceMotion {
+                        capsule
+                            .id(talking)
+                            .transition(.opacity)
+                    } else {
+                        capsule
+                    }
+                }
+                .transition(.opacity)
+                .animation(reduceMotion ? .easeOut(duration: 0.15) : .snappy(duration: 0.25), value: talking)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)

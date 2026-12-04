@@ -171,7 +171,7 @@ struct InboxView: View {
                         .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(ChromePressStyle())
                 .accessibilityLabel("Settings")
             }
             .padding(.trailing, -13)
@@ -268,7 +268,7 @@ struct InboxView: View {
                                 .frame(minHeight: 44)
                                 .contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(ChromePressStyle())
                         .frame(maxWidth: .infinity)
                     }
                 }
@@ -301,6 +301,7 @@ private struct CardPressStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
+            .opacity(configuration.isPressed && reduceMotion ? 0.8 : 1)
             .scaleEffect(configuration.isPressed && !reduceMotion ? 0.98 : 1)
             .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
             .contentShape(Rectangle())
@@ -508,7 +509,7 @@ private struct FilterChip: View {
             .overlay(Capsule().strokeBorder(Theme.separator, lineWidth: Line.border))
             .contentShape(Capsule().inset(by: -10))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(ChromePressStyle())
         .accessibilityLabel("Clear filter, \(label)")
     }
 }
@@ -525,7 +526,7 @@ private struct FilterButton: View {
                 .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(ChromePressStyle())
         .accessibilityLabel("Filter")
         .accessibilityValue(active ? "On" : "Off")
     }
@@ -609,7 +610,7 @@ private struct FilterPanel: View {
             .frame(minHeight: 44)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(RowPressStyle())
         .accessibilityLabel(pending.map { $0 > 0 ? "\(name), \($0) waiting" : name } ?? name)
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
@@ -670,6 +671,7 @@ private struct EmptyInbox: View {
     let host: String
     @State private var progress: CGFloat = 0
     @State private var copied = false
+    @State private var copyTask: Task<Void, Never>?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private static let command = "redline request page.png"
@@ -700,15 +702,17 @@ private struct EmptyInbox: View {
                     UIPasteboard.general.string = Self.command
                     Haptics.selection()
                     copied = true
-                    Task {
+                    copyTask?.cancel()
+                    copyTask = Task {
                         try? await Task.sleep(for: .seconds(2))
+                        guard !Task.isCancelled else { return }
                         copied = false
                     }
                 } label: {
                     Label {
                         Text(copied ? "Copied" : "Copy")
                     } icon: {
-                        Image.icon(copied ? "checkmark" : "doc.on.doc").contentTransition(.symbolEffect(.replace))
+                        Image.icon(copied ? "checkmark" : "doc.on.doc").symbolReplace(reduceMotion: reduceMotion)
                     }
                 }
                 .buttonStyle(SecondaryButtonStyle())
