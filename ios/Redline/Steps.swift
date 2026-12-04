@@ -171,6 +171,7 @@ struct Step: Identifiable {
 struct StepBody: Codable, Sendable {
     let strokeIds: [String]
     let speech: [String]
+    var text: String?
 }
 
 struct SendPlan: Sendable {

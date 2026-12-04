@@ -334,6 +334,33 @@ describe("steps", () => {
     ]);
   });
 
+  test("step text is trimmed and returned as handwriting", async () => {
+    const id = await newItem();
+    const res = await post(`${base}/api/items/${id}/review`, {
+      ...big({}),
+      steps: [
+        { strokeIds: ["a"], speech: [], text: "  bigger  " },
+        { strokeIds: ["b"], speech: [], text: "   " },
+        { strokeIds: ["c"], speech: [] },
+      ],
+    });
+    expect(res.status).toBe(200);
+    const review = (await res.json()) as Review;
+    expect(review.marks[0]?.handwriting).toBe("bigger");
+    expect("handwriting" in (review.marks[1] ?? {})).toBe(false);
+    expect("handwriting" in (review.marks[2] ?? {})).toBe(false);
+  });
+
+  test("step text that is not a string or is too long returns 400", async () => {
+    const id = await newItem();
+    for (const text of [5, null, "x".repeat(501)]) {
+      const steps = [{ strokeIds: ["a"], speech: [], text }];
+      expect((await post(`${base}/api/items/${id}/review`, { ...big({}), steps })).status).toBe(400);
+    }
+    const ok = [{ strokeIds: ["a"], speech: [], text: "x".repeat(500) }];
+    expect((await post(`${base}/api/items/${id}/review`, { ...big({}), steps: ok })).status).toBe(200);
+  });
+
   test("bad steps return 400", async () => {
     const id = await newItem();
     const bad: unknown[] = [

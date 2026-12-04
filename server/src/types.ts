@@ -49,7 +49,7 @@ export type Stroke = {
 
 export type SpeechSegment = { text: string; start: string; end: string };
 
-export type StepInput = { strokeIds: string[]; speech: string[] };
+export type StepInput = { strokeIds: string[]; speech: string[]; text?: string };
 
 export type ReviewBody = {
   annotatedPng: string;
@@ -68,6 +68,7 @@ export type Mark = {
   kind: "mark" | "margin" | "voice";
   elements: MatchedElement[];
   speech: string[];
+  handwriting?: string;
 };
 
 export type Review = {
@@ -150,6 +151,8 @@ const parseLines = (v: unknown, max: number): string[] | null => {
   return out;
 };
 
+const HANDWRITING_MAX = 500;
+
 const parseSteps = (v: unknown, strokes: Stroke[]): StepInput[] | null => {
   if (!Array.isArray(v) || v.length > STEPS_MAX) return null;
   const known = new Set(strokes.map((s) => s.id));
@@ -166,7 +169,14 @@ const parseSteps = (v: unknown, strokes: Stroke[]): StepInput[] | null => {
       seen.add(id);
       strokeIds.push(id);
     }
-    out.push({ strokeIds, speech });
+    let text: string | undefined;
+    if (step.text !== undefined) {
+      if (typeof step.text !== "string") return null;
+      const trimmed = step.text.trim();
+      if (trimmed.length > HANDWRITING_MAX) return null;
+      if (trimmed.length > 0) text = trimmed;
+    }
+    out.push({ strokeIds, speech, ...(text ? { text } : {}) });
   }
   return out;
 };

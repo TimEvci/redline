@@ -75,6 +75,7 @@ const buildMark = (
   imageSize: Size,
   speech: string[],
   step: number,
+  handwriting?: string,
 ): PlacedMark => {
   const bbox = union(group.map((s) => s.bbox));
   const kind = bbox.x >= imageSize.w ? "margin" : "mark";
@@ -85,6 +86,7 @@ const buildMark = (
     kind,
     elements: kind === "margin" ? [] : matchElements(bbox, imageSize, elements),
     speech,
+    ...(handwriting ? { handwriting } : {}),
   };
 };
 
@@ -109,6 +111,7 @@ export const marksFromSteps = (steps: StepInput[], strokes: Stroke[], elements: 
             imageSize,
             step.speech,
             i + 1,
+            step.text,
           ),
   );
   const leftover = strokes.filter((s) => !used.has(s.id));

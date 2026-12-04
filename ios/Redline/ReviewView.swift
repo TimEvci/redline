@@ -868,8 +868,9 @@ struct ReviewView: View {
             let drawing = canvas.canvas.drawing
             let speech = voice.speech
             let plan = steps.plan()
+            let filled = await Handwriting.fill(plan, drawing: drawing)
             let body = try await Task.detached(priority: .userInitiated) {
-                try Composer.body(image: image, drawing: drawing, speech: speech, plan: plan)
+                try Composer.body(image: image, drawing: drawing, speech: speech, plan: filled)
             }.value
             #if DEBUG
             Trace.end("compose")

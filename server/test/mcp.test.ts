@@ -237,6 +237,21 @@ test("request_review lists steps in the order given", async () => {
   expect(text).not.toContain("Mark 1");
 }, 40_000);
 
+test("a step with handwriting prints a wrote line before its said lines", async () => {
+  const call = client.callTool({
+    name: "request_review",
+    arguments: { image_path: src, title: "Wrote", timeout_s: 30 },
+  });
+  const item = await waitForPending("Wrote");
+  await postReview(item, [stroke("a", { x: 20, y: 20, w: 40, h: 40 })], [], {
+    steps: [{ strokeIds: ["a"], speech: ["this one"], text: "make it blue" }],
+  });
+  const text = textOf(await call);
+  const wrote = text.indexOf('wrote: "make it blue"');
+  expect(wrote).toBeGreaterThan(-1);
+  expect(text.indexOf('said: "this one"')).toBeGreaterThan(wrote);
+}, 40_000);
+
 test("a voice step prints as Step N: voice with its said lines", async () => {
   const call = client.callTool({
     name: "request_review",

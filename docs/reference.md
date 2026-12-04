@@ -80,7 +80,7 @@ All paths work behind any prefix.
 | `DELETE /api/items/:id` | Delete an item. |
 | `GET /api/items/:id/image` | The original image. |
 | `GET /api/items/:id/elements` | The element map from the capture. |
-| `POST /api/items/:id/review` | Send strokes, the annotated PNG, and optionally ordered `steps` (`strokeIds`, `speech`). A step with no `strokeIds` must have `speech`; it becomes a `voice` mark with `bbox: null`. Older apps may send loose `notes`, which land in `unplacedSpeech`. Returns the marks, each with a `step` number. One review per item. |
+| `POST /api/items/:id/review` | Send strokes, the annotated PNG, and optionally ordered `steps` (`strokeIds`, `speech`, optional `text`: recognised handwriting, up to 500 characters, returned as `handwriting` on the mark). A step with no `strokeIds` must have `speech`; it becomes a `voice` mark with `bbox: null`. Older apps may send loose `notes`, which land in `unplacedSpeech`. Returns the marks, each with a `step` number. One review per item. |
 | `GET /api/items/:id/annotated` | The annotated PNG. |
 | `POST /api/devices` | Register a device for push. |
 | `DELETE /api/devices/:token` | Remove a device. |
