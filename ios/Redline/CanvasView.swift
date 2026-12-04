@@ -46,14 +46,7 @@ final class ZoomModel {
         let maxX = max(minX, scroll.contentSize.width + scroll.contentInset.right - scroll.bounds.width)
         let x = min(max(scroll.contentOffset.x, minX), maxX)
         guard x != scroll.contentOffset.x else { return }
-        let offset = CGPoint(x: x, y: scroll.contentOffset.y)
-        if animated {
-            UIView.animate(withDuration: 0.3, delay: 0, options: [.curveEaseInOut, .beginFromCurrentState]) {
-                scroll.contentOffset = offset
-            }
-        } else {
-            scroll.contentOffset = offset
-        }
+        scroll.setContentOffset(CGPoint(x: x, y: scroll.contentOffset.y), animated: animated)
     }
 
     func spread(_ rect: CGRect, factor: CGFloat, animated: Bool) -> Bool {
