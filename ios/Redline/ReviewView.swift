@@ -171,6 +171,9 @@ struct ReviewView: View {
                     await saveDraft()
                 }
             }
+            .onChange(of: pencilAction) { _, action in
+                canvas.ownsPencilTap = action == .record && voice.phase != .unavailable
+            }
             .onDisappear {
                 #if DEBUG
                 Trace.end("send")
@@ -243,6 +246,7 @@ struct ReviewView: View {
                 canvas.onBeginDrawing = { [steps] in steps.selectedID = nil }
                 canvas.onReplayTouch = { [replay] in replay.stop() }
                 canvas.onTapPage = { [steps] in steps.selectedID = nil }
+                canvas.ownsPencilTap = pencilAction == .record && voice.phase != .unavailable
                 canvas.onPencilTap = { pencilTap() }
                 canvas.onPencilSqueeze = { pencilSqueeze() }
                 await loadImage()
@@ -657,17 +661,19 @@ struct ReviewView: View {
 
     private func pencilSqueeze() {
         guard !item.isDone, image != nil, !sending else { return }
+        if canvas.toolsVisible && !canvas.ownsPencilTap { return }
         canvas.runPreferredSqueezeAction()
     }
 
     private func pencilTap() {
         guard !item.isDone, image != nil, !sending else { return }
-        if pencilAction == .system || voice.phase == .unavailable {
-            canvas.runPreferredTapAction()
-            return
+        switch PencilRouting.action(setting: pencilAction, voiceAvailable: voice.phase != .unavailable, toolsVisible: canvas.toolsVisible) {
+        case .voice:
+            pencilAnnounce = true
+            tapPill()
+        case .system: canvas.runPreferredTapAction()
+        case .ignore: break
         }
-        pencilAnnounce = true
-        tapPill()
     }
 
     private func announcePencil(from old: VoicePhase, to new: VoicePhase) {

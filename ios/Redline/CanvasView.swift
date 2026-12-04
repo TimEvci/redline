@@ -142,7 +142,20 @@ final class CanvasModel {
     func toolsDidChange(_ visible: Bool) {
         if !visible, let pen { picker?.selectedToolItem = pen }
         if toolsVisible != visible { toolsVisible = visible }
-        pencilInteraction?.isEnabled = !visible
+        syncForeignPencil()
+    }
+
+    @ObservationIgnored var ownsPencilTap = false {
+        didSet { syncForeignPencil() }
+    }
+
+    func syncForeignPencil() {
+        let own = ownsPencilTap && toolsVisible
+        for interaction in PencilRouting.foreignInteractions(ours: pencilInteraction) { interaction.isEnabled = !own }
+    }
+
+    func releaseForeignPencil() {
+        for interaction in PencilRouting.foreignInteractions(ours: pencilInteraction) { interaction.isEnabled = true }
     }
 
     @ObservationIgnored private var feedback: UICanvasFeedbackGenerator?
@@ -699,6 +712,7 @@ struct CanvasView: UIViewRepresentable {
 
     static func dismantleUIView(_ uiView: ZoomScrollView, coordinator: Coordinator) {
         coordinator.model.picker?.setVisible(false, forFirstResponder: coordinator.model.canvas)
+        coordinator.model.releaseForeignPencil()
     }
 
     @MainActor
@@ -735,6 +749,10 @@ struct CanvasView: UIViewRepresentable {
         }
 
         func toolPickerVisibilityDidChange(_ toolPicker: PKToolPicker) { model.toolsDidChange(toolPicker.isVisible) }
+
+        func toolPickerFramesObscuredDidChange(_ toolPicker: PKToolPicker) {
+            model.syncForeignPencil()
+        }
 
         func toolPickerSelectedToolItemDidChange(_ toolPicker: PKToolPicker) { model.toolDidChange() }
 
