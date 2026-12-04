@@ -64,7 +64,7 @@ test("code comments start with Why: or biome-ignore", () => {
       const slash = line.match(/^\s*\/\/(.*)$/) ?? line.match(/\s\/\/(.*)$/);
       if (slash) {
         const body = (slash[1] ?? "").trim();
-        const ok = body.startsWith("Why:") || body.startsWith("biome-ignore") || (ownLine && continuesWhy);
+        const ok: boolean = body.startsWith("Why:") || body.startsWith("biome-ignore") || (ownLine && continuesWhy);
         if (!ok) hits.push(`${rel}:${i + 1}: ${line.trim()}`);
         continuesWhy = ownLine && ok;
       } else {
@@ -143,7 +143,12 @@ test("CLI subcommands and flags in docs match USAGE in server/src/cli.ts", () =>
       const snippet = m[0];
       const isBlock = snippet.startsWith("```");
       const lines = isBlock
-        ? snippet.split("\n").slice(1, -1).join("\n").replace(/\\\n\s*/g, " ").split("\n")
+        ? snippet
+            .split("\n")
+            .slice(1, -1)
+            .join("\n")
+            .replace(/\\\n\s*/g, " ")
+            .split("\n")
         : [snippet.slice(1, -1)];
       for (const line of lines) {
         for (const sub of line.matchAll(/(?:^|[\s`(&|;])redline\s+([a-z][a-z0-9-]*)/g)) {
@@ -197,7 +202,8 @@ test("backticked repo paths in docs exist", () => {
 
 test("Swift views use theme fonts and colors outside Theme.swift", () => {
   const badFont = /\.font\(\.(?:body|title\d*|headline|subheadline|footnote|caption\d*|callout|largeTitle)\b/;
-  const named = "red|orange|yellow|green|mint|teal|cyan|blue|indigo|purple|pink|brown|white|gray|black|primary|secondary";
+  const named =
+    "red|orange|yellow|green|mint|teal|cyan|blue|indigo|purple|pink|brown|white|gray|black|primary|secondary";
   const badColor = new RegExp(
     `\\b(?:Color|UIColor)\\((?:red|white|hue):|\\bColor\\(hex\\b|\\bUIColor\\.system[A-Z]|\\b(?:Color|UIColor)\\.(?:${named})\\b|\\.(?:foregroundStyle|foregroundColor|tint|background|fill|stroke)\\(\\.(?:${named})\\b`,
   );
