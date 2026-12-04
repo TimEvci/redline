@@ -1,6 +1,7 @@
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { basename, isAbsolute, join, relative, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 import { capture } from "./capture.ts";
 import type { Config } from "./config.ts";
 import { renderMarkdown } from "./markdown.ts";
@@ -50,9 +51,10 @@ export const createClient = (config: Pick<Config, "url" | "home">) => {
   };
 
   const loadMarkdown = async (markdownPath: string) => {
-    const file = Bun.file(resolve(markdownPath));
+    const path = resolve(markdownPath);
+    const file = Bun.file(path);
     if (!(await file.exists())) throw new RedlineError(`Markdown file not found: ${markdownPath}`);
-    const { html, title } = renderMarkdown(await file.text());
+    const { html, title } = renderMarkdown(await file.text(), pathToFileURL(`${dirname(path)}/`).href);
     const dir = await mkdtemp(join(tmpdir(), "redline-md-"));
     try {
       const page = join(dir, "page.html");

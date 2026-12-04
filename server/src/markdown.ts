@@ -19,18 +19,19 @@ ul, ol { padding-left: 1.5em; }
 li { margin: 0.25em 0; }
 a { color: #0a58ca; }
 code { font: 0.9em ui-monospace, Menlo, Consolas, monospace; background: #f3f4f6; padding: 0.1em 0.35em; border-radius: 4px; }
-pre { background: #f3f4f6; padding: 14px 18px; border-radius: 8px; overflow: hidden; font-size: 14px; line-height: 1.5; }
+pre { background: #f3f4f6; padding: 14px 18px; border-radius: 8px; overflow: hidden; font-size: 14px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
 pre code { background: none; padding: 0; font-size: 1em; }
 blockquote { margin-left: 0; padding: 0.1em 1.2em; border-left: 4px solid #d0d7de; color: #57606a; }
 table { border-collapse: collapse; width: 100%; }
 th, td { border: 1px solid #d0d7de; padding: 6px 10px; text-align: left; }
+td { overflow-wrap: anywhere; }
 th { background: #f6f8fa; }
 hr { border: 0; border-top: 1px solid #d0d7de; margin: 2em 0; }
-img { max-width: 100%; }
+img { max-width: 100%; max-height: 912px; vertical-align: bottom; }
 `;
 
 const PAGINATE = String.raw`
-(() => {
+addEventListener("load", () => {
   const H = 912;
   const stack = document.getElementById("stack");
   const src = document.getElementById("src");
@@ -124,8 +125,14 @@ const PAGINATE = String.raw`
     if (fits()) return;
     if (page.children.length > 1 && node.offsetHeight <= H) {
       node.remove();
+      const last = page;
+      const prev = page.lastElementChild;
+      const carry = page.children.length > 1 && /^H[1-6]$/.test(prev.tagName) ? prev : null;
       page = newPage();
+      if (carry) page.append(carry);
       page.append(node);
+      if (fits()) return;
+      if (carry) last.append(carry);
       if (fits()) return;
     }
     split(node);
@@ -133,7 +140,7 @@ const PAGINATE = String.raw`
   page = newPage();
   for (const node of [...src.children]) place(node);
   src.remove();
-})();
+});
 `;
 
 const isTable = (t: Token): t is Tokens.Table => t.type === "table";
@@ -180,7 +187,7 @@ const renderList = (source: string, offset: number, token: Tokens.List, parse: (
   return `<${tag}>\n${items.join("")}</${tag}>\n`;
 };
 
-export const renderMarkdown = (markdown: string): RenderedMarkdown => {
+export const renderMarkdown = (markdown: string, baseUrl?: string): RenderedMarkdown => {
   const source = markdown.replace(/\r\n?/g, "\n");
   const tokens = new Lexer().lex(source);
   const parse = (t: Token[]) => Parser.parse(t);
@@ -201,7 +208,7 @@ export const renderMarkdown = (markdown: string): RenderedMarkdown => {
   });
   const html = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${escapeHtml(title ?? "Markdown")}</title><style>${STYLE}</style></head>
+${baseUrl ? `<base href="${escapeHtml(baseUrl)}">` : ""}<title>${escapeHtml(title ?? "Markdown")}</title><style>${STYLE}</style></head>
 <body><div id="stack"></div><div id="src">
 ${body.join("")}</div><script>${PAGINATE}</script></body></html>`;
   return { html, title };
