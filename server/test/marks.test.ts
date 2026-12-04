@@ -112,4 +112,19 @@ describe("steps", () => {
     ]);
     expect(marks[0]?.speech).toEqual(["first"]);
   });
+
+  test("step text becomes handwriting and an absent text adds no key", () => {
+    const strokes = [stroke("a", { x: 0, y: 0, w: 10, h: 10 }), stroke("b", { x: 500, y: 500, w: 10, h: 10 })];
+    const marks = marksFromSteps(
+      [
+        { strokeIds: ["a"], speech: [], text: "make it blue" },
+        { strokeIds: ["b"], speech: [] },
+      ],
+      strokes,
+      [],
+      { w: 1000, h: 1000 },
+    );
+    expect(marks[0]?.handwriting).toBe("make it blue");
+    expect(marks[1] && "handwriting" in marks[1]).toBe(false);
+  });
 });

@@ -36,6 +36,7 @@ How to read the result:
 - A "voice" step has no mark. It is what the reviewer said between marks. Treat it as an instruction at that point in the order.
 - A "mark" step lists the page elements it covers, best match first, as selector, role, text and score. Elements only appear for url and markdown_path reviews. For markdown_path, each element line starts with file:lines, the source lines to edit.
 - The reviewer may speak while they draw. What they said appears as "said:" lines under the step. Spoken words explain the marks.
+- A step may also have a "wrote:" line. It is the app's on-device reading of the reviewer's handwriting in that step. It can be wrong. Check it against the image.
 - The speech is a raw on-device transcript. It often mishears code words, names and selectors. Clean it up from context: the page elements under the step, names in the code and files you work on, and the text in the image. Before you act, restate your reading of each step in one line, so the reviewer can catch a wrong guess.
 - Legacy: older app versions had a right margin for notes. A "margin" step is a note written there, and a circled number points to the margin note with that number.
 - The text also gives file paths for the annotated image and review.json, which has every stroke.`;
@@ -55,6 +56,7 @@ const describeMark = (mark: Mark) => {
     const where = e.source ? `${e.source.file}:${e.source.lineStart}\u2013${e.source.lineEnd}` : e.selector;
     lines.push(`  - ${where} (${e.role}) "${e.text}" score ${e.score.toFixed(2)}`);
   }
+  if (mark.handwriting) lines.push(`  wrote: "${mark.handwriting}"`);
   for (const said of mark.speech) lines.push(`  said: "${said}"`);
   return lines.join("\n");
 };
