@@ -5,6 +5,8 @@ struct VoiceCapsule: View {
     let action: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var speaking = false
+    @State private var level: CGFloat = 0
+    @State private var breathing = false
 
     private var open: Bool { notes.phase == .listening }
     private var preparing: Bool { notes.phase == .preparing }
@@ -53,18 +55,26 @@ struct VoiceCapsule: View {
 
     @ViewBuilder
     private var wave: some View {
-        let symbol = Image(systemName: "waveform")
-            .font(.system(size: 18, weight: .medium))
+        let glyph = VoiceGlyph(height: 18, scales: open && !reduceMotion ? Self.scales(speaking ? level : 0) : [1, 1, 1])
             .foregroundStyle(open ? Theme.accent : Theme.textTertiary)
             .frame(width: 24)
-            .accessibilityHidden(true)
         if reduceMotion {
-            symbol.opacity(open && speaking ? 1 : 0.6)
+            glyph.opacity(open && speaking ? 1 : 0.6)
         } else if open {
-            symbol.symbolEffect(.variableColor.iterative, options: .speed(0.8), isActive: speaking)
+            glyph.animation(.linear(duration: 0.08), value: level).animation(.easeOut(duration: 0.25), value: speaking)
         } else {
-            symbol.symbolEffect(.pulse, options: .repeating, isActive: preparing)
+            glyph
+                .opacity(breathing ? 0.35 : 1)
+                .animation(preparing ? .easeInOut(duration: 0.7).repeatForever() : .default, value: breathing)
+                .onAppear { breathing = preparing }
+                .onChange(of: preparing) { _, now in breathing = now }
         }
+    }
+
+    static func scales(_ level: CGFloat) -> [CGFloat] {
+        let rest: [CGFloat] = [0.9, 0.6, 0.65]
+        let gain: [CGFloat] = [1.1, 1.4, 1.2]
+        return (0..<3).map { rest[$0] + (1 - rest[$0]) * min(1, level * gain[$0]) }
     }
 
     private var words: some View {
@@ -91,17 +101,24 @@ struct VoiceCapsule: View {
     }
 
     private func listen() async {
+        breathing = preparing
         guard open else {
             speaking = false
+            level = 0
             return
         }
         var heard = -Double.infinity
+        var smooth = 0.0
         while !Task.isCancelled {
             let now = CACurrentMediaTime()
-            if notes.meter.raw(at: now) > 0.08 { heard = now }
+            let raw = notes.meter.raw(at: now)
+            if raw > 0.08 { heard = now }
             let next = now - heard < 0.6
             if next != speaking { speaking = next }
-            try? await Task.sleep(for: .milliseconds(120))
+            smooth += (raw - smooth) * (raw > smooth ? 0.6 : 0.25)
+            let rounded = CGFloat((smooth * 40).rounded() / 40)
+            if rounded != level { level = rounded }
+            try? await Task.sleep(for: .milliseconds(40))
         }
     }
 }

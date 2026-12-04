@@ -94,11 +94,12 @@ struct ReviewView: View {
                     plan: plan,
                     metrics: m,
                     selectedID: steps.selectedID,
+                    recording: activeVoice.phase == .listening,
+                    speakingID: replay.mode == .playing ? replay.speakingStepID : nil,
                     onSelect: select,
                     onCluster: spread
                 )
-                .opacity(canvas.railHidden ? 0 : 1)
-                .allowsHitTesting(!canvas.railHidden)
+                .allowsHitTesting(!canvas.railLocked)
                 chrome(m)
                 bottomLayer(m)
                 stepCard(m, positions: plan.positions)
@@ -116,7 +117,6 @@ struct ReviewView: View {
         .animation(.easeOut(duration: 0.2), value: replay.caption)
         .animation(.easeOut(duration: 0.2), value: showPill)
         .animation(.easeOut(duration: 0.18), value: steps.selectedID)
-        .animation(.easeOut(duration: 0.2), value: canvas.railHidden)
     }
 
     private var observed: some View {

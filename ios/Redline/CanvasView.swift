@@ -74,7 +74,7 @@ final class CanvasModel {
     private(set) var toolsVisible = false
     private(set) var isDrawing = false
     private(set) var railY: [UUID: CGFloat] = [:]
-    private(set) var railHidden = false
+    private(set) var railLocked = false
     private(set) var activeTool = ToolKind.pen
     @ObservationIgnored weak var pageView: UIView?
     @ObservationIgnored private var latestMarks: [(id: UUID, number: Int, rect: CGRect)] = []
@@ -310,7 +310,7 @@ final class CanvasModel {
         overlayMode = .replay
         canvas.isUserInteractionEnabled = false
         catcher?.isUserInteractionEnabled = true
-        railHidden = true
+        railLocked = true
     }
 
     func showReplay(_ frame: ReplayFrame, in timeline: ReplayTimeline) {
@@ -324,7 +324,7 @@ final class CanvasModel {
         overlayMode = .none
         canvas.isUserInteractionEnabled = editable
         catcher?.isUserInteractionEnabled = false
-        railHidden = false
+        railLocked = false
     }
 
 }
