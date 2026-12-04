@@ -360,11 +360,11 @@ struct StepCard: View {
                         .padding(.top, Space.s12)
                     HStack(spacing: Space.s16) {
                         if let resay {
-                            let active = resay.active == step.id
-                            let fresh = step.words.isEmpty
-                            action(active ? "Stop" : (fresh ? "Add voice" : "Say again"), color: active ? Theme.text : Theme.textSecondary, stop: active) { resay.start(step.id) }
-                                .disabled(resay.busy && !active)
-                                .accessibilityLabel(active ? "Stop and keep the new words" : (fresh ? "Add spoken words to this step" : "Say this step again"))
+                            let voice = resay.voice(for: step.id, hasWords: !step.words.isEmpty)
+                            let stop = voice == .stop
+                            action(Self.voiceTitle(voice, fresh: step.words.isEmpty), color: stop ? Theme.text : Theme.textSecondary, stop: stop) { resay.start(step.id) }
+                                .disabled(voice == .waiting)
+                                .accessibilityLabel(Self.voiceLabel(voice, resaying: resay.active == step.id))
                         }
                         action("Delete", color: Theme.textSecondary, run: onDelete)
                             .accessibilityLabel("Delete step")
@@ -379,6 +379,19 @@ struct StepCard: View {
         }
         .floating(in: RoundedRectangle.smooth(Radius.card))
         .accessibilityElement(children: .contain)
+    }
+
+    private static func voiceTitle(_ voice: ResayControl.Voice, fresh: Bool) -> String {
+        if voice == .stop { return "Stop" }
+        return fresh ? "Add voice" : "Say again"
+    }
+
+    private static func voiceLabel(_ voice: ResayControl.Voice, resaying: Bool) -> String {
+        switch voice {
+        case .stop: resaying ? "Stop and keep the new words" : "Stop recording"
+        case .add: "Add spoken words to this step"
+        case .again, .waiting: "Say this step again"
+        }
     }
 
     private var wordsText: some View {
