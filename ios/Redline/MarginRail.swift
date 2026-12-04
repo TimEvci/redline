@@ -219,7 +219,7 @@ struct MarginRail: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .animation(.easeOut(duration: 0.2), value: plan)
+        .animation(reduceMotion ? .easeOut(duration: 0.15) : .easeOut(duration: 0.2), value: plan.entries.map(\.ids))
         .sensoryFeedback(.alignment, trigger: pops)
         .onAppear {
             heard = voiced
