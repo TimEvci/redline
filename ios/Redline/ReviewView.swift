@@ -88,6 +88,7 @@ struct ReviewView: View {
             ZStack(alignment: .topLeading) {
                 Theme.bg
                 content(m)
+                    .animation(.easeOut(duration: 0.2), value: image == nil)
                 MarginLines(x: m.marginX, double: true)
                 MarginRail(
                     steps: steps.steps,
@@ -137,6 +138,9 @@ struct ReviewView: View {
                 guard replay.mode == .playing, let id, let rect = steps.steps.first(where: { $0.id == id })?.rect else { return }
                 canvas.zoom.follow(rect, maxFactor: 2.5, animated: !reduceMotion)
             }
+            .onChange(of: replay.finishes) {
+                canvas.zoom.fit(animated: !reduceMotion)
+            }
             .onChange(of: replay.mode) { _, mode in
                 if mode != .off {
                     steps.selectedID = nil
@@ -158,7 +162,10 @@ struct ReviewView: View {
                     refreshAfterStroke()
                 }
             }
-            .onChange(of: voice.phase) { old, new in announcePencil(from: old, to: new) }
+            .onChange(of: voice.phase) { old, new in
+                announcePencil(from: old, to: new)
+                canvas.ownsPencilTap = pencilAction == .record && new != .unavailable
+            }
             .onChange(of: resay.phase) { _, phase in
                 if phase == .idle, resayingID != nil, !resayFinishing { resayingID = nil }
             }
@@ -170,6 +177,9 @@ struct ReviewView: View {
                     await resay.stop()
                     await saveDraft()
                 }
+            }
+            .onChange(of: pencilAction) { _, action in
+                canvas.ownsPencilTap = action == .record && voice.phase != .unavailable
             }
             .onDisappear {
                 #if DEBUG
@@ -228,9 +238,9 @@ struct ReviewView: View {
                 Text(alert.message)
             }
             .task {
+                Haptics.prepare()
                 #if DEBUG
                 Trace.end("open chrome")
-                Haptics.prepare()
                 let meter = FrameMeter()
                 meter.start()
                 Task {
@@ -243,6 +253,7 @@ struct ReviewView: View {
                 canvas.onBeginDrawing = { [steps] in steps.selectedID = nil }
                 canvas.onReplayTouch = { [replay] in replay.stop() }
                 canvas.onTapPage = { [steps] in steps.selectedID = nil }
+                canvas.ownsPencilTap = pencilAction == .record && voice.phase != .unavailable
                 canvas.onPencilTap = { pencilTap() }
                 canvas.onPencilSqueeze = { pencilSqueeze() }
                 await loadImage()
@@ -286,7 +297,7 @@ struct ReviewView: View {
                 .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(ChromePressStyle())
         .accessibilityLabel(demo == nil ? "Back to inbox" : "Back")
     }
 
@@ -317,7 +328,7 @@ struct ReviewView: View {
             } label: {
                 toolGlyph("applepencil.tip", active: drawing && canvas.activeTool == .pen, tint: Theme.accent)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(ChromePressStyle())
             .disabled(!enabled)
             .accessibilityLabel("Pen")
             .accessibilityAddTraits(drawing && canvas.activeTool == .pen ? .isSelected : [])
@@ -345,7 +356,7 @@ struct ReviewView: View {
             } primaryAction: {
                 undo()
             }
-            .buttonStyle(.plain)
+            .buttonStyle(ChromePressStyle())
             .accessibilityLabel("Undo")
             .disabled((!canvas.canUndo && !canvas.canRedo) || sending)
             sendButton(glyph: !m.phone)
@@ -366,11 +377,12 @@ struct ReviewView: View {
             .overlay(Circle().strokeBorder(active ? Theme.separator : .clear, lineWidth: Line.border))
             .frame(width: 44, height: 44)
             .contentShape(Rectangle())
+            .animation(.easeOut(duration: 0.15), value: active)
     }
 
     private func toolButton(_ symbol: String, active: Bool, label: String, action: @escaping () -> Void) -> some View {
         Button(action: action) { toolGlyph(symbol, active: active) }
-            .buttonStyle(.plain)
+            .buttonStyle(ChromePressStyle())
             .accessibilityLabel(label)
             .accessibilityAddTraits(active ? .isSelected : [])
     }
@@ -394,9 +406,11 @@ struct ReviewView: View {
             .background(Theme.accentFill, in: Capsule())
             .frame(height: 44)
             .contentShape(Rectangle())
+            .animation(.easeOut(duration: 0.2), value: sending)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(ChromePressStyle())
         .opacity(steps.steps.isEmpty || image == nil ? 0.4 : 1)
+        .animation(.easeOut(duration: 0.2), value: steps.steps.isEmpty || image == nil)
         .disabled(steps.steps.isEmpty || image == nil || sending || sent)
         .accessibilityLabel(sending ? "Sending" : "Send")
     }
@@ -405,7 +419,10 @@ struct ReviewView: View {
         ZStack(alignment: .bottomLeading) {
             Color.clear
             if image != nil, canvas.zoom.isOffFit {
-                Button { canvas.zoom.fit() } label: {
+                Button {
+                    canvas.zoom.followPaused = true
+                    canvas.zoom.fit()
+                } label: {
                     Label { Text("Fit") } icon: { Image.icon("arrow.down.right.and.arrow.up.left") }
                         .padFont(.label)
                         .foregroundStyle(Theme.textSecondary)
@@ -414,6 +431,7 @@ struct ReviewView: View {
                         .background(Theme.surface, in: Capsule())
                         .overlay(Capsule().strokeBorder(Theme.separator, lineWidth: Line.border))
                 }
+                .buttonStyle(ChromePressStyle())
                 .accessibilityLabel("Fit to screen")
                 .padding(.leading, m.contentLeft)
                 .padding(.bottom, 72 + m.safe.bottom)
@@ -548,7 +566,7 @@ struct ReviewView: View {
             if let toast = stepToast {
                 ToastView(toast: toast)
                     .id(toast.id)
-                    .transition(.opacity)
+                    .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
@@ -592,6 +610,7 @@ struct ReviewView: View {
             )
             .frame(width: m.size.width - m.clipLeft, height: m.size.height - m.clipTop - m.clipBottom)
             .offset(x: m.clipLeft, y: m.clipTop)
+            .transition(.opacity)
         } else if let loadError {
             VStack(spacing: Space.s12) {
                 Text("Couldn\u{2019}t load the image")
@@ -615,6 +634,7 @@ struct ReviewView: View {
                 .shadow(color: Theme.shadow.opacity(document ? 0 : 0.16), radius: 22, y: 18)
                 .padding(EdgeInsets(top: m.pageInset.top, leading: m.pageInset.left, bottom: m.pageInset.bottom, trailing: m.pageInset.right))
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: document ? .top : .center)
+                .transition(.opacity)
         }
     }
 
@@ -685,17 +705,19 @@ struct ReviewView: View {
 
     private func pencilSqueeze() {
         guard !item.isDone, image != nil, !sending else { return }
+        if canvas.toolsVisible && !canvas.ownsPencilTap { return }
         canvas.runPreferredSqueezeAction()
     }
 
     private func pencilTap() {
         guard !item.isDone, image != nil, !sending else { return }
-        if pencilAction == .system || voice.phase == .unavailable {
-            canvas.runPreferredTapAction()
-            return
+        switch PencilRouting.action(setting: pencilAction, voiceAvailable: voice.phase != .unavailable, toolsVisible: canvas.toolsVisible) {
+        case .voice:
+            pencilAnnounce = true
+            tapPill()
+        case .system: canvas.runPreferredTapAction()
+        case .ignore: break
         }
-        pencilAnnounce = true
-        tapPill()
     }
 
     private func announcePencil(from old: VoicePhase, to new: VoicePhase) {
@@ -725,10 +747,10 @@ struct ReviewView: View {
     }
 
     private func select(_ id: UUID) {
+        Haptics.selection()
         if replay.mode != .off {
             replay.seek(toStep: id)
         } else {
-            Haptics.selection()
             steps.selectedID = steps.selectedID == id ? nil : id
         }
     }

@@ -12,9 +12,14 @@ struct RedlineApp: App {
         PadFont.verify()
         RailLayout.verify()
         InputMode.verify()
+        VoiceCapsule.verify()
         StepGrouping.verify()
+        ReplayModel.verify()
         CanvasModel.verifySettle()
         ReviewArchive.verify()
+        ZoomModel.verifyFollow()
+        TimelineView.verify()
+        PencilRouting.verify()
         for family in PadFont.families {
             Logger(subsystem: "dev.tevci.redline", category: "fonts").debug("\(family): \(UIFont.fontNames(forFamilyName: family).joined(separator: ", "))")
         }
