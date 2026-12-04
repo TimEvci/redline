@@ -66,7 +66,7 @@ struct VoiceCapsule: View {
             .frame(width: 24)
             .animation(.easeOut(duration: 0.15), value: speaking)
         } else if open {
-            VoiceGlyph(height: 18, scales: Self.scales(level: level, speaking: speaking))
+            VoiceGlyph(height: 18, scales: Self.scales(level: level, speaking: speaking), heights: VoiceGlyph.liveHeights)
                 .foregroundStyle(Theme.accent)
                 .opacity(speaking ? 1 : Self.restOpacity)
                 .frame(width: 24)
@@ -104,9 +104,9 @@ struct VoiceCapsule: View {
         let silent = scales(level: 0.9, speaking: false)
         assert(silent == [0, 0, 0], "Silence collapses all three bars to equal dots")
         assert(scales(level: 0, speaking: false) == silent, "Silent level does not matter")
-        let heights = VoiceGlyph.heights
+        let heights = VoiceGlyph.liveHeights
         func bars(_ level: CGFloat) -> [CGFloat] {
-            zip(heights, scales(level: level, speaking: true)).map { $0 * $1 }
+            zip(heights, scales(level: level, speaking: true)).map { max(VoiceGlyph.dot, $0 * $1) }
         }
         let levels: [CGFloat] = [0.15, 0.3, 0.5, 0.7, 0.9, 1.0]
         for (quiet, loud) in zip(levels, levels.dropFirst()) {
@@ -115,6 +115,7 @@ struct VoiceCapsule: View {
         }
         let quietBars = bars(0.15), loudBars = bars(1)
         assert((0..<3).allSatisfy { loudBars[$0] > quietBars[$0] }, "Loud bars are taller than quiet bars")
+        assert((0..<3).allSatisfy { loudBars[$0] - quietBars[$0] >= 5 }, "Every bar, also the first, visibly moves with the level")
         for level: CGFloat in [0.15, 0.5, 1] {
             let h = bars(level)
             assert(h[1] > h[0] && h[1] > h[2], "The middle bar stays tallest at level \(level)")
