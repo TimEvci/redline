@@ -45,6 +45,7 @@ struct ReviewView: View {
     @State private var stepsStale = false
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var colorScheme
 
     init(item: Item, demo: Demo? = nil) {
         self.item = item
@@ -437,30 +438,32 @@ struct ReviewView: View {
     }
 
     private func sendButton(glyph: Bool) -> some View {
-        Button { Task { await send() } } label: {
+        let ready = !steps.steps.isEmpty && image != nil
+        let ink = ready ? Theme.onAccent : Theme.textSecondary
+        return Button { Task { await send() } } label: {
             HStack(spacing: Space.s8) {
                 if glyph {
                     LoopGlyph()
-                        .stroke(Theme.onAccent, style: StrokeStyle(lineWidth: 1.7, lineCap: .round, lineJoin: .round))
+                        .stroke(ink, style: StrokeStyle(lineWidth: 1.7, lineCap: .round, lineJoin: .round))
                         .frame(width: 22, height: 16)
                 }
                 Text("Send").padFont(.cardTitle, points: 14)
             }
-            .foregroundStyle(Theme.onAccent)
+            .foregroundStyle(ink)
             .opacity(sending ? 0 : 1)
             .overlay { if sending { ProgressView().controlSize(.small).tint(Theme.onAccent) } }
             .padding(.leading, glyph ? 10 : Space.s12)
             .padding(.trailing, Space.s12)
             .frame(height: 36)
-            .background(Theme.accentFill, in: Capsule())
+            .background(ready ? Theme.accentFill : Theme.surfaceSunken, in: Capsule())
+            .overlay(Capsule().strokeBorder(ready ? .clear : Theme.separator, lineWidth: Line.border))
             .frame(height: 44)
             .contentShape(Rectangle())
             .animation(.easeOut(duration: 0.2), value: sending)
+            .animation(.easeOut(duration: 0.2), value: ready)
         }
         .buttonStyle(ChromePressStyle())
-        .opacity(steps.steps.isEmpty || image == nil ? 0.4 : 1)
-        .animation(.easeOut(duration: 0.2), value: steps.steps.isEmpty || image == nil)
-        .disabled(steps.steps.isEmpty || image == nil || sending || sent)
+        .disabled(!ready || sending || sent)
         .accessibilityLabel(sending ? "Sending" : "Send")
         .accessibilityHint(steps.steps.isEmpty ? "Draw or speak first" : "")
     }
@@ -703,9 +706,9 @@ struct ReviewView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
             let document = item.isDocument
-            SkeletonBlock(radius: 2, fill: Theme.paper)
-                .aspectRatio(document ? DocumentSheet.width / DocumentSheet.height : max(0.2, 1.4 * item.imageSize.w / max(1, item.imageSize.h)), contentMode: .fit)
-                .shadow(color: Theme.shadow.opacity(document ? 0 : 0.16), radius: 22, y: 18)
+            SkeletonBlock(radius: Radius.block, fill: Theme.surfaceSunken)
+                .aspectRatio(document ? DocumentSheet.width / DocumentSheet.height : max(0.2, item.imageSize.w / max(1, item.imageSize.h)), contentMode: .fit)
+                .shadow(color: Theme.shadow.opacity(document ? 0 : Double(Theme.pageLiftOpacity(dark: colorScheme == .dark))), radius: 22, y: 18)
                 .padding(EdgeInsets(top: m.pageInset.top, leading: m.pageInset.left, bottom: m.pageInset.bottom, trailing: m.pageInset.right))
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: document ? .top : .center)
                 .transition(.opacity)

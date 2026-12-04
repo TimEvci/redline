@@ -314,6 +314,7 @@ private struct WaitingCard: View {
     let isNew: Bool
     let draft: Date?
     let zoom: Namespace.ID
+    @Environment(\.colorScheme) private var colorScheme
 
     private var hasDraft: Bool { draft != nil }
 
@@ -371,7 +372,7 @@ private struct WaitingCard: View {
                 .offset(x: -1.5)
                 .accessibilityHidden(true)
         }
-        .shadow(color: Theme.shadow.opacity(0.16), radius: 14, y: 10)
+        .shadow(color: Theme.shadow.opacity(colorScheme == .dark ? 0.45 : 0.16), radius: 14, y: 10)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(
             (["To review", hasDraft ? "Draft" : nil, item.title, item.project, item.agent, time].compactMap { $0 }.filter { !$0.isEmpty })
@@ -386,7 +387,7 @@ private struct SentThumb: View {
     let zoom: Namespace.ID
 
     var body: some View {
-        Thumbnail(item: item, api: api, radius: 5)
+        Thumbnail(item: item, api: api, radius: Radius.thumb)
             .matchedTransitionSource(id: item.id, in: zoom)
             .opacity(0.55)
             .accessibilityElement(children: .ignore)
@@ -409,8 +410,8 @@ private struct SkeletonGrid: View {
                 VStack(alignment: .leading, spacing: 10) {
                     SkeletonBlock(radius: Radius.thumb, fill: Theme.surfaceSunken)
                         .aspectRatio(16 / 10, contentMode: .fit)
-                    SkeletonBlock(radius: 4, fill: Theme.surfaceSunken).frame(height: 14)
-                    SkeletonBlock(radius: 4, fill: Theme.surfaceSunken).frame(width: 120, height: 10)
+                    SkeletonBlock(radius: Radius.block, fill: Theme.surfaceSunken).frame(height: 14)
+                    SkeletonBlock(radius: Radius.block, fill: Theme.surfaceSunken).frame(width: 120, height: 10)
                 }
             }
         }
@@ -507,7 +508,8 @@ private struct FilterChip: View {
             .padding(.vertical, Space.s4)
             .background(Theme.surface, in: Capsule())
             .overlay(Capsule().strokeBorder(Theme.separator, lineWidth: Line.border))
-            .contentShape(Capsule().inset(by: -10))
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
         }
         .buttonStyle(ChromePressStyle())
         .accessibilityLabel("Clear filter, \(label)")

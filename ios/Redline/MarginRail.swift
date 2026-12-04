@@ -266,6 +266,7 @@ struct MarginRail: View {
             Text(entry.label)
                 .padFont(.stepNumber, points: entry.isCluster ? (metrics.landscape ? 14 : 12) : (entry.label.count > 2 ? numberSize - 4 : numberSize))
                 .fixedSize()
+                .offset(y: -1)
                 .foregroundStyle(selected ? Theme.onAccent : label(isMark: isMark, small: entry.isCluster || entry.label.count > 2))
                 .padding(.horizontal, entry.isCluster ? (metrics.landscape ? 7 : 5) : 2)
                 .frame(minWidth: diameter, minHeight: diameter)

@@ -183,7 +183,7 @@ extension Item {
 
 struct SkeletonBlock: View {
     var radius: CGFloat = Radius.field
-    var fill: Color = Theme.surface
+    var fill: Color = Theme.surfaceSunken
     @State private var dim = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 

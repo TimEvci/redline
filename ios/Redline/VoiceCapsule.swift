@@ -5,6 +5,7 @@ struct VoiceCapsule: View {
     var maxWordsWidth: CGFloat = 360
     let action: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var colorScheme
     @State private var speaking = false
     @State private var level: CGFloat = 0
     @State private var breathing = false
@@ -20,7 +21,7 @@ struct VoiceCapsule: View {
             }
             .background(Theme.surface, in: Capsule())
             .overlay(Capsule().strokeBorder(Theme.separator, lineWidth: Line.border))
-            .shadow(color: Theme.shadow.opacity(expanded ? 0.16 : 0), radius: 15, y: 12)
+            .shadow(color: Theme.shadow.opacity(expanded ? (colorScheme == .dark ? 0.45 : 0.16) : 0), radius: 15, y: 12)
             .contentShape(Capsule())
         }
         .buttonStyle(ChromePressStyle())
