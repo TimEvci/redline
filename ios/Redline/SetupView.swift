@@ -95,16 +95,14 @@ struct SetupView: View {
                     .foregroundStyle(Theme.text)
                     .lineLimit(1)
                 Spacer(minLength: 0)
-                if !changing {
-                    Button { changing = true } label: {
-                        Text("Change server")
-                            .padFont(.meta, weight: 500)
-                            .foregroundStyle(Theme.textSecondary)
-                            .frame(minHeight: 44)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(ChromePressStyle())
+                Button { changing.toggle() } label: {
+                    Text(changing ? "Cancel" : "Change server")
+                        .padFont(.meta, weight: 500)
+                        .foregroundStyle(Theme.textSecondary)
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
                 }
+                .buttonStyle(ChromePressStyle())
             }
             .padding(.horizontal, Space.s16)
             .frame(minHeight: 52)
@@ -306,5 +304,6 @@ private struct PencilTapRow: View {
             }
             .accessibilityHint("Changes what double-tap does")
         }
+        .animation(.easeOut(duration: 0.18), value: action)
     }
 }

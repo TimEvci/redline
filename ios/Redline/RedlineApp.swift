@@ -13,6 +13,7 @@ struct RedlineApp: App {
         PadMetrics.verify()
         RailLayout.verify()
         StepCardPlacement.verify()
+        ReviewView.verifyTimeline()
         InputMode.verify()
         VoiceCapsule.verify()
         StepGrouping.verify()

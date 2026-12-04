@@ -263,7 +263,6 @@ final class CanvasModel {
     @ObservationIgnored private var lastItem: PKToolPickerItem?
     @ObservationIgnored private var currentItem: PKToolPickerItem?
     @ObservationIgnored private var beforeEraser: PKToolPickerItem?
-    @ObservationIgnored var reduceMotion = false
     @ObservationIgnored var zoomScale: CGFloat = 1
     @ObservationIgnored var viewportTop: CGFloat = 0
     private(set) var visiblePage: Int?

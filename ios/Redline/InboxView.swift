@@ -67,22 +67,24 @@ struct InboxView: View {
                     #endif
                     }
                     MarginLines(x: m.marginX, double: !m.phone, top: m.safe.top)
-                    if filterOpen, showsFilter, let facets = model.facets {
-                        Color.clear
-                            .contentShape(Rectangle())
-                            .onTapGesture { filterOpen = false }
-                            .accessibilityHidden(true)
-                        FilterPanel(facets: facets, project: model.projectFilter, agent: model.agentFilter, maxHeight: full.height - (30 + m.safe.top + 46) - m.safe.bottom - Space.s24) {
-                            model.setFilter(project: $0, agent: $1)
-                            filterOpen = false
+                    ZStack(alignment: .topTrailing) {
+                        if filterOpen, showsFilter, let facets = model.facets {
+                            Color.clear
+                                .contentShape(Rectangle())
+                                .onTapGesture { filterOpen = false }
+                                .accessibilityHidden(true)
+                            FilterPanel(facets: facets, project: model.projectFilter, agent: model.agentFilter, maxHeight: full.height - (30 + m.safe.top + 46) - m.safe.bottom - Space.s24) {
+                                model.setFilter(project: $0, agent: $1)
+                                filterOpen = false
+                            }
+                            .padding(.top, 30 + m.safe.top + 46)
+                            .padding(.trailing, m.right + 34)
+                            .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.97, anchor: .topTrailing)))
                         }
-                        .padding(.top, 30 + m.safe.top + 46)
-                        .padding(.trailing, m.right + 34)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
-                        .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.97, anchor: .topTrailing)))
                     }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+                    .animation(.easeOut(duration: 0.15), value: filterOpen)
                 }
-                .animation(.easeOut(duration: 0.15), value: filterOpen)
                 .frame(width: full.width, height: full.height, alignment: .topLeading)
                 .ignoresSafeArea()
             }
@@ -149,33 +151,38 @@ struct InboxView: View {
         let items = model.sortedItems
         let waiting = items.filter { !$0.isDone }.count
         let capHalf = capHalf
-        return HStack(alignment: .firstTextBaseline, spacing: Space.s16) {
-            Wordmark()
-                .tracking(-0.6)
-                .accessibilityAddTraits(.isHeader)
-            if !items.isEmpty || model.hasFilter {
-                ReviewCount(waiting: waiting)
-                if model.hasFilter {
-                    FilterChip(label: model.filterLabel) { model.clearFilter() }
+        return VStack(alignment: .leading, spacing: Space.s8) {
+            HStack(alignment: .firstTextBaseline, spacing: Space.s16) {
+                Wordmark()
+                    .tracking(-0.6)
+                    .accessibilityAddTraits(.isHeader)
+                if !items.isEmpty || model.hasFilter {
+                    ReviewCount(waiting: waiting)
+                    if model.hasFilter, !m.phone {
+                        FilterChip(label: model.filterLabel) { model.clearFilter() }
+                    }
                 }
+                Spacer(minLength: 0)
+                HStack(spacing: 0) {
+                    if showsFilter {
+                        FilterButton(active: model.hasFilter, open: $filterOpen)
+                    }
+                    Button { showSettings = true } label: {
+                        Image(systemName: "gearshape")
+                            .font(.system(size: 22, weight: .medium))
+                            .foregroundStyle(Theme.textSecondary)
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(ChromePressStyle())
+                    .accessibilityLabel("Settings")
+                }
+                .padding(.trailing, -13)
+                .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + capHalf }
             }
-            Spacer(minLength: 0)
-            HStack(spacing: 0) {
-                if showsFilter {
-                    FilterButton(active: model.hasFilter, open: $filterOpen)
-                }
-                Button { showSettings = true } label: {
-                    Image(systemName: "gearshape")
-                        .font(.system(size: 22, weight: .medium))
-                        .foregroundStyle(Theme.textSecondary)
-                        .frame(width: 44, height: 44)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(ChromePressStyle())
-                .accessibilityLabel("Settings")
+            if m.phone, model.hasFilter {
+                FilterChip(label: model.filterLabel) { model.clearFilter() }
             }
-            .padding(.trailing, -13)
-            .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + capHalf }
         }
         .transaction { $0.animation = nil }
     }
@@ -275,7 +282,7 @@ struct InboxView: View {
             }
         }
         .padding(.top, 36)
-        .animation(reduceMotion ? .easeOut(duration: 0.15) : .snappy(duration: 0.25), value: waiting.map(\.id) + done.map(\.id))
+        .animation(reduceMotion ? .easeOut(duration: 0.15) : .snappy(duration: 0.25), value: waiting.map(\.id) + shown.map(\.id))
     }
 
     private func deleteAction(_ item: Item) -> some View {
@@ -521,7 +528,10 @@ private struct FilterButton: View {
     @Binding var open: Bool
 
     var body: some View {
-        Button { open.toggle() } label: {
+        Button {
+            Haptics.selection()
+            open.toggle()
+        } label: {
             Image(systemName: active ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease")
                 .font(.system(size: 22, weight: .medium))
                 .foregroundStyle(active || open ? Theme.text : Theme.textSecondary)

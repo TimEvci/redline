@@ -66,6 +66,16 @@ struct ReviewHeader: View {
                                 landscapeMeta
                             }
                         }
+                        if item.isDone, showMeta {
+                            HStack(spacing: Space.s12) {
+                                titleText
+                                item.statusLabel
+                                    .padFont(.meta)
+                                    .foregroundStyle(Theme.textSecondary)
+                                    .lineLimit(1)
+                                    .fixedSize()
+                            }
+                        }
                         titleText.fixedSize()
                         titleText
                     }

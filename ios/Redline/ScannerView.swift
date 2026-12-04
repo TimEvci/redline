@@ -57,12 +57,14 @@ struct ScannerSheet: View {
                         .padFont(.note)
                         .foregroundStyle(Theme.textSecondary)
                 }
+                .transition(.opacity)
                 .accessibilityElement(children: .combine)
             }
             Text("On your Mac, run `redline pair`.")
                 .padFont(.meta)
                 .foregroundStyle(Theme.textTertiary)
         }
+        .animation(.easeOut(duration: 0.2), value: message)
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(Space.screen)
     }
@@ -83,6 +85,7 @@ struct ScannerSheet: View {
 
     private func handle(_ payload: String) -> Bool {
         guard let target = AppModel.pairingTarget(scanned: payload) else {
+            Haptics.error()
             message = "That code isn\u{2019}t a Redline pairing code."
             return false
         }

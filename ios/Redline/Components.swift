@@ -225,6 +225,7 @@ struct ToastView: View {
                     .fixedSize()
                     .frame(minWidth: 44, minHeight: 44)
                     .contentShape(Rectangle())
+                    .buttonStyle(ChromePressStyle())
             }
         }
         .padding(.horizontal, Space.s16)
@@ -279,21 +280,24 @@ struct PairingConfirmSheet: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Space.s16) {
-            Text("Connect to")
-                .padFont(.display)
-                .foregroundStyle(Theme.text)
-            ServerAddress(text: host, font: .mono(.title3), color: Theme.text)
-            Text("Only connect to a Mac you control.")
-                .padFont(.meta)
-                .foregroundStyle(Theme.textSecondary)
-            Button("Connect", action: onConnect)
-                .buttonStyle(PrimaryButtonStyle(fullWidth: true))
-            Button("Cancel", action: onCancel)
-                .buttonStyle(SecondaryButtonStyle(fullWidth: true))
+        ScrollView {
+            VStack(alignment: .leading, spacing: Space.s16) {
+                Text("Connect to")
+                    .padFont(.display)
+                    .foregroundStyle(Theme.text)
+                ServerAddress(text: host, font: .mono(.title3), color: Theme.text)
+                Text("Only connect to a Mac you control.")
+                    .padFont(.meta)
+                    .foregroundStyle(Theme.textSecondary)
+                Button("Connect", action: onConnect)
+                    .buttonStyle(PrimaryButtonStyle(fullWidth: true))
+                Button("Cancel", action: onCancel)
+                    .buttonStyle(SecondaryButtonStyle(fullWidth: true))
+            }
+            .padding(Space.s20)
         }
-        .padding(Space.s20)
-        .presentationDetents([.height(300)])
+        .scrollBounceBehavior(.basedOnSize)
+        .presentationDetents([.medium, .large])
         .presentationBackground(Theme.bg)
     }
 }
