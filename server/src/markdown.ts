@@ -29,6 +29,8 @@ td { overflow-wrap: anywhere; }
 th { background: #f6f8fa; }
 hr { border: 0; border-top: 1px solid #d0d7de; margin: 2em 0; }
 img { max-width: 100%; max-height: 912px; vertical-align: bottom; }
+/* Why: Mermaid appends an absolute tooltip div to the body. It adds 6 px to the page height. */
+.mermaidTooltip { display: none !important; }
 pre.mermaid { background: none; padding: 0; text-align: center; white-space: normal; }
 pre.mermaid svg { max-width: 100%; max-height: 912px; height: auto; }
 .hljs-comment, .hljs-quote { color: #6e7781; font-style: italic; }
@@ -134,21 +136,45 @@ addEventListener("load", async () => {
     else if (tag === "TABLE" && node.tBodies[0]) splitTable(node);
     else if (tag === "PRE" && node.querySelector("code")) splitCode(node);
   };
+  const isHeading = (el) => /^H[1-6]$/.test(el.tagName);
+  const mediaOf = (node) => (node.matches("img, svg") ? [node] : [...node.querySelectorAll("img, svg")]);
+  const splittable = (node) =>
+    node.tagName === "UL" || node.tagName === "OL" || (node.tagName === "TABLE" && node.tBodies[0]) || (node.tagName === "PRE" && node.querySelector("code"));
+  const shrinkable = (node) => !splittable(node) && mediaOf(node).length > 0;
+  const shrink = (node) => {
+    // Why: the last block's bottom margin is not visible, so it must not shrink the media.
+    const spill = () => Math.ceil(node.getBoundingClientRect().bottom - page.getBoundingClientRect().top - H);
+    for (let i = 0; i < 4 && spill() > 0; i++) {
+      const over = spill();
+      const media = mediaOf(node);
+      const height = (m) => m.getBoundingClientRect().height;
+      const tallest = media.reduce((a, m) => (height(m) > height(a) ? m : a), media[0]);
+      const target = Math.max(160, Math.floor(height(tallest) - over));
+      if (target >= height(tallest)) break;
+      tallest.style.maxHeight = target + "px";
+    }
+    return spill() <= 0;
+  };
   const place = (node) => {
     page.append(node);
     if (fits()) return;
-    if (page.children.length > 1 && node.offsetHeight <= H) {
+    const media = shrinkable(node);
+    if (page.children.length > 1 && (node.offsetHeight <= H || media)) {
       node.remove();
       const last = page;
       const prev = page.lastElementChild;
-      const carry = page.children.length > 1 && /^H[1-6]$/.test(prev.tagName) ? prev : null;
+      const carry = page.children.length > 1 && isHeading(prev) ? prev : null;
       page = newPage();
       if (carry) page.append(carry);
       page.append(node);
       if (fits()) return;
-      if (carry) last.append(carry);
-      if (fits()) return;
+      if (media && shrink(node)) return;
+      if (carry) {
+        last.append(carry);
+        if (fits()) return;
+      }
     }
+    if (media && page.children.length === 1 && shrink(node)) return;
     split(node);
   };
   page = newPage();
