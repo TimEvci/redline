@@ -40,6 +40,7 @@ struct ReviewView: View {
     @State private var measuredCardID: UUID?
     @State private var measuredCardWidth: CGFloat = 0
     @State private var zoomedStepID: UUID?
+    @State private var cardLockedAbove: Bool?
     @State private var cardAnchor: CGFloat = 23
     @State private var phoneLayout = false
     @State private var hintShown = false
@@ -56,7 +57,26 @@ struct ReviewView: View {
 
     private var hasTimeline: Bool { !steps.steps.isEmpty }
 
-    private var showTimeline: Bool { hasTimeline && !timelineAway && !canvas.toolsVisible }
+    private var showTimeline: Bool {
+        Self.timelineVisible(hasSteps: hasTimeline, away: timelineAway, toolsVisible: canvas.toolsVisible, voiceActive: voiceActive)
+    }
+
+    static func timelineVisible(hasSteps: Bool, away: Bool, toolsVisible: Bool, voiceActive: Bool) -> Bool {
+        hasSteps && !away && !toolsVisible && !voiceActive
+    }
+
+    static func showRevealStrip(hasSteps: Bool, away: Bool, toolsVisible: Bool, voiceActive: Bool) -> Bool {
+        hasSteps && away && !toolsVisible && !voiceActive
+    }
+
+    #if DEBUG
+    static func verifyTimeline() {
+        assert(!timelineVisible(hasSteps: true, away: false, toolsVisible: false, voiceActive: true), "Timeline stays hidden while voice records")
+        assert(!showRevealStrip(hasSteps: true, away: true, toolsVisible: false, voiceActive: true), "Reveal strip is disabled while voice records")
+        assert(!showRevealStrip(hasSteps: true, away: true, toolsVisible: true, voiceActive: false), "Reveal strip is disabled while tool palette is open")
+        assert(showRevealStrip(hasSteps: true, away: true, toolsVisible: false, voiceActive: false), "Reveal strip shows only when idle and hidden")
+    }
+    #endif
 
     private var busy: Bool { canvas.isDrawing || voiceActive }
 
@@ -145,6 +165,7 @@ struct ReviewView: View {
                 if steps.selectedID != measuredCardID {
                     measuredCardID = nil
                     measuredCardWidth = 0
+                    cardLockedAbove = nil
                 }
                 if steps.selectedID != zoomedStepID { zoomedStepID = nil }
                 applyHighlight()
@@ -269,7 +290,6 @@ struct ReviewView: View {
                 }
                 #endif
                 replay.canvas = canvas
-                canvas.reduceMotion = reduceMotion
                 canvas.onBeginDrawing = { [steps] in steps.selectedID = nil }
                 canvas.onReplayTouch = { [replay] in replay.stop() }
                 canvas.onTapPage = { [steps] in steps.selectedID = nil }
@@ -392,12 +412,14 @@ struct ReviewView: View {
             }
             if m.landscape {
                 toolButton("highlighter", active: drawing && canvas.activeTool == .highlighter, label: "Highlighter") {
+                    Haptics.selection()
                     let wasDrawing = canvas.inputMode == .draw
                     canvas.setInputMode(InputMode.tap(mode: canvas.inputMode, control: .tool).mode)
                     canvas.select(wasDrawing && canvas.activeTool == .highlighter ? .pen : .highlighter)
                 }
                 .disabled(!enabled)
                 toolButton("eraser", active: drawing && canvas.activeTool == .eraser, label: "Eraser") {
+                    Haptics.selection()
                     let wasDrawing = canvas.inputMode == .draw
                     canvas.setInputMode(InputMode.tap(mode: canvas.inputMode, control: .tool).mode)
                     canvas.select(wasDrawing && canvas.activeTool == .eraser ? .pen : .eraser)
@@ -411,6 +433,7 @@ struct ReviewView: View {
                 .disabled(!canvas.canRedo)
             } label: {
                 toolGlyph("arrow.uturn.backward", active: false)
+                    .opacity(canvas.canUndo ? 1 : 0.45)
             } primaryAction: {
                 undo()
             }
@@ -485,6 +508,7 @@ struct ReviewView: View {
         ZStack(alignment: .bottomLeading) {
             Color.clear
             if image != nil, canvas.zoom.isOffFit {
+                let liftFit = m.phone && (stepToast != nil || (replay.mode != .off && replay.caption != nil))
                 Button {
                     canvas.zoom.followPaused = true
                     canvas.zoom.fit()
@@ -502,7 +526,8 @@ struct ReviewView: View {
                 .buttonStyle(ChromePressStyle())
                 .accessibilityLabel("Fit to screen")
                 .padding(.leading, m.contentLeft)
-                .padding(.bottom, 68 + m.safe.bottom)
+                .padding(.bottom, (liftFit ? 124 : 68) + m.safe.bottom)
+                .animation(.easeOut(duration: 0.2), value: liftFit)
                 .transition(.opacity)
             }
             if replay.mode != .off, let caption = replay.caption {
@@ -520,7 +545,7 @@ struct ReviewView: View {
                     .opacity(showTimeline ? 1 : 0)
                     .offset(y: showTimeline || reduceMotion ? 0 : 12)
                     .allowsHitTesting(showTimeline)
-                if timelineAway {
+                if Self.showRevealStrip(hasSteps: hasTimeline, away: timelineAway, toolsVisible: canvas.toolsVisible, voiceActive: voiceActive) {
                     Color.clear
                         .frame(height: 44)
                         .contentShape(Rectangle())
@@ -562,6 +587,8 @@ struct ReviewView: View {
         ZStack(alignment: .topLeading) {
             if replay.mode == .off, let id = steps.selectedID, let step = steps.steps.first(where: { $0.id == id }) {
                 let time = steps.timeline?.replayTime(ofStep: id) ?? 0
+                let y = positions[id] ?? m.railTop
+                let bottomLimit = m.size.height - 88 - m.safe.bottom
                 let card = StepCard(
                     step: step,
                     time: time,
@@ -572,10 +599,13 @@ struct ReviewView: View {
                     onDelete: { deleteStep(id) },
                     onHeader: { cardAnchor = StepCard.anchor(header: $0) }
                 )
-                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
+                .onGeometryChange(for: CGSize.self) { $0.size } action: { size in
                     guard steps.selectedID == id else { return }
+                    if cardLockedAbove == nil, size.height > 0 {
+                        cardLockedAbove = (y - cardAnchor + size.height) > bottomLimit
+                    }
                     measuredCardID = id
-                    if abs(measuredCardWidth - width) > 0.5 { measuredCardWidth = width }
+                    if abs(measuredCardWidth - size.width) > 0.5 { measuredCardWidth = size.width }
                 }
                 let transition: AnyTransition = reduceMotion ? .opacity : .opacity.combined(with: .offset(x: -6))
                 if m.phone {
@@ -587,11 +617,12 @@ struct ReviewView: View {
                         .transition(transition)
                 } else {
                     StepCardPlacement(
-                        y: positions[id] ?? m.railTop,
+                        y: y,
                         anchor: cardAnchor,
                         leading: m.contentLeft,
                         topLimit: m.clipTop,
-                        bottomLimit: m.size.height - 88 - m.safe.bottom
+                        bottomLimit: bottomLimit,
+                        lockedAbove: cardLockedAbove
                     ) {
                         card
                     }

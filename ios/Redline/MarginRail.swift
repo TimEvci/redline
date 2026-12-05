@@ -315,7 +315,7 @@ struct StepCard: View {
     let onDelete: () -> Void
     let onHeader: (CGFloat) -> Void
 
-    @State private var wordsHeight: CGFloat = 0
+    @State private var headerHeight: CGFloat = 24
 
     static func anchor(header: CGFloat) -> CGFloat { Space.s12 + header / 2 }
 
@@ -326,11 +326,12 @@ struct StepCard: View {
     }
 
     private var chrome: CGFloat {
-        Space.s12 + 24 + Space.s8 + (editable ? Space.s4 + Self.actionHeight : Space.s12 + Space.s12)
+        Space.s12 + headerHeight + Space.s8 + (editable ? Space.s4 + Self.actionHeight : Space.s12 + Space.s12)
     }
 
     var body: some View {
-        HugWidth(min: Self.minWidth, max: width) {
+        let cap = Swift.max(60, maxHeight - chrome)
+        HugWidth(min: Self.minWidth, max: width, maxHeight: maxHeight) {
             VStack(alignment: .leading, spacing: 0) {
                 HStack(alignment: .firstTextBaseline, spacing: Space.s16) {
                     Text("Step \(step.number)")
@@ -342,26 +343,20 @@ struct StepCard: View {
                         .monospacedDigit()
                         .foregroundStyle(Theme.textTertiary)
                 }
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { onHeader($0) }
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
+                    headerHeight = height
+                    onHeader(height)
+                }
                 .padding(.top, Space.s12)
                 if !headline.isEmpty {
-                    let cap = Swift.max(60, maxHeight - chrome)
-                    Group {
-                        if wordsHeight > cap {
-                            ScrollView { wordsText.frame(maxWidth: .infinity, alignment: .leading) }
-                                .scrollIndicators(.automatic)
-                                .frame(width: width - Space.s16 * 2, height: cap)
-                        } else {
-                            wordsText.fixedSize(horizontal: false, vertical: true)
-                        }
-                    }
-                    .padding(.top, Space.s8)
-                    .background(alignment: .topLeading) {
+                    ViewThatFits(in: .vertical) {
                         wordsText.fixedSize(horizontal: false, vertical: true)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .hidden()
-                            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { wordsHeight = $0 }
+                        ScrollView { wordsText.frame(maxWidth: .infinity, alignment: .leading) }
+                            .scrollIndicators(.automatic)
+                            .frame(height: cap)
                     }
+                    .frame(maxHeight: cap)
+                    .padding(.top, Space.s8)
                 }
                 if editable {
                     HStack(spacing: 0) {
@@ -419,6 +414,7 @@ struct StepCard: View {
 private struct HugWidth: Layout {
     let min: CGFloat
     let max: CGFloat
+    let maxHeight: CGFloat
 
     private func width(_ subview: LayoutSubview) -> CGFloat {
         Swift.min(max, Swift.max(min, subview.sizeThatFits(.unspecified).width))
@@ -427,7 +423,7 @@ private struct HugWidth: Layout {
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         guard let child = subviews.first else { return .zero }
         let w = width(child)
-        return CGSize(width: w, height: child.sizeThatFits(ProposedViewSize(width: w, height: nil)).height)
+        return CGSize(width: w, height: child.sizeThatFits(ProposedViewSize(width: w, height: maxHeight)).height)
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
@@ -442,10 +438,19 @@ struct StepCardPlacement: Layout {
     let leading: CGFloat
     let topLimit: CGFloat
     let bottomLimit: CGFloat
+    var lockedAbove: Bool?
 
-    static func originY(for cardHeight: CGFloat, y: CGFloat, anchor: CGFloat, topLimit: CGFloat, bottomLimit: CGFloat) -> CGFloat {
+    static func originY(
+        for cardHeight: CGFloat,
+        y: CGFloat,
+        anchor: CGFloat,
+        topLimit: CGFloat,
+        bottomLimit: CGFloat,
+        lockedAbove: Bool? = nil
+    ) -> CGFloat {
         let below = y - anchor
-        let preferred = below + cardHeight > bottomLimit ? y + anchor - cardHeight : below
+        let above = lockedAbove ?? (below + cardHeight > bottomLimit)
+        let preferred = above ? y + anchor - cardHeight : below
         let maxTop = max(topLimit, bottomLimit - cardHeight)
         return min(max(preferred, topLimit), maxTop)
     }
@@ -457,7 +462,7 @@ struct StepCardPlacement: Layout {
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         for child in subviews {
             let size = child.sizeThatFits(.unspecified)
-            let top = Self.originY(for: size.height, y: y, anchor: anchor, topLimit: topLimit, bottomLimit: bottomLimit)
+            let top = Self.originY(for: size.height, y: y, anchor: anchor, topLimit: topLimit, bottomLimit: bottomLimit, lockedAbove: lockedAbove)
             child.place(at: CGPoint(x: bounds.minX + leading, y: bounds.minY + top), proposal: ProposedViewSize(size))
         }
     }
@@ -466,6 +471,7 @@ struct StepCardPlacement: Layout {
     static func verify() {
         assert(originY(for: 120, y: 300, anchor: 23, topLimit: 60, bottomLimit: 700) == 277, "Mid-rail card centers its header on the rail number")
         assert(originY(for: 120, y: 650, anchor: 23, topLimit: 60, bottomLimit: 700) == 553, "Near-bottom card flips above the rail number")
+        assert(originY(for: 120, y: 500, anchor: 23, topLimit: 60, bottomLimit: 700, lockedAbove: true) == 403, "Locked-above card stays above as zoom lifts its rail number")
         assert(originY(for: 120, y: 70, anchor: 23, topLimit: 60, bottomLimit: 700) == 60, "Near-top card clamps below the top chrome")
         assert(originY(for: 320, y: 690, anchor: 23, topLimit: 60, bottomLimit: 700) == 380, "Tall card near the bottom stays within bounds")
     }

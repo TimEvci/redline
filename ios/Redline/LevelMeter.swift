@@ -1,6 +1,7 @@
 import AVFoundation
 import Foundation
 import os
+import QuartzCore
 
 final class LevelMeter: @unchecked Sendable {
     private struct State {
@@ -24,7 +25,7 @@ final class LevelMeter: @unchecked Sendable {
         guard let channel = buffer.floatChannelData?[0], buffer.frameLength > 0 else { return }
         let frames = Int(buffer.frameLength)
         let duration = Double(Self.window) / buffer.format.sampleRate
-        let now = ProcessInfo.processInfo.systemUptime
+        let now = CACurrentMediaTime()
         var levels: [Double] = []
         var start = 0
         while start < frames {

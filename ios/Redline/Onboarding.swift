@@ -24,7 +24,6 @@ struct OnboardingView: View {
                 pages
             }
         }
-        .animation(.easeOut(duration: 0.2), value: step == .tryIt)
         .animation(.easeOut(duration: 0.2), value: step)
         .fullScreenCover(isPresented: $showSample) {
             SampleFlow { exit in
@@ -121,6 +120,7 @@ private struct OnboardingChrome: View {
                         Image(systemName: "chevron.backward").fontWeight(.semibold)
                         Text("Back")
                     }
+                    .padFont(.body)
                     .frame(minHeight: 44)
                     .contentShape(Rectangle())
                 }
@@ -525,12 +525,16 @@ private struct PermissionRow: View {
                 StatusLabel(text: "Off", color: Theme.textTertiary)
                     .padFont(.note)
                     .foregroundStyle(Theme.text)
-                Button("Open Settings") {
+                Button {
                     if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+                } label: {
+                    Text("Open Settings")
+                        .padFont(.label)
+                        .foregroundStyle(Theme.text)
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
                 }
-                .padFont(.label)
-                .foregroundStyle(Theme.text)
-                .frame(minHeight: 44)
+                .buttonStyle(ChromePressStyle())
             }
         }
     }
