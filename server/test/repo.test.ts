@@ -246,7 +246,13 @@ test("Swift views use theme fonts and colors outside Theme.swift", () => {
 
 test("the agent skill does not link itself or use a wrong checkout path", () => {
   const txt = read(".agents/skills/redline/SKILL.md");
-  const forbidden = [/ln -s/, /~\/redline\b/, /~\/\.claude\/skills\/\w+\s*[`)]/, /~\/\.agents\/skills\/\w+\s*[`)]/];
+  const forbidden = [
+    /\bln\s+-\w*s/,
+    /\bln\s+--symbolic/,
+    /~\/redline\b/,
+    /~\/\.claude\/skills\/[\w-]/,
+    /~\/\.agents\/skills\/[\w-]/,
+  ];
   const hits = forbidden.filter((re) => re.test(txt)).map(String);
   expect(hits).toEqual([]);
   expect(txt).toContain("Never edit `~/.agents` or `~/.claude/skills`");

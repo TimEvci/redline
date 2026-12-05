@@ -18,7 +18,7 @@ Send an image, a Markdown file or a URL to the user's iPad. They draw on it with
    For Markdown: `redline request plan.md --note "<what to look at>"`. The title defaults to the first `#` heading.
    For a URL: `redline request --url <url> [--width <px>] --title ... --note ...`
    Redline fills in the project, agent and branch. Add `--link <url>` when you have a URL back to this conversation.
-   Then wait for the task (in T3 Code, `mcp__t3-code__t3_background_wait`). Tell the user in one line that the review is waiting in Redline on their iPad.
+   Then wait for the task. In T3 Code, use the `t3_background_wait` tool. Tell the user in one line that the review is waiting in Redline on their iPad.
 3. When the command ends, it prints one JSON line: `id`, `title`, `annotated`, `review`, `strokes`, `marks`, `speech`. Read the annotated PNG and the `review` JSON. Read handwriting from the image. For URL and Markdown reviews, each mark lists the elements it touches. For Markdown, each element has `source` with `file`, `lineStart` and `lineEnd`: edit those lines.
 4. Read the marks with this convention:
    - red mark: change this
@@ -40,7 +40,7 @@ The CLI works without MCP. If the tool list has `request_review`, you can call i
 
 Use this when the user sets up Redline, when the app shows "Can't reach your Mac", or when the user asks to connect.
 
-1. If there is no `redline` command, install it. Find the checkout: `~/Development/redline`, or the repo that holds this skill (`git -C "$(dirname "$(realpath <this SKILL.md>)")" rev-parse --show-toplevel`). If no checkout exists, run `git clone https://github.com/TimEvci/redline.git ~/Development/redline`. Then run `<checkout>/scripts/install.sh --yes --json`. Never edit `~/.agents` or `~/.claude/skills` from this skill. If `redline` exists but `redline service status` says not loaded, run `redline setup --yes --json`. It prints `{ "ok", "steps", "url", "link" }`. If `ok` is false, read the failed step. If Tailscale is missing, say so in one line and wait: the user installs it from https://tailscale.com/download.
+1. If there is no `redline` command, install it. Find the checkout: `~/Development/redline`, or the repo that holds this skill (`git -C "$(dirname "$(realpath <this SKILL.md>)")" rev-parse --show-toplevel`). A checkout has `scripts/install.sh`. If no checkout exists, run `git clone https://github.com/TimEvci/redline.git ~/Development/redline`. Then run `<checkout>/scripts/install.sh --yes --json`. Never edit `~/.agents` or `~/.claude/skills` from this skill. If `redline` exists but `redline service status` says not loaded, run `redline setup --yes --json`. It prints `{ "ok", "steps", "url", "link" }`. If `ok` is false, read the failed step. If Tailscale is missing, say so in one line and wait: the user installs it from https://tailscale.com/download.
 2. If the user has no Redline app on the iPad, build and install it. It needs Xcode and an iPad on USB with Developer Mode on.
    - Find the iPad: `xcrun devicectl list devices`. Use the UDID of the connected physical iPad.
    - If `<checkout>/ios/Local.xcconfig` is missing, find the team id: `security find-certificate -c "Apple Development" -p | openssl x509 -noout -subject`. The team id is the `OU` value. Copy `ios/Local.xcconfig.example` to `ios/Local.xcconfig` and replace `YOURTEAMID` with it. If there is no certificate, or the build says "No Accounts", the user must add their Apple ID in Xcode → Settings → Accounts. State that one step in one line and wait. Then build again.
