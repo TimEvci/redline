@@ -3,7 +3,7 @@ import { existsSync, lstatSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 const ROOT = resolve(import.meta.dir, "../..");
-const BINARY_RE = /\.(png|jpg|jpeg|ttf|otf|svg|lock)$/i;
+const BINARY_RE = /\.(png|jpg|jpeg|gif|ttf|otf|svg|lock)$/i;
 
 const trackedFiles = () => {
   const out = Bun.spawnSync(["git", "ls-files"], { cwd: ROOT }).stdout.toString().trim();
