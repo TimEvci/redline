@@ -1,14 +1,44 @@
 <p align="center">
-  <img src="docs/images/icon.png" width="128" height="128" alt="Redline app icon">
+  <img src="docs/images/icon.png" width="96" height="96" alt="">
 </p>
 
-<h1 align="center">Redline</h1>
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/wordmark-dark.svg">
+    <img src="docs/images/wordmark-light.svg" height="52" alt="Redline">
+  </picture>
+</h1>
 
 <p align="center"><b>Review your agent's work the way you'd review a person's: point, draw, and talk.</b></p>
 
+<p align="center">
+  <a href="#setup">Setup</a> ·
+  <a href="#use-it-from-your-agent">Usage</a> ·
+  <a href="docs/reference.md">Reference</a> ·
+  <a href="https://tevci.dev/blog/id-rather-draw-than-type/">Why I built it</a>
+</p>
+
+![A review on the iPad: open the request, circle the headline, cross out a button, talk, and tap Send](docs/images/review-flow.gif)
+
 Your agent asks for a review. It lands on your iPad. You mark it up with Apple Pencil and talk while you draw. The agent gets back ordered steps: what you drew, what you said, and the exact DOM elements you pointed at.
 
-![Redline: an iPad review next to the agent's CLI call and the steps it gets back](docs/images/hero.png)
+## What the agent gets
+
+Each mark, with what you said while you made it, becomes one step. This is one step from a real `review.json`, shortened: a cross on a button.
+
+```json
+{
+  "step": 3,
+  "kind": "mark",
+  "handwriting": "X",
+  "speech": ["Drop this button."],
+  "elements": [
+    { "selector": "… > a:nth-of-type(2)", "role": "link", "text": "Book a demo", "score": 0.63 }
+  ]
+}
+```
+
+The agent also gets the annotated image, so it can read your handwriting from the page.
 
 ## What it does
 
@@ -24,6 +54,8 @@ Your agent asks for a review. It lands on your iPad. You mark it up with Apple P
 - **Marks map to the source.** Send a URL and each step lists the DOM elements under your mark. Send a Markdown plan and it reads like a PDF; each step points to the exact lines.
 - **Pair by scanning.** Scan one code. No typing an address.
 
+![A Markdown plan on the iPad next to the agent's CLI call and the steps it gets back, each with its source line](docs/images/hero.png)
+
 ## Setup
 
 Paste this into your agent:
@@ -34,7 +66,12 @@ Set up Redline from github.com/TimEvci/redline and connect my iPad.
 
 The agent installs the server and the skill, builds the app onto your iPad, and shows a pairing code. In the app, tap **Scan pairing code** and point it at the code.
 
-You need a Mac with Xcode, [Bun](https://bun.sh) and [Tailscale](https://tailscale.com/download), and an iPad on USB with Developer Mode on. To set it up by hand, see [manual setup](docs/reference.md#manual-setup).
+You need:
+
+- A Mac with Xcode, [Bun](https://bun.sh) and [Tailscale](https://tailscale.com/download).
+- An iPad on USB with Developer Mode on.
+
+To set it up by hand, see [manual setup](docs/reference.md#manual-setup).
 
 ## Use it from your agent
 
@@ -42,26 +79,43 @@ You need a Mac with Xcode, [Bun](https://bun.sh) and [Tailscale](https://tailsca
 redline request --url http://localhost:3000/pricing --title "Pricing page" --note "Make the Team plan stand out"
 ```
 
-The command waits until you tap Send. Then it prints one JSON line with the annotated image, marks and speech. For an image, pass a path instead of `--url`.
+The command waits until you tap Send. Then it prints one JSON line with the annotated image, marks and speech. For an image or a Markdown file, pass a path instead of `--url`.
 
-MCP (`redline mcp` has `request_review`, `get_review` and `list_reviews`):
+For MCP, `redline mcp` has `request_review`, `get_review` and `list_reviews`.
+
+<details>
+<summary>Claude Code</summary>
 
 ```sh
 claude mcp add redline -- redline mcp
 ```
 
+</details>
+
+<details>
+<summary>Codex</summary>
+
 ```toml
-# Codex: ~/.codex/config.toml
+# ~/.codex/config.toml
 [mcp_servers.redline]
 command = "redline"
 args = ["mcp"]
 ```
 
+</details>
+
+<details>
+<summary>Cursor</summary>
+
 ```json
 { "mcpServers": { "redline": { "command": "redline", "args": ["mcp"] } } }
 ```
 
-Put the JSON in `.cursor/mcp.json` for Cursor. The skill in `.agents/skills/redline` teaches an agent when to ask and how to read the marks.
+Put this in `.cursor/mcp.json`.
+
+</details>
+
+The skill in `.agents/skills/redline` teaches an agent when to ask and how to read the marks.
 
 ## How it works
 
