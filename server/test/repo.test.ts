@@ -3,7 +3,7 @@ import { existsSync, lstatSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 const ROOT = resolve(import.meta.dir, "../..");
-const BINARY_RE = /\.(png|jpg|jpeg|ttf|otf|svg|lock)$/i;
+const BINARY_RE = /\.(png|jpg|jpeg|gif|ttf|otf|svg|lock)$/i;
 
 const trackedFiles = () => {
   const out = Bun.spawnSync(["git", "ls-files"], { cwd: ROOT }).stdout.toString().trim();
@@ -169,6 +169,28 @@ test("CLI subcommands and flags in docs match USAGE in server/src/cli.ts", () =>
       }
     }
   }
+  expect(missing).toEqual([]);
+});
+
+test("README images, relative links and anchors resolve", () => {
+  const txt = read("README.md");
+  const slugs = new Set(
+    [...txt.matchAll(/^#{1,6} (.+)$/gm)].map((m) =>
+      (m[1] ?? "")
+        .toLowerCase()
+        .replace(/[^a-z0-9 -]/g, "")
+        .replace(/ /g, "-"),
+    ),
+  );
+  const targets = [...txt.matchAll(/(?:src|srcset|href)="([^"]+)"/g), ...txt.matchAll(/\]\(([^)\s]+)\)/g)].map(
+    (m) => m[1] ?? "",
+  );
+  const missing = targets.filter((target) => {
+    if (/^https?:/.test(target)) return false;
+    if (target.startsWith("#")) return !slugs.has(target.slice(1));
+    return !existsSync(resolve(ROOT, target.split("#")[0] ?? ""));
+  });
+  expect(targets.length).toBeGreaterThan(0);
   expect(missing).toEqual([]);
 });
 
