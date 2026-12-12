@@ -9,10 +9,9 @@ permissions:
 
 jobs:
   check:
-    runs-on: ubuntu-latest
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
-      - run: bun install --frozen-lockfile
-      - run: bunx playwright-core install --with-deps chromium-headless-shell
-      - run: bun run check
+      - run: brew install xcodegen
+      - run: cp ios/Local.xcconfig.example ios/Local.xcconfig
+      - run: bin/check

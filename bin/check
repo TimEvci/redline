@@ -1,0 +1,21 @@
+#!/bin/sh
+set -eu
+
+root="$(cd "$(dirname "$0")/.." && pwd)"
+out="${REDLINE_CHECK_DIR:-${TMPDIR:-/tmp}/redline-check}"
+cd "$root/ios"
+
+if [ ! -f Local.xcconfig ]; then
+  echo "ios/Local.xcconfig is missing. Copy ios/Local.xcconfig.example to ios/Local.xcconfig first." >&2
+  exit 1
+fi
+
+swift test --scratch-path "$out/spm"
+
+mkdir -p "$out/xcode"
+xcodegen generate --quiet --spec project.yml --project "$out/xcode"
+xcodebuild -quiet -project "$out/xcode/Redline.xcodeproj" -scheme Redline \
+  -destination 'generic/platform=iOS' -derivedDataPath "$out/derived" \
+  INFOPLIST_FILE="$root/ios/Redline/Info.plist" CODE_SIGN_ENTITLEMENTS="$root/ios/Redline/Redline.entitlements" \
+  CODE_SIGNING_ALLOWED=NO build
+echo "check passed"
