@@ -14,7 +14,7 @@ struct ReviewView: View {
     }
 
     let item: Item
-    var demo: Demo?
+    let demo: Demo
 
     @Environment(AppModel.self) private var app
     @State private var canvas = CanvasModel()
@@ -22,9 +22,7 @@ struct ReviewView: View {
     @State private var image: UIImage?
     @State private var loadError: String?
     @State private var sending = false
-    @State private var sent = false
     @State private var sendError: String?
-    @State private var sendGone = false
     @State private var voice = VoiceNotes()
     @State private var resay = VoiceNotes()
     @State private var resayingID: UUID?
@@ -36,7 +34,6 @@ struct ReviewView: View {
     @State private var toastTask: Task<Void, Never>?
     @AppStorage(PencilTapAction.key) private var pencilAction = PencilTapAction.record
     @State private var pencilAnnounce = false
-    @State private var hintShown = false
     @State private var stepsStale = false
     @State private var previewing = false
     @State private var original = false
@@ -56,10 +53,10 @@ struct ReviewView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var colorScheme
 
-    init(item: Item, demo: Demo? = nil) {
+    init(item: Item, demo: Demo) {
         self.item = item
         self.demo = demo
-        _steps = State(initialValue: (item.isDone ? ReviewArchive.model(for: item.id) : nil) ?? StepsModel())
+        _steps = State(initialValue: StepsModel())
     }
 
     private var activeVoice: VoiceNotes { resayingID == nil ? voice : resay }
@@ -95,7 +92,6 @@ struct ReviewView: View {
             .coordinateSpace(.named(WaveSpace.name))
             .frame(width: full.width, height: full.height, alignment: .topLeading)
             .ignoresSafeArea()
-            .onGeometryChange(for: Bool.self) { $0.size.width > $0.size.height } action: { orientationHint(landscape: $0) }
         }
         .animation(.easeOut(duration: 0.2), value: canvas.zoom.isOffFit)
     }
@@ -145,7 +141,6 @@ struct ReviewView: View {
                 Task {
                     await voice.stop()
                     await resay.stop()
-                    await saveDraft()
                 }
             }
             .onChange(of: pencilAction) { _, action in
@@ -163,7 +158,6 @@ struct ReviewView: View {
                 penSuppressTask?.cancel()
                 armTask?.cancel()
                 Task {
-                    await saveDraft()
                     voice.discard()
                     resay.discard()
                 }
@@ -175,15 +169,6 @@ struct ReviewView: View {
             .preferredColorScheme(.dark)
             .toolbar(.hidden, for: .navigationBar)
             .navigationBarBackButtonHidden(true)
-            .background(SwipeBackEnabler(active: demo == nil, canPop: !canvas.zoom.isOffFit))
-            .alert(
-                "This review was deleted",
-                isPresented: $sendGone
-            ) {
-                Button("Back to inbox") { app.selection = nil }
-            } message: {
-                Text("It is no longer on the server, so there is nowhere to send it.")
-            }
             .alert(
                 "Couldn\u{2019}t send",
                 isPresented: Binding(get: { sendError != nil }, set: { if !$0 { sendError = nil } })
@@ -289,7 +274,7 @@ struct ReviewView: View {
     }
 
     private var backButton: some View {
-        Button { if let demo { demo.close() } else { app.selection = nil } } label: {
+        Button { demo.close() } label: {
             Image(systemName: "chevron.left")
                 .font(.system(size: 16, weight: .semibold))
                 .foregroundStyle(WaveInk.text)
@@ -298,7 +283,7 @@ struct ReviewView: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(ChromePressStyle())
-        .accessibilityLabel(demo == nil ? "Back to inbox" : "Back")
+        .accessibilityLabel("Back")
     }
 
     private func tools(_ m: PadMetrics) -> some View {
@@ -478,7 +463,7 @@ struct ReviewView: View {
     }
 
     private var guideStage: TryItGuide.Stage? {
-        guard let demo, demo.guided, image != nil, !sending, !previewing else { return nil }
+        guard demo.guided, image != nil, !sending, !previewing else { return nil }
         switch voice.phase {
         case .preparing, .listening:
             return canvas.hasDrawing && !canvas.isDrawing ? .stop : .circle
@@ -492,7 +477,7 @@ struct ReviewView: View {
 
     @ViewBuilder
     private func guideLayer(_ m: PadMetrics) -> some View {
-        if let stage = guideStage, let demo {
+        if let stage = guideStage {
             TryItGuide(stage: stage, tap: { tapPill() }, skip: demo.close)
                 .padding(.top, m.clipTop + Space.s12)
                 .padding(.leading, m.clipLeft)
@@ -650,8 +635,8 @@ struct ReviewView: View {
             mode: inspectorMode,
             agent: item.agent,
             origin: item.originLabel,
-            local: demo?.image != nil,
-            sample: demo != nil && demo?.image == nil,
+            local: demo.image != nil,
+            sample: demo.image == nil,
             phrase: inspectorPhrase,
             move: voiceActive ? nil : move,
             original: $original,
@@ -662,7 +647,7 @@ struct ReviewView: View {
             },
             meter: voiceActive ? activeVoice.meter : nil,
             voiceAvailable: voice.phase != .unavailable,
-            enabled: image != nil && !sending && !sent && !item.isDone,
+            enabled: image != nil && !sending && !item.isDone,
             hasTarget: focusStep?.kind == .mark,
             canUndo: canvas.canUndo && !sending && !item.isDone,
             summary: inspectorSummary,
@@ -685,7 +670,7 @@ struct ReviewView: View {
             undo: { undo() },
             onAnchor: { rect in if phraseAnchor != rect { phraseAnchor = rect } },
             onWave: { rect in if waveFrame != rect { waveFrame = rect } },
-            t3: demo?.t3,
+            t3: demo.t3,
             sendT3: { sendFromPreview(toT3: true) }
         )
         .animation(reduceMotion ? .easeOut(duration: 0.15) : .snappy(duration: 0.25), value: inspectorMode)
@@ -775,7 +760,7 @@ struct ReviewView: View {
     }
 
     private func enterPreview() async {
-        guard !item.isDone, image != nil, !sending, !sent else { return }
+        guard !item.isDone, image != nil, !sending else { return }
         canvas.setTools(false)
         if voice.phase == .preparing || voice.phase == .listening { await voice.stop(haptic: false) }
         if let id = resayingID { await finishResay(id) }
@@ -804,8 +789,8 @@ struct ReviewView: View {
     }
 
     private func sendFromPreview(toT3: Bool = false) {
-        guard previewing, sendArmed, !sending, !sent, !steps.steps.isEmpty else { return }
-        let destination = toT3 ? demo?.t3 : nil
+        guard previewing, sendArmed, !sending, !steps.steps.isEmpty else { return }
+        let destination = toT3 ? demo.t3 : nil
         if toT3 { guard destination?.beginPreparation() == true else { return } }
         Task {
             defer { destination?.delivery.endPreparation() }
@@ -939,16 +924,6 @@ struct ReviewView: View {
         AccessibilityNotification.Announcement("\(message). Undo available.").post()
     }
 
-    private func orientationHint(landscape: Bool) {
-        guard !hintShown, demo == nil, UIDevice.current.userInterfaceIdiom == .pad, landscape == item.isDocument else { return }
-        let key = item.isDocument ? "orientationHintDocument" : "orientationHintImage"
-        let count = UserDefaults.standard.integer(forKey: key)
-        guard count < 3 else { return }
-        hintShown = true
-        UserDefaults.standard.set(count + 1, forKey: key)
-        present(Toast(message: item.isDocument ? "Documents read best in portrait" : "Pages read best in landscape"), for: 3)
-    }
-
     private func present(_ toast: Toast, for seconds: Double) {
         toastTask?.cancel()
         stepToast = toast
@@ -983,66 +958,23 @@ struct ReviewView: View {
 
     private func loadImage() async {
         loadError = nil
-        if demo != nil {
-            guard let sample = demo?.image ?? SampleReview.image() else {
-                loadError = "The sample image is missing."
-                return
-            }
-            if demo?.image == nil {
-                elements = SampleReview.elements
-            }
-            show(demo?.image ?? Composer.normalized(sample))
+        guard let sample = demo.image ?? SampleReview.image() else {
+            loadError = "The sample image is missing."
             return
         }
-        do {
-            let archived = item.isDone && !steps.steps.isEmpty
-            let data = item.isDone && !archived ? try await app.api.annotated(item) : try await app.api.image(item)
-            let decoded = await Task.detached(priority: .userInitiated) { Composer.decode(data) }.value
-            guard let decoded else { throw ApiError(message: "The image is unreadable.") }
-            guard !Task.isCancelled else { return }
-            show(decoded)
-            if item.hasElements == true, decoded.size == CGSize(width: item.imageSize.w, height: item.imageSize.h) {
-                let page = try? await app.api.elements(item)
-                guard !Task.isCancelled, !previewing else { return }
-                elements = page ?? []
-            }
-        } catch {
-            loadError = Plain.message(error)
+        if demo.image == nil {
+            elements = SampleReview.elements
         }
-    }
-
-    private func saveDraft() async {
-        guard demo == nil, !item.isDone, !sent, image != nil else { return }
-        await voice.stop(haptic: false)
-        if let id = resayingID { await finishResay(id) }
-        guard !sent else { return }
-        refreshSteps()
-        app.setDraft(item.id, ReviewArchive.saveDraft(steps, for: item.id))
-    }
-
-    private func restoreDraft() {
-        guard demo == nil, !item.isDone, canvas.canvas.drawing.strokes.isEmpty, voice.spoken.isEmpty,
-              ReviewArchive.restoreDraft(into: steps, for: item.id)
-        else { return }
-        canvas.canvas.drawing = steps.drawing
-        canvas.refresh()
-        voice.inject(steps.spokenSegments)
-        refreshSteps()
-        syncMarks()
+        show(demo.image ?? Composer.normalized(sample))
     }
 
     private func show(_ loaded: UIImage) {
         image = loaded
         steps.configure(pixelWidth: loaded.size.width)
-        restoreDraft()
-        guard item.isDone, !steps.steps.isEmpty else { return }
-        canvas.canvas.drawing = steps.drawing
-        canvas.refresh()
-        syncMarks()
     }
 
     private func send(destination: T3SendModel? = nil) async {
-        guard let image, !sending, !sent else { return }
+        guard let image, !sending else { return }
         #if DEBUG
         Trace.begin("send")
         #endif
@@ -1075,29 +1007,16 @@ struct ReviewView: View {
                 Logger(subsystem: "dev.tevci.redline", category: "voice").debug("steps: \(String(decoding: json, as: UTF8.self))")
             }
             #endif
-            if let demo {
-                if let destination {
-                    Haptics.selection()
-                    await destination.sendPrepared(body)
-                } else {
-                    Haptics.success()
-                    demo.send(body)
-                }
-                return
+            if let destination {
+                Haptics.selection()
+                await destination.sendPrepared(body)
+            } else {
+                Haptics.success()
+                demo.send(body)
             }
-            try await app.api.send(item.id, body: body)
-            ReviewArchive.save(steps, for: item.id)
-            sent = true
-            ReviewArchive.removeDraft(item.id)
-            app.setDraft(item.id, false)
-            await app.sendSucceeded()
-        } catch let error as ApiError where error.status == 404 && demo == nil {
-            Haptics.error()
-            sendGone = true
         } catch {
             Haptics.error()
-            if demo == nil { app.setDraft(item.id, ReviewArchive.saveDraft(steps, for: item.id)) }
-            sendError = Plain.message(error) + (demo == nil ? " Your drawing is saved." : "")
+            sendError = Plain.message(error)
         }
     }
 
@@ -1141,7 +1060,7 @@ struct ReviewView: View {
     }
 
     private func autoSend() async {
-        guard app.debugAutoSend || app.debugStrokes > 0 || (demo != nil && app.debugWaves), !item.isDone, let image else { return }
+        guard app.debugAutoSend || app.debugStrokes > 0 || app.debugWaves, !item.isDone, let image else { return }
         let size = CanvasLayout.imageSize(pixels: image.size)
         func stroke(_ points: [CGPoint], at created: Date) -> PKStroke {
             let controls = points.enumerated().map { i, point in
@@ -1171,7 +1090,7 @@ struct ReviewView: View {
         try? await Task.sleep(for: .seconds(1))
         let now = Date()
         let first = now.addingTimeInterval(-4)
-        let last = demo != nil ? now.addingTimeInterval(1) : now
+        let last = now.addingTimeInterval(1)
         func say(_ text: String, at start: Date, for length: TimeInterval = 1.5) -> SpokenSegment {
             SpokenSegment(text: text, start: start, end: start.addingTimeInterval(length))
         }
@@ -1182,7 +1101,7 @@ struct ReviewView: View {
             say("Then check the spacing on mobile", at: last.addingTimeInterval(5)),
             say("and keep the footer as it is", at: last.addingTimeInterval(8.5)),
         ]) }
-        if app.debugWaves, demo != nil {
+        if app.debugWaves {
             voice.inject([say("Move this above that", at: first.addingTimeInterval(1.5), for: 3)])
             canvas.canvas.drawing = PKDrawing(strokes: [
                 ellipse(center: CGPoint(x: size.width * 0.74, y: size.height * 0.584), rx: size.width * 0.207, ry: size.height * 0.034, at: first),
@@ -1194,16 +1113,11 @@ struct ReviewView: View {
             canvas.canvas.drawing = PKDrawing(strokes: stress.strokes)
         } else if app.debugVoiceOnly {
             canvas.canvas.drawing = PKDrawing()
-        } else if demo != nil {
+        } else {
             canvas.canvas.drawing = PKDrawing(strokes: [
                 ellipse(center: CGPoint(x: size.width * 0.27, y: size.height * 0.4), rx: size.width * 0.22, ry: size.height * 0.11, at: first),
                 line(CGPoint(x: size.width * 0.58, y: size.height * 0.62), CGPoint(x: size.width * 0.9, y: size.height * 0.72), at: now),
                 line(CGPoint(x: size.width * 0.9, y: size.height * 0.62), CGPoint(x: size.width * 0.58, y: size.height * 0.72), at: now.addingTimeInterval(1)),
-            ])
-        } else {
-            canvas.canvas.drawing = PKDrawing(strokes: [
-                line(CGPoint(x: size.width * 0.1, y: size.height * 0.2), CGPoint(x: size.width * 0.5, y: size.height * 0.3), at: first),
-                line(CGPoint(x: size.width * 0.3, y: size.height * 0.7), CGPoint(x: size.width * 0.7, y: size.height * 0.75), at: now),
             ])
         }
         canvas.refresh()
@@ -1219,78 +1133,9 @@ struct ReviewView: View {
         try? await Task.sleep(for: .seconds(app.debugAutoSendDelay > 0 ? app.debugAutoSendDelay : 2))
         if app.debugDrawOnly {
             refreshSteps()
-            app.selection = nil
             return
         }
         await send()
     }
     #endif
-}
-
-private struct SwipeBackEnabler: UIViewControllerRepresentable {
-    let active: Bool
-    let canPop: Bool
-
-    final class Controller: UIViewController, UIGestureRecognizerDelegate {
-        var active = false { didSet { sync() } }
-        var canPop = true
-        private weak var installedOn: UIGestureRecognizer?
-        private weak var previousDelegate: (any UIGestureRecognizerDelegate)?
-
-        override func didMove(toParent parent: UIViewController?) {
-            super.didMove(toParent: parent)
-            if parent == nil {
-                restore()
-            } else {
-                sync()
-            }
-        }
-
-        override func viewWillDisappear(_ animated: Bool) {
-            super.viewWillDisappear(animated)
-            restore()
-        }
-
-        private func sync() {
-            guard active, let recognizer = navigationController?.interactivePopGestureRecognizer else {
-                restore()
-                return
-            }
-            if installedOn !== recognizer {
-                restore()
-                previousDelegate = recognizer.delegate
-                installedOn = recognizer
-            }
-            recognizer.delegate = self
-            recognizer.isEnabled = true
-        }
-
-        private func restore() {
-            guard let recognizer = installedOn else { return }
-            if recognizer.delegate === self { recognizer.delegate = previousDelegate }
-            installedOn = nil
-            previousDelegate = nil
-        }
-
-        func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
-            guard active, canPop, let nav = navigationController else { return false }
-            return nav.viewControllers.count > 1
-        }
-    }
-
-    func makeUIViewController(context: Context) -> Controller {
-        let controller = Controller()
-        controller.active = active
-        controller.canPop = canPop
-        return controller
-    }
-
-    func updateUIViewController(_ controller: Controller, context: Context) {
-        controller.canPop = canPop
-        controller.active = active
-    }
-
-    static func dismantleUIViewController(_ controller: Controller, coordinator: ()) {
-        controller.active = false
-    }
 }

@@ -2,15 +2,9 @@ import SwiftUI
 
 struct WaveLibrarySidebar: View {
     let selected: WaveLibrarySection
-    let counts: [WaveLibrarySection: Int]
-    let projects: [String]
-    let project: String?
     let select: (WaveLibrarySection) -> Void
-    let selectProject: (String) -> Void
     let settings: () -> Void
     let toggle: () -> Void
-
-    private static let tints = [Theme.success, Theme.voiceInk, Theme.warning, Theme.accentFill]
 
     var body: some View {
         GeometryReader { geo in
@@ -41,18 +35,6 @@ struct WaveLibrarySidebar: View {
                         VStack(alignment: .leading, spacing: 6) {
                             ForEach(WaveLibrarySection.allCases, id: \.self) { item in
                                 sectionRow(item)
-                            }
-                            if !projects.isEmpty {
-                                Text("Projects")
-                                    .font(WaveInk.font(17))
-                                    .foregroundStyle(WaveInk.secondary)
-                                    .padding(.leading, 18)
-                                    .padding(.top, 49)
-                                    .padding(.bottom, 4)
-                                    .accessibilityAddTraits(.isHeader)
-                                ForEach(Array(projects.enumerated()), id: \.element) { index, name in
-                                    projectRow(name, tint: Self.tints[index % Self.tints.count])
-                                }
                             }
                         }
                         .padding(.horizontal, 22)
@@ -91,27 +73,8 @@ struct WaveLibrarySidebar: View {
             Image(systemName: item.symbol).frame(width: 24)
             Text(item.title)
             Spacer(minLength: 0)
-            if let count = counts[item], count > 0 {
-                Text("\(count)")
-                    .font(WaveInk.font(18))
-                    .foregroundStyle(WaveInk.secondary)
-                    .monospacedDigit()
-            }
         }
         .accessibilityAddTraits(item == selected ? .isSelected : [])
-    }
-
-    private func projectRow(_ name: String, tint: Color) -> some View {
-        row(active: name == project, action: { selectProject(name) }) {
-            Text(name.prefix(1).uppercased())
-                .font(WaveInk.font(15, .bold))
-                .frame(width: 24, height: 24)
-                .background(tint, in: RoundedRectangle.smooth(7))
-                .accessibilityHidden(true)
-            Text(name)
-            Spacer(minLength: 0)
-        }
-        .accessibilityAddTraits(name == project ? .isSelected : [])
     }
 }
 
@@ -182,115 +145,5 @@ struct WaveRoundButton: View {
         }
         .buttonStyle(ChromePressStyle())
         .accessibilityLabel(label)
-    }
-}
-
-struct WaveFilterChip: View {
-    let label: String
-    let clear: () -> Void
-
-    var body: some View {
-        Button(action: clear) {
-            HStack(spacing: Space.s8) {
-                Text(label)
-                    .font(WaveInk.font(15))
-                    .lineLimit(1)
-                Image(systemName: "xmark")
-                    .font(.system(size: 10, weight: .semibold))
-            }
-            .foregroundStyle(WaveInk.text)
-            .padding(.horizontal, Space.s16)
-            .padding(.vertical, Space.s8)
-            .background(Theme.surface, in: Capsule())
-            .hairlineBorder(Capsule())
-            .frame(minHeight: 44)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(ChromePressStyle())
-        .accessibilityLabel("Clear filter, \(label)")
-    }
-}
-
-struct WaveFilterPanel: View {
-    let facets: Facets
-    let project: String?
-    let agent: String?
-    let maxHeight: CGFloat
-    let apply: (String?, String?) -> Void
-
-    var body: some View {
-        ViewThatFits(in: .vertical) {
-            rows
-            ScrollView { rows }.scrollIndicators(.visible)
-        }
-        .frame(maxHeight: max(200, maxHeight))
-        .frame(width: 280)
-        .floating(in: RoundedRectangle.smooth(Radius.card))
-        .accessibilityElement(children: .contain)
-        .accessibilityAddTraits(.isModal)
-    }
-
-    private var rows: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            if !facets.projects.isEmpty {
-                section("Project")
-                row("All projects", pending: nil, selected: project == nil) { apply(nil, agent) }
-                ForEach(facets.projects, id: \.name) { facet in
-                    row(facet.name, pending: facet.pending, selected: project == facet.name) { apply(facet.name, agent) }
-                }
-            }
-            if !facets.projects.isEmpty, !facets.agents.isEmpty {
-                Rectangle().fill(Theme.separator).frame(height: Line.hairline).padding(.vertical, Space.s8)
-            }
-            if !facets.agents.isEmpty {
-                section("Agent")
-                row("All agents", pending: nil, selected: agent == nil) { apply(project, nil) }
-                ForEach(facets.agents, id: \.name) { facet in
-                    row(facet.name, pending: facet.pending, selected: agent == facet.name) { apply(project, facet.name) }
-                }
-            }
-        }
-        .padding(.vertical, Space.s8)
-    }
-
-    private func section(_ title: String) -> some View {
-        Text(title)
-            .padFont(.meta)
-            .foregroundStyle(Theme.textTertiary)
-            .padding(.horizontal, Space.s16)
-            .padding(.top, Space.s8)
-            .padding(.bottom, Space.s4)
-            .accessibilityAddTraits(.isHeader)
-    }
-
-    private func row(_ name: String, pending: Int?, selected: Bool, action: @escaping () -> Void) -> some View {
-        Button {
-            Haptics.selection()
-            action()
-        } label: {
-            HStack(spacing: Space.s8) {
-                Text(name)
-                    .padFont(.body)
-                    .foregroundStyle(Theme.text)
-                    .lineLimit(1)
-                if let pending, pending > 0 {
-                    Text("\(pending)")
-                        .padFont(.note)
-                        .monospacedDigit()
-                        .foregroundStyle(Theme.textSecondary)
-                }
-                Spacer(minLength: Space.s8)
-                Image(systemName: "checkmark")
-                    .font(.system(size: 14, weight: .light))
-                    .foregroundStyle(Theme.accent)
-                    .opacity(selected ? 1 : 0)
-            }
-            .padding(.horizontal, Space.s16)
-            .frame(minHeight: 44)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(RowPressStyle())
-        .accessibilityLabel(pending.map { $0 > 0 ? "\(name), \($0) waiting" : name } ?? name)
-        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }

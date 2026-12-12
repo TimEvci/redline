@@ -57,34 +57,27 @@ struct SampleResult: Identifiable {
     }
 }
 
-enum SampleExit {
-    case done
-    case connect
-}
-
 struct SampleFlow: View {
-    var connected = false
     var guided = false
-    let onExit: (SampleExit) -> Void
+    let onExit: () -> Void
     @State private var result: SampleResult?
 
     var body: some View {
         NavigationStack {
             ReviewView(
                 item: SampleReview.item,
-                demo: ReviewView.Demo(close: { onExit(.done) }, send: { result = SampleResult(body: $0) }, guided: guided)
+                demo: ReviewView.Demo(close: onExit, send: { result = SampleResult(body: $0) }, guided: guided)
             )
         }
         .sheet(item: $result) { result in
-            SampleResultSheet(result: result, connected: connected, onExit: onExit) { self.result = nil }
+            SampleResultSheet(result: result, onExit: onExit) { self.result = nil }
         }
     }
 }
 
 private struct SampleResultSheet: View {
     let result: SampleResult
-    let connected: Bool
-    let onExit: (SampleExit) -> Void
+    let onExit: () -> Void
     let keepDrawing: () -> Void
 
     private static var deviceName: String { UIDevice.current.userInterfaceIdiom == .pad ? "iPad" : "iPhone" }
@@ -146,7 +139,7 @@ private struct SampleResultSheet: View {
         .background(Theme.bg.ignoresSafeArea())
         .safeAreaInset(edge: .bottom) {
             VStack(spacing: Space.s12) {
-                Button { onExit(.done) } label: { Text("Done") }
+                Button(action: onExit) { Text("Done") }
                     .buttonStyle(PrimaryButtonStyle(fullWidth: true))
                 Button(action: keepDrawing) { Text("Keep drawing") }
                     .buttonStyle(SecondaryButtonStyle(fullWidth: true))

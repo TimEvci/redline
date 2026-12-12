@@ -10,9 +10,7 @@ targets:
   Redline:
     type: application
     platform: iOS
-    sources: [Redline, Shared]
-    dependencies:
-      - target: RedlineNotifications
+    sources: [Redline]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.tevci.redline
@@ -25,20 +23,11 @@ targets:
         PRODUCT_NAME: Redline
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
-      configs:
-        Debug:
-          APS_ENVIRONMENT: development
-        Release:
-          APS_ENVIRONMENT: production
     info:
       path: Redline/Info.plist
       properties:
         CFBundleDisplayName: Redline
         UILaunchScreen: {}
-        CFBundleURLTypes:
-          - CFBundleURLName: dev.tevci.redline
-            CFBundleURLSchemes:
-              - redline
         UIRequiresFullScreen: false
         UIAppFonts:
           - Fraunces.ttf
@@ -47,10 +36,9 @@ targets:
         ITSAppUsesNonExemptEncryption: false
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
-        NSCameraUsageDescription: Redline uses the camera to scan the pairing code from your Mac.
         NSMicrophoneUsageDescription: Redline records your voice notes while you review. Audio stays on this device.
         NSSpeechRecognitionUsageDescription: Redline turns your voice notes into text on this device.
-        NSLocalNetworkUsageDescription: Redline talks to the review server on your network.
+        NSLocalNetworkUsageDescription: Redline signs in to T3 Code on your network.
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
           - UIInterfaceOrientationLandscapeLeft
@@ -60,29 +48,6 @@ targets:
           - UIInterfaceOrientationPortraitUpsideDown
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
-  RedlineNotifications:
-    type: app-extension
-    platform: iOS
-    sources: [NotificationService, Shared]
-    settings:
-      base:
-        PRODUCT_BUNDLE_IDENTIFIER: dev.tevci.redline.notifications
-        CODE_SIGN_STYLE: Automatic
-        CODE_SIGN_ENTITLEMENTS: NotificationService/NotificationService.entitlements
-        TARGETED_DEVICE_FAMILY: "2"
-        SWIFT_VERSION: "6.0"
-        GENERATE_INFOPLIST_FILE: NO
-        INFOPLIST_FILE: NotificationService/Info.plist
-        PRODUCT_NAME: RedlineNotifications
-    info:
-      path: NotificationService/Info.plist
-      properties:
-        CFBundleDisplayName: Redline
-        NSAppTransportSecurity:
-          NSAllowsLocalNetworking: true
-        NSExtension:
-          NSExtensionPointIdentifier: com.apple.usernotifications.service
-          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).NotificationService
 schemes:
   Redline:
     build:
