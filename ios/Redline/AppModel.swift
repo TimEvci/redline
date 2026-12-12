@@ -38,7 +38,6 @@ final class AppModel {
             defaults.set(true, forKey: Self.onboardingKey)
         }
         for key in Self.retiredKeys { defaults.removeObject(forKey: key) }
-        UserDefaults(suiteName: "group.dev.tevci.redline")?.removeObject(forKey: "serverURL")
         onboarding = !defaults.bool(forKey: Self.onboardingKey)
         #if DEBUG
         if defaults.bool(forKey: "RedlineDebugSample") { onboarding = true }
