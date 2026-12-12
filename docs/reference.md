@@ -19,13 +19,27 @@ Override any of them with `--project`, `--agent`, `--branch` and `--link` on `re
 - A cross means remove this.
 - An arrow means move this.
 - Write on the page when words help. The agent reads your handwriting.
-- Steps are numbered by themselves, in the order you draw and talk. The agent works through them in that order.
-- Talk while you draw: what you say belongs to the step you drew at that moment.
-- Talk between marks: what you say becomes a "voice" step of its own, at that point in the order.
+- Tap a mark to see its words. The agent receives the feedback in the order you draw and talk.
+- Talk while drawing to attach your words to a mark.
+- Speech away from ink becomes a separate voice note.
 - Legacy: older app versions had a right margin for notes with circled numbers. The server still reads those as "margin" marks.
 
-Voice notes: the app records your voice and turns it into text on the device. Double-tap the Apple Pencil (2nd generation or Pro) to start or stop, or tap the voice pill. The timeline shows each step's ink and voice blocks. You can say a step again or delete it. You never type: the agent cleans up misheard words from context. Speech with no mark nearby becomes a voice step. The app sends the steps in order, with the final text. The server uses that grouping as it is. A voice step comes back as a mark with `kind: "voice"`, no strokes and `bbox: null`. Old clients send raw speech with times instead. The server then groups strokes by distance and attaches each piece of text to the mark you were drawing around that time, within 3 seconds. The transcript is raw, so the agent fixes misheard code words from context and restates each step before it acts.
+Tap Record or double-tap a supported Apple Pencil. The iPad transcribes speech on the device. Stop keeps the take. Cancel discards the take and keeps the ink. Tap a phrase to edit it. Use Preview to compare the original page with your marks before sending.
 
+The app sends ordered `steps` with the final text. The server preserves this grouping. A voice note has `kind: "voice"`, no strokes and `bbox: null`. For older clients that send only raw speech with times, the server associates each segment with strokes within three seconds.
+
+
+## T3 Code from the iPad
+
+The iPad app connects to T3 Code first. The Mac server pairing stays as a second option.
+
+- In T3 Code, open Settings › Sharing & access and copy the MCP URL. Paste it in Redline Settings and sign in. Sign-in uses OAuth with PKCE in the browser. The token stays in the iPad keychain until you sign out.
+- Open an image, mark it, then tap Preview. Pick the project and thread. Redline shows the exact destination. Nothing goes out until you tap Send.
+- Redline uploads the marked image (PNG, or JPEG when the PNG is over 9.5 MB) and sends your words to that thread. It waits for the run and shows the reply.
+- A local image has no element map, so the message says "Image only" and names no selectors.
+- If Redline cannot confirm a send, it says so and checks the thread for the review before it sends again. It sends again on its own only after a lost MCP session, when the thread does not show the review.
+- A thread that waits on a question cannot get a send until you answer it in T3 Code.
+- Share stays available. It needs no account.
 
 ## Push notifications (optional)
 

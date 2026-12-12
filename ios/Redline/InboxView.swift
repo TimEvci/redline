@@ -1,26 +1,46 @@
+import PhotosUI
 import SwiftUI
 
-struct GalleryMetrics {
-    let size: CGSize
-    let safe: EdgeInsets
+enum WaveLibrarySection: CaseIterable {
+    case reviews
+    case drafts
+    case sent
 
-    var phone: Bool { size.width < 500 }
-    var landscape: Bool { size.width > size.height && !phone }
-    var marginX: CGFloat { (phone ? 16 : (landscape ? 44 : 28)) + safe.leading }
-    var left: CGFloat { (phone ? 36 : (landscape ? 92 : 52)) + safe.leading }
-    var right: CGFloat { (phone ? 16 : (landscape ? 40 : 24)) + safe.trailing }
-    var waitingColumns: Int { phone ? 1 : (landscape ? 3 : 2) }
-    var waitingGap: CGFloat { phone ? 20 : (landscape ? 28 : 20) }
-    var sentColumns: Int { phone ? 3 : (landscape ? 5 : 4) }
-    var sentGap: CGFloat { phone ? 12 : (landscape ? 20 : 14) }
+    var title: String {
+        switch self {
+        case .reviews: "Reviews"
+        case .drafts: "Drafts"
+        case .sent: "Sent"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .reviews: "tray"
+        case .drafts: "pencil"
+        case .sent: "checkmark.circle"
+        }
+    }
 }
 
 struct InboxView: View {
     @Environment(AppModel.self) private var model
+    @State private var section = WaveLibrarySection.reviews
     @State private var showSettings = false
+    @State private var settingsAfterCover = false
+    @State private var practicing = false
+    @State private var pickingImage = false
+    @State private var photo: PhotosPickerItem?
+    @State private var localReview: LocalReview?
+    @State private var failedImport = false
+    @State private var showSample = false
+    @State private var sidebarHidden = false
+    @State private var drawerOpen = false
+    @State private var searching = false
+    @State private var query = ""
     @State private var filterOpen = false
     @State private var showAllReviewed = false
-    @ScaledMetric(relativeTo: .largeTitle) private var capHalf: CGFloat = 10
+    @FocusState private var searchFocused: Bool
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Namespace private var zoom
@@ -30,65 +50,32 @@ struct InboxView: View {
             GeometryReader { geo in
                 let safe = WindowInsets.merged(with: geo.safeAreaInsets)
                 let full = CGSize(width: geo.size.width + safe.leading + safe.trailing, height: geo.size.height + safe.top + safe.bottom)
-                let m = GalleryMetrics(size: full, safe: safe)
+                let wide = full.width >= 900
                 ZStack(alignment: .topLeading) {
-                    Theme.bg
-                    ScrollViewReader { proxy in
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: 0) {
-                            header(m)
-                            if model.showPushCard {
-                                PushCard(turnOn: { Task { await model.enablePush() } }, notNow: { model.dismissPushCard() })
-                                    .padding(.top, Space.s24)
-                                    .transition(.opacity)
-                            }
-                            content(m, height: full.height - safe.top - safe.bottom)
-                            #if DEBUG
-                            Color.clear.frame(height: 1).id(Self.bottomID)
-                            #endif
+                    WaveInk.background
+                    HStack(spacing: 0) {
+                        if wide, !sidebarHidden {
+                            sidebar { sidebarHidden = true }
+                                .frame(width: 324)
                         }
-                        .padding(.leading, m.left)
-                        .padding(.trailing, m.right)
-                        .padding(.top, 30 + m.safe.top)
-                        .padding(.bottom, Space.s48)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                        panel(wide: wide, safe: safe, size: full)
                     }
-                    .refreshable { await model.refresh() }
-                    #if DEBUG
-                    .task {
-                        guard model.debugScrollBottom else { return }
-                        try? await Task.sleep(for: .seconds(3))
-                        let meter = FrameMeter()
-                        meter.start()
-                        withAnimation(.linear(duration: 4)) { proxy.scrollTo(Self.bottomID, anchor: .bottom) }
-                        try? await Task.sleep(for: .seconds(4.5))
-                        meter.stop("inbox scroll")
+                    if !wide { compactChrome(safe: safe, size: full) }
+                    if filterOpen, showsFilter, let facets = model.facets {
+                        filterOverlay(facets, safe: safe, size: full, wide: wide)
                     }
-                    #endif
-                    }
-                    MarginLines(x: m.marginX, double: !m.phone, top: m.safe.top)
-                    ZStack(alignment: .topTrailing) {
-                        if filterOpen, showsFilter, let facets = model.facets {
-                            Color.clear
-                                .contentShape(Rectangle())
-                                .onTapGesture { filterOpen = false }
-                                .accessibilityHidden(true)
-                            FilterPanel(facets: facets, project: model.projectFilter, agent: model.agentFilter, maxHeight: full.height - (30 + m.safe.top + 46) - m.safe.bottom - Space.s24) {
-                                model.setFilter(project: $0, agent: $1)
-                                filterOpen = false
-                            }
-                            .padding(.top, 30 + m.safe.top + 46)
-                            .padding(.trailing, m.right + 34)
-                            .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.97, anchor: .topTrailing)))
-                        }
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
-                    .animation(.easeOut(duration: 0.15), value: filterOpen)
                 }
                 .frame(width: full.width, height: full.height, alignment: .topLeading)
                 .ignoresSafeArea()
+                .onChange(of: wide) { _, _ in
+                    drawerOpen = false
+                    filterOpen = false
+                }
             }
             .animation(.easeOut(duration: 0.2), value: model.showPushCard)
+            .animation(.easeOut(duration: 0.15), value: filterOpen)
+            .animation(reduceMotion ? nil : .snappy(duration: 0.25), value: sidebarHidden)
+            .animation(reduceMotion ? .easeOut(duration: 0.15) : .snappy(duration: 0.25), value: drawerOpen)
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(
                 item: Binding(
@@ -100,8 +87,46 @@ struct InboxView: View {
                     .zoomTransition(from: item.id, in: zoom, enabled: !reduceMotion)
             }
         }
+        .preferredColorScheme(.dark)
         .onChange(of: model.selection) { _, new in
-            if new != nil { Haptics.selection() }
+            guard new != nil else { return }
+            Haptics.selection()
+            closeCovers()
+        }
+        .fullScreenCover(isPresented: $practicing, onDismiss: presentPendingSettings) {
+            WaveWelcomePracticeFlow(
+                openReviews: {
+                    section = .reviews
+                    practicing = false
+                },
+                close: { practicing = false }
+            )
+        }
+        .fullScreenCover(isPresented: $showSample, onDismiss: presentPendingSettings) {
+            SampleFlow(connected: !model.serverURL.isEmpty) { exit in
+                if exit == .connect { settingsAfterCover = true }
+                showSample = false
+            }
+        }
+        .photosPicker(isPresented: $pickingImage, selection: $photo, matching: .images)
+        .task(id: photo) {
+            guard let photo else { return }
+            let data = try? await photo.loadTransferable(type: Data.self)
+            let image = await Task.detached(priority: .userInitiated) {
+                data.flatMap { Composer.decode($0, maxDimension: 4096) }
+            }.value
+            guard !Task.isCancelled else { return }
+            self.photo = nil
+            if let image { localReview = LocalReview(image) } else { failedImport = true }
+        }
+        .overlay {
+            if photo != nil { ProgressView("Opening image…").padding(24).background(.regularMaterial, in: Capsule()) }
+        }
+        .alert("Couldn’t open that image", isPresented: $failedImport) {
+            Button("OK", role: .cancel) {}
+        }
+        .fullScreenCover(item: $localReview, onDismiss: presentPendingSettings) { review in
+            WaveImageReview(review: review) { localReview = nil }
         }
         .sheet(isPresented: $showSettings) {
             SetupView(
@@ -119,7 +144,11 @@ struct InboxView: View {
             if !shown { model.pairingURL = nil }
         }
         .onChange(of: model.pairingURL, initial: true) { _, link in
-            if link != nil { showSettings = true }
+            guard link != nil else { return }
+            if !practicing && !showSample && localReview == nil { showSettings = true }
+        }
+        .onChange(of: model.pendingPairing) { _, pending in
+            if pending != nil { closeCovers() }
         }
         #if DEBUG
         .onAppear { if model.debugSettings { showSettings = true } }
@@ -147,148 +176,374 @@ struct InboxView: View {
         return facets.projects.count > 1 || facets.agents.count > 1
     }
 
-    private func header(_ m: GalleryMetrics) -> some View {
-        let items = model.sortedItems
-        let waiting = items.filter { !$0.isDone }.count
-        let capHalf = capHalf
-        return VStack(alignment: .leading, spacing: Space.s8) {
-            HStack(alignment: .firstTextBaseline, spacing: Space.s16) {
-                Wordmark()
-                    .tracking(-0.6)
-                    .accessibilityAddTraits(.isHeader)
-                if !items.isEmpty || model.hasFilter {
-                    ReviewCount(waiting: waiting)
-                    if model.hasFilter, !m.phone {
-                        FilterChip(label: model.filterLabel) { model.clearFilter() }
-                    }
-                }
-                Spacer(minLength: 0)
-                HStack(spacing: 0) {
-                    if showsFilter {
-                        FilterButton(active: model.hasFilter, open: $filterOpen)
-                    }
-                    Button { showSettings = true } label: {
-                        Image(systemName: "gearshape")
-                            .font(.system(size: 22, weight: .medium))
-                            .foregroundStyle(Theme.textSecondary)
-                            .frame(width: 44, height: 44)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(ChromePressStyle())
-                    .accessibilityLabel("Settings")
-                }
-                .padding(.trailing, -13)
-                .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + capHalf }
+    private var waiting: [Item] { model.sortedItems.filter { !$0.isDone } }
+
+    private var drafted: [Item] {
+        waiting
+            .filter { model.drafts[$0.id] != nil }
+            .sorted { (model.drafts[$0.id] ?? .distantPast) > (model.drafts[$1.id] ?? .distantPast) }
+    }
+
+    private func matches(_ item: Item) -> Bool {
+        let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard searching, !text.isEmpty else { return true }
+        return [item.title, item.project, item.agent].compactMap { $0 }.contains { $0.localizedStandardContains(text) }
+    }
+
+    private func closeCovers() {
+        practicing = false
+        showSample = false
+    }
+
+    private func presentPendingSettings() {
+        guard settingsAfterCover || model.pairingURL != nil else { return }
+        settingsAfterCover = false
+        showSettings = true
+    }
+
+    private func sidebar(toggle: @escaping () -> Void) -> some View {
+        let drafts = drafted.count
+        return WaveLibrarySidebar(
+            selected: section,
+            counts: [.reviews: waiting.count - drafts, .drafts: drafts],
+            projects: model.facets?.projects.map(\.name) ?? [],
+            project: model.projectFilter,
+            select: {
+                Haptics.selection()
+                section = $0
+                drawerOpen = false
+            },
+            selectProject: { name in
+                model.setFilter(project: model.projectFilter == name ? nil : name, agent: model.agentFilter)
+                drawerOpen = false
+            },
+            settings: {
+                drawerOpen = false
+                showSettings = true
+            },
+            toggle: toggle
+        )
+    }
+
+    private func panel(wide: Bool, safe: EdgeInsets, size: CGSize) -> some View {
+        ZStack(alignment: .topTrailing) {
+            (wide ? WaveInk.surface : WaveInk.background)
+            if wide {
+                WaveHeaderArt()
+                    .frame(height: 106)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
             }
-            if m.phone, model.hasFilter {
-                FilterChip(label: model.filterLabel) { model.clearFilter() }
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 0) {
+                        header(wide: wide)
+                        if searching { searchField.padding(.top, 20) }
+                        if model.hasFilter {
+                            WaveFilterChip(label: model.filterLabel) { model.clearFilter() }
+                                .padding(.top, 12)
+                        }
+                        if model.showPushCard {
+                            WavePushCard(turnOn: { Task { await model.enablePush() } }, notNow: { model.dismissPushCard() })
+                                .padding(.top, 24)
+                                .transition(.opacity)
+                        }
+                        content(wide: wide, height: size.height)
+                        #if DEBUG
+                        Color.clear.frame(height: 1).id(Self.bottomID)
+                        #endif
+                    }
+                    .padding(.leading, wide ? 44 : (size.width < 600 ? 20 : 40) + safe.leading)
+                    .padding(.trailing, wide ? 45 : (size.width < 600 ? 20 : 40) + safe.trailing)
+                    .padding(.top, wide ? 43 : safe.top + 70)
+                    .padding(.bottom, wide ? 48 : safe.bottom + 120)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .scrollDismissesKeyboard(.interactively)
+                .refreshable { await model.refresh() }
+                #if DEBUG
+                .task {
+                    guard model.debugScrollBottom else { return }
+                    try? await Task.sleep(for: .seconds(3))
+                    let meter = FrameMeter()
+                    meter.start()
+                    withAnimation(.linear(duration: 4)) { proxy.scrollTo(Self.bottomID, anchor: .bottom) }
+                    try? await Task.sleep(for: .seconds(4.5))
+                    meter.stop("inbox scroll")
+                }
+                #endif
             }
         }
-        .transaction { $0.animation = nil }
+        .clipShape(RoundedRectangle.smooth(wide ? 30 : 0))
+        .padding(.top, wide ? max(34, safe.top + 10) : 0)
+        .padding(.bottom, wide ? max(31, safe.bottom + 8) : 0)
+        .padding(.leading, wide && sidebarHidden ? 16 + safe.leading : 0)
+        .padding(.trailing, wide ? 16 + safe.trailing : 0)
+    }
+
+    private func header(wide: Bool) -> some View {
+        HStack(spacing: 16) {
+            if wide, sidebarHidden {
+                WaveRoundButton(symbol: "sidebar.left", label: "Show sidebar", style: .quiet) { sidebarHidden = false }
+            }
+            Text(section.title)
+                .font(WaveInk.font(wide ? 48 : 43, .bold))
+                .tracking(-2)
+                .foregroundStyle(WaveInk.text)
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+                .accessibilityAddTraits(.isHeader)
+            Spacer(minLength: 0)
+            if showsFilter {
+                WaveRoundButton(symbol: "line.3.horizontal.decrease", label: "Filter", style: model.hasFilter ? .light : .quiet) {
+                    Haptics.selection()
+                    filterOpen.toggle()
+                }
+                .accessibilityValue(model.hasFilter ? "On" : "Off")
+            }
+            if !model.sortedItems.isEmpty {
+                WaveRoundButton(symbol: searching ? "xmark" : "magnifyingglass", label: searching ? "Close search" : "Search", style: .light) {
+                    searching.toggle()
+                    searchFocused = searching
+                    if !searching { query = "" }
+                }
+            }
+            if wide { addMenu }
+        }
+        .frame(minHeight: 50)
+        .background(alignment: .trailing) {
+            if !wide {
+                WaveSidebarArt()
+                    .frame(width: 200, height: 120)
+                    .offset(x: 20)
+                    .opacity(model.sortedItems.isEmpty ? 1 : 0.5)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+        }
+    }
+
+    private var addMenu: some View {
+        Menu {
+            Button("Open image", systemImage: "photo") { pickingImage = true }
+            Button("Practice a review", systemImage: "scribble") { practicing = true }
+            Button("Open sample review", systemImage: "photo") { showSample = true }
+            if model.t3.signedIn || !model.serverURL.isEmpty {
+                Button("Settings", systemImage: "gearshape") { showSettings = true }
+            } else {
+                Button("Connect T3 Code", systemImage: "link") { showSettings = true }
+            }
+        } label: {
+            WaveRoundLabel(symbol: "plus", style: .accent)
+        }
+        .accessibilityLabel("Add")
+    }
+
+    private var searchField: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "magnifyingglass").foregroundStyle(WaveInk.secondary).accessibilityHidden(true)
+            TextField("Search reviews", text: $query)
+                .font(WaveInk.font(19, .medium))
+                .foregroundStyle(WaveInk.text)
+                .focused($searchFocused)
+                .submitLabel(.search)
+                .autocorrectionDisabled()
+        }
+        .padding(.horizontal, 20)
+        .frame(minHeight: 50)
+        .background(Theme.surface, in: Capsule())
     }
 
     @ViewBuilder
-    private func content(_ m: GalleryMetrics, height: CGFloat) -> some View {
-        let visible = model.sortedItems
-        let empty = height - 200
-        switch model.state {
-        case .loading where model.items.isEmpty:
-            SkeletonGrid(metrics: m).padding(.top, 36)
-        case .failed(let message) where model.items.isEmpty:
-            UnreachableState(message: message, url: model.serverURL) {
-                Task { await model.refresh() }
-            } openSettings: {
-                showSettings = true
-            }
-            .frame(maxWidth: .infinity, minHeight: empty)
-        default:
-            if visible.isEmpty, model.hasFilter {
-                FilteredEmpty(label: model.filterLabel) { model.clearFilter() }
-                    .frame(maxWidth: .infinity, minHeight: empty)
-            } else if visible.isEmpty {
-                EmptyInbox(host: model.host)
-                    .frame(maxWidth: .infinity, minHeight: empty)
+    private func content(wide: Bool, height: CGFloat) -> some View {
+        let empty = max(400, height - 200)
+        if model.serverURL.isEmpty {
+            if section == .reviews {
+                emptyState(connected: false).frame(maxWidth: .infinity, minHeight: empty)
             } else {
-                gallery(visible, m)
+                sectionEmpty.frame(maxWidth: .infinity, minHeight: empty)
+            }
+        } else {
+            switch model.state {
+            case .loading where model.items.isEmpty:
+                WaveLibrarySkeleton().padding(.top, 40)
+            case .failed(let message) where model.items.isEmpty:
+                WaveUnreachableState(message: message, url: model.serverURL) {
+                    Task { await model.refresh() }
+                } openSettings: {
+                    showSettings = true
+                }
+                .frame(maxWidth: .infinity, minHeight: empty)
+            default:
+                if model.sortedItems.isEmpty, model.hasFilter {
+                    WaveFilteredEmpty(label: model.filterLabel) { model.clearFilter() }
+                        .frame(maxWidth: .infinity, minHeight: empty)
+                } else if model.sortedItems.isEmpty, section == .reviews {
+                    emptyState(connected: true).frame(maxWidth: .infinity, minHeight: empty)
+                } else {
+                    library(wide: wide)
+                }
             }
         }
     }
 
-    private func gallery(_ items: [Item], _ m: GalleryMetrics) -> some View {
-        let waiting = items.filter { !$0.isDone }
-        let done = items.filter(\.isDone)
-        let shown = showAllReviewed ? done : Array(done.prefix(Self.reviewedLimit))
-        return VStack(alignment: .leading, spacing: 36) {
-            #if DEBUG
-            let _ = Trace.sinceLaunch("inbox cards")
-            #endif
-            if !waiting.isEmpty {
-                LazyVGrid(
-                    columns: Array(repeating: GridItem(.flexible(), spacing: m.waitingGap, alignment: .top), count: m.waitingColumns),
-                    alignment: .leading,
-                    spacing: m.waitingGap
-                ) {
-                    ForEach(waiting) { item in
-                        Button { model.selection = item.id } label: {
-                            WaitingCard(
-                                item: item,
-                                api: model.api,
-                                isNew: !model.openedIDs.contains(item.id),
-                                draft: model.drafts[item.id],
-                                zoom: zoom
-                            )
-                        }
-                        .buttonStyle(CardPressStyle())
-                        .contextMenu { deleteAction(item) }
-                        .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.97)))
-                    }
-                }
-            }
-            if !done.isEmpty {
-                VStack(alignment: .leading, spacing: 20) {
-                    HStack(spacing: Space.s12) {
-                        Text("Reviewed")
-                            .padFont(.label)
-                            .foregroundStyle(Theme.textSecondary)
-                            .accessibilityAddTraits(.isHeader)
-                        Rectangle().fill(Theme.separator).frame(height: 1)
-                    }
-                    LazyVGrid(
-                        columns: Array(repeating: GridItem(.flexible(), spacing: m.sentGap, alignment: .top), count: m.sentColumns),
-                        alignment: .leading,
-                        spacing: m.sentGap
-                    ) {
-                        ForEach(shown) { item in
-                            Button { model.selection = item.id } label: {
-                                SentThumb(item: item, api: model.api, zoom: zoom)
-                            }
-                            .buttonStyle(CardPressStyle())
-                            .contextMenu { deleteAction(item) }
-                            .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.97)))
-                        }
-                    }
-                    if done.count > Self.reviewedLimit {
-                        Button { showAllReviewed.toggle() } label: {
-                            Text(showAllReviewed ? "Show fewer" : "Show all \(done.count)")
-                                .padFont(.label)
-                                .foregroundStyle(Theme.textSecondary)
-                                .frame(minHeight: 44)
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(ChromePressStyle())
-                        .frame(maxWidth: .infinity)
-                    }
-                }
-            }
-        }
-        .padding(.top, 36)
-        .animation(reduceMotion ? .easeOut(duration: 0.15) : .snappy(duration: 0.25), value: waiting.map(\.id) + shown.map(\.id))
+    private func emptyState(connected: Bool) -> some View {
+        WaveLibraryEmpty(
+            host: connected ? model.host : nil,
+            t3Host: model.t3.host,
+            openImage: { pickingImage = true },
+            sample: { practicing = true },
+            connectT3: { showSettings = true }
+        )
     }
 
-    private func deleteAction(_ item: Item) -> some View {
-        Button(role: .destructive) { model.delete(item) } label: {
-            Label { Text("Delete") } icon: { Image.icon("trash") }
+    private var sectionEmpty: some View {
+        let text = switch section {
+        case .reviews: ("All clear", "Nothing is waiting for you.")
+        case .drafts: ("No drafts", "Reviews you start and do not send stay here.")
+        case .sent: ("Nothing sent yet", "Reviews you send to your agent stay here.")
         }
+        return WaveLibraryMessage(
+            title: searching && !query.isEmpty ? "No matches" : text.0,
+            detail: searching && !query.isEmpty ? "Try another word." : text.1
+        )
+    }
+
+    @ViewBuilder
+    private func library(wide: Bool) -> some View {
+        #if DEBUG
+        let _ = Trace.sinceLaunch("inbox cards")
+        #endif
+        switch section {
+        case .reviews:
+            let resume = drafted.first
+            let rows = waiting.filter { $0.id != resume?.id && matches($0) }
+            let featured = resume.flatMap { matches($0) ? $0 : nil }
+            if let featured {
+                label("Continue").padding(.top, 43).padding(.bottom, 16)
+                opening(featured) {
+                    WaveContinueCard(item: featured, api: model.api, draft: model.drafts[featured.id], wide: wide, zoom: zoom)
+                }
+            }
+            if !rows.isEmpty {
+                label("Waiting for you").padding(.top, featured == nil ? 43 : 52).padding(.bottom, 1)
+                list(rows, wide: wide)
+            }
+            if featured == nil, rows.isEmpty {
+                sectionEmpty.frame(maxWidth: .infinity, minHeight: 360)
+            }
+        case .drafts:
+            let rows = drafted.filter(matches)
+            if rows.isEmpty {
+                sectionEmpty.frame(maxWidth: .infinity, minHeight: 360)
+            } else {
+                list(rows, wide: wide).padding(.top, 28)
+            }
+        case .sent:
+            let done = model.sortedItems.filter { $0.isDone && matches($0) }
+            if done.isEmpty {
+                sectionEmpty.frame(maxWidth: .infinity, minHeight: 360)
+            } else {
+                list(showAllReviewed || searching ? done : Array(done.prefix(Self.reviewedLimit)), wide: wide)
+                    .padding(.top, 28)
+                if done.count > Self.reviewedLimit, !searching {
+                    Button { showAllReviewed.toggle() } label: {
+                        Text(showAllReviewed ? "Show fewer" : "Show all \(done.count)")
+                            .font(WaveInk.font(17))
+                            .foregroundStyle(WaveInk.secondary)
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(ChromePressStyle())
+                }
+            }
+        }
+    }
+
+    private func label(_ text: String) -> some View {
+        Text(text)
+            .font(WaveInk.font(19, .bold))
+            .foregroundStyle(WaveInk.secondary)
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    private func list(_ items: [Item], wide: Bool) -> some View {
+        LazyVStack(spacing: 0) {
+            ForEach(items) { item in
+                if item.id != items.first?.id {
+                    Rectangle().fill(WaveInk.secondary.opacity(0.22)).frame(height: 1)
+                }
+                opening(item) {
+                    WaveLibraryRow(
+                        item: item,
+                        api: model.api,
+                        isNew: !model.openedIDs.contains(item.id),
+                        draft: model.drafts[item.id],
+                        wide: wide,
+                        zoom: zoom
+                    )
+                }
+            }
+        }
+        .animation(reduceMotion ? .easeOut(duration: 0.15) : .snappy(duration: 0.25), value: items.map(\.id))
+    }
+
+    private func opening<Label: View>(_ item: Item, @ViewBuilder label: () -> Label) -> some View {
+        Button { model.selection = item.id } label: { label() }
+            .buttonStyle(WaveCardPressStyle())
+            .contextMenu {
+                Button(role: .destructive) { model.delete(item) } label: {
+                    SwiftUI.Label { Text("Delete") } icon: { Image.icon("trash") }
+                }
+            }
+    }
+
+    @ViewBuilder
+    private func compactChrome(safe: EdgeInsets, size: CGSize) -> some View {
+        HStack {
+            WaveRoundButton(symbol: "sidebar.left", label: "Show sidebar", style: .quiet) { drawerOpen = true }
+            Spacer()
+            addMenu
+        }
+        .padding(.leading, 14 + safe.leading)
+        .padding(.trailing, 14 + safe.trailing)
+        .padding(.top, safe.top + 12)
+        WaveLibraryTabBar(selected: section) {
+            Haptics.selection()
+            section = $0
+        }
+        .padding(.bottom, max(20, safe.bottom + 8))
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+        if drawerOpen {
+            Button { drawerOpen = false } label: {
+                WaveInk.background.opacity(0.7)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Close sidebar")
+            .transition(.opacity)
+            sidebar { drawerOpen = false }
+                .frame(width: min(324, size.width))
+                .accessibilityAddTraits(.isModal)
+                .transition(reduceMotion ? .opacity : .move(edge: .leading))
+        }
+    }
+
+    private func filterOverlay(_ facets: Facets, safe: EdgeInsets, size: CGSize, wide: Bool) -> some View {
+        let top = wide ? max(34, safe.top + 10) + 101 : safe.top + 128
+        return ZStack(alignment: .topTrailing) {
+            Color.clear
+                .contentShape(Rectangle())
+                .onTapGesture { filterOpen = false }
+                .accessibilityHidden(true)
+            WaveFilterPanel(facets: facets, project: model.projectFilter, agent: model.agentFilter, maxHeight: size.height - top - safe.bottom - 24) {
+                model.setFilter(project: $0, agent: $1)
+                filterOpen = false
+            }
+            .padding(.top, top)
+            .padding(.trailing, (wide ? 61 : 20) + safe.trailing)
+            .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.97, anchor: .topTrailing)))
+        }
+        .frame(width: size.width, height: size.height, alignment: .topTrailing)
     }
 }
 
@@ -300,466 +555,5 @@ private extension View {
         } else {
             self
         }
-    }
-}
-
-private struct CardPressStyle: ButtonStyle {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .opacity(configuration.isPressed && reduceMotion ? 0.8 : 1)
-            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.98 : 1)
-            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
-            .contentShape(Rectangle())
-    }
-}
-
-private struct WaitingCard: View {
-    let item: Item
-    let api: Api
-    let isNew: Bool
-    let draft: Date?
-    let zoom: Namespace.ID
-    @Environment(\.colorScheme) private var colorScheme
-
-    private var hasDraft: Bool { draft != nil }
-
-    private var time: String { item.displayDate?.relativeLabel ?? "" }
-
-    private var meta: String {
-        ([item.project, item.agent, pagesLabel].compactMap { $0 } + [time]).filter { !$0.isEmpty }.joined(separator: " \u{00B7} ")
-    }
-
-    private var pagesLabel: String? {
-        guard item.isDocument, let pages = item.pages else { return nil }
-        return pages == 1 ? "1 page" : "\(pages) pages"
-    }
-
-    private var tag: String? { hasDraft ? "draft" : (isNew ? "new" : nil) }
-
-    var body: some View {
-        #if DEBUG
-        let _ = Trace.bump("card")
-        #endif
-        VStack(alignment: .leading, spacing: 10) {
-            Thumbnail(item: item, api: api, radius: Radius.thumb, draft: draft)
-                .matchedTransitionSource(id: item.id, in: zoom)
-                .overlay(alignment: .topTrailing) {
-                    ScribbleTag(text: tag ?? "new")
-                        .padding(.top, 8)
-                        .padding(.trailing, 10)
-                        .opacity(tag == nil ? 0 : 1)
-                        .animation(.easeOut(duration: 0.2), value: tag)
-                        .accessibilityHidden(true)
-                }
-            VStack(alignment: .leading, spacing: 4) {
-                Text(item.title)
-                    .padFont(.cardTitle)
-                    .foregroundStyle(Theme.text)
-                    .lineLimit(2, reservesSpace: true)
-                if !meta.isEmpty {
-                    Text(meta)
-                        .padFont(.meta)
-                        .foregroundStyle(Theme.textSecondary)
-                        .lineLimit(1)
-                }
-            }
-            .padding(.horizontal, Space.s4)
-            .padding(.bottom, Space.s4)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(Space.s8)
-        .background(Theme.surface, in: RoundedRectangle.smooth(Radius.card))
-        .hairlineBorder(RoundedRectangle.smooth(Radius.card))
-        .overlay(alignment: .leading) {
-            Capsule()
-                .fill(Theme.accent)
-                .frame(width: 3, height: 28)
-                .offset(x: -1.5)
-                .accessibilityHidden(true)
-        }
-        .shadow(color: Theme.shadow.opacity(colorScheme == .dark ? 0.45 : 0.16), radius: 14, y: 10)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(
-            (["To review", hasDraft ? "Draft" : nil, item.title, item.project, item.agent, time].compactMap { $0 }.filter { !$0.isEmpty })
-                .joined(separator: ", ")
-        )
-    }
-}
-
-private struct SentThumb: View {
-    let item: Item
-    let api: Api
-    let zoom: Namespace.ID
-
-    var body: some View {
-        Thumbnail(item: item, api: api, radius: Radius.thumb)
-            .matchedTransitionSource(id: item.id, in: zoom)
-            .opacity(0.55)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(
-                (["Reviewed", item.title, item.displayDate?.relativeLabel].compactMap { $0 }.filter { !$0.isEmpty })
-                    .joined(separator: ", ")
-            )
-    }
-}
-
-private struct SkeletonGrid: View {
-    let metrics: GalleryMetrics
-
-    var body: some View {
-        LazyVGrid(
-            columns: Array(repeating: GridItem(.flexible(), spacing: metrics.waitingGap, alignment: .top), count: metrics.waitingColumns),
-            spacing: metrics.waitingGap
-        ) {
-            ForEach(0..<3, id: \.self) { _ in
-                VStack(alignment: .leading, spacing: 10) {
-                    SkeletonBlock(radius: Radius.thumb, fill: Theme.surfaceSunken)
-                        .aspectRatio(16 / 10, contentMode: .fit)
-                    SkeletonBlock(radius: Radius.block, fill: Theme.surfaceSunken).frame(height: 14)
-                    SkeletonBlock(radius: Radius.block, fill: Theme.surfaceSunken).frame(width: 120, height: 10)
-                }
-            }
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Loading")
-    }
-}
-
-private struct PushCard: View {
-    let turnOn: () -> Void
-    let notNow: () -> Void
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: Space.s12) {
-            VStack(alignment: .leading, spacing: Space.s4) {
-                Text("Know when a review waits")
-                    .padFont(.button)
-                    .foregroundStyle(Theme.text)
-                    .accessibilityAddTraits(.isHeader)
-                Text("Get a notification when an agent asks for your review.")
-                    .padFont(.note)
-                    .foregroundStyle(Theme.textSecondary)
-            }
-            HStack(spacing: Space.s12) {
-                Button("Turn on", action: turnOn).buttonStyle(PrimaryButtonStyle())
-                Button("Not now", action: notNow).buttonStyle(SecondaryButtonStyle())
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(Space.s16)
-        .background(Theme.surface, in: RoundedRectangle.smooth(Radius.card))
-        .hairlineBorder(RoundedRectangle.smooth(Radius.card))
-    }
-}
-
-private struct ReviewCount: View {
-    let waiting: Int
-
-    var body: some View {
-        Group {
-            if waiting > 0 {
-                Text("\(waiting) to review")
-                    .padFont(.scribble)
-                    .foregroundStyle(Theme.accent)
-                    .overlay(alignment: Alignment(horizontal: .center, vertical: .firstTextBaseline)) {
-                        WavyUnderline()
-                            .stroke(Theme.accent, style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
-                            .frame(height: 4)
-                            .padding(.horizontal, 2)
-                            .alignmentGuide(.firstTextBaseline) { $0[.top] - 3 }
-                    }
-            } else {
-                Text("all clear")
-                    .padFont(.note)
-                    .foregroundStyle(Theme.textSecondary)
-            }
-        }
-        .lineLimit(1)
-        .accessibilityLabel(waiting > 0 ? "\(waiting) to review" : "All clear")
-    }
-}
-
-private struct WavyUnderline: Shape {
-    func path(in rect: CGRect) -> Path {
-        var path = Path()
-        let waves = 3
-        let step = rect.width / CGFloat(waves * 2)
-        path.move(to: CGPoint(x: rect.minX, y: rect.midY + 0.5))
-        for i in 0..<(waves * 2) {
-            let x = rect.minX + step * CGFloat(i + 1)
-            let bend = i.isMultiple(of: 2) ? rect.minY : rect.maxY
-            path.addQuadCurve(to: CGPoint(x: x, y: rect.midY + (i.isMultiple(of: 2) ? -0.5 : 0.5)), control: CGPoint(x: x - step / 2, y: bend))
-        }
-        return path
-    }
-}
-
-private struct FilterChip: View {
-    let label: String
-    let clear: () -> Void
-
-    var body: some View {
-        Button(action: clear) {
-            HStack(spacing: Space.s4) {
-                Text(label)
-                    .padFont(.meta)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                Image(systemName: "xmark")
-                    .font(.system(size: 10, weight: .semibold))
-            }
-            .foregroundStyle(Theme.text)
-            .padding(.horizontal, Space.s12)
-            .padding(.vertical, Space.s4)
-            .background(Theme.surface, in: Capsule())
-            .overlay(Capsule().strokeBorder(Theme.separator, lineWidth: Line.border))
-            .frame(minHeight: 44)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(ChromePressStyle())
-        .accessibilityLabel("Clear filter, \(label)")
-    }
-}
-
-private struct FilterButton: View {
-    let active: Bool
-    @Binding var open: Bool
-
-    var body: some View {
-        Button {
-            Haptics.selection()
-            open.toggle()
-        } label: {
-            Image(systemName: active ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease")
-                .font(.system(size: 22, weight: .medium))
-                .foregroundStyle(active || open ? Theme.text : Theme.textSecondary)
-                .frame(width: 44, height: 44)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(ChromePressStyle())
-        .accessibilityLabel("Filter")
-        .accessibilityValue(active ? "On" : "Off")
-    }
-}
-
-private struct FilterPanel: View {
-    let facets: Facets
-    let project: String?
-    let agent: String?
-    let maxHeight: CGFloat
-    let apply: (String?, String?) -> Void
-
-    var body: some View {
-        ViewThatFits(in: .vertical) {
-            rows
-            ScrollView { rows }.scrollIndicators(.visible)
-        }
-        .frame(maxHeight: max(200, maxHeight))
-        .frame(width: 280)
-        .floating(in: RoundedRectangle.smooth(Radius.card))
-        .accessibilityElement(children: .contain)
-        .accessibilityAddTraits(.isModal)
-    }
-
-    private var rows: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            if !facets.projects.isEmpty {
-                section("Project")
-                row("All projects", pending: nil, selected: project == nil) { apply(nil, agent) }
-                ForEach(facets.projects, id: \.name) { facet in
-                    row(facet.name, pending: facet.pending, selected: project == facet.name) { apply(facet.name, agent) }
-                }
-            }
-            if !facets.projects.isEmpty, !facets.agents.isEmpty {
-                Rectangle().fill(Theme.separator).frame(height: Line.hairline).padding(.vertical, Space.s8)
-            }
-            if !facets.agents.isEmpty {
-                section("Agent")
-                row("All agents", pending: nil, selected: agent == nil) { apply(project, nil) }
-                ForEach(facets.agents, id: \.name) { facet in
-                    row(facet.name, pending: facet.pending, selected: agent == facet.name) { apply(project, facet.name) }
-                }
-            }
-        }
-        .padding(.vertical, Space.s8)
-    }
-
-    private func section(_ title: String) -> some View {
-        Text(title)
-            .padFont(.meta)
-            .foregroundStyle(Theme.textTertiary)
-            .padding(.horizontal, Space.s16)
-            .padding(.top, Space.s8)
-            .padding(.bottom, Space.s4)
-            .accessibilityAddTraits(.isHeader)
-    }
-
-    private func row(_ name: String, pending: Int?, selected: Bool, action: @escaping () -> Void) -> some View {
-        Button {
-            Haptics.selection()
-            action()
-        } label: {
-            HStack(spacing: Space.s8) {
-                Text(name)
-                    .padFont(.body)
-                    .foregroundStyle(Theme.text)
-                    .lineLimit(1)
-                if let pending, pending > 0 {
-                    Text("\(pending)")
-                        .padFont(.note)
-                        .monospacedDigit()
-                        .foregroundStyle(Theme.textSecondary)
-                }
-                Spacer(minLength: Space.s8)
-                Image(systemName: "checkmark")
-                    .font(.system(size: 14, weight: .light))
-                    .foregroundStyle(Theme.accent)
-                    .opacity(selected ? 1 : 0)
-            }
-            .padding(.horizontal, Space.s16)
-            .frame(minHeight: 44)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(RowPressStyle())
-        .accessibilityLabel(pending.map { $0 > 0 ? "\(name), \($0) waiting" : name } ?? name)
-        .accessibilityAddTraits(selected ? .isSelected : [])
-    }
-}
-
-private struct FilteredEmpty: View {
-    let label: String
-    let clear: () -> Void
-
-    var body: some View {
-        VStack(spacing: Space.s12) {
-            Text("Nothing waiting for \(label)")
-                .padFont(.display)
-                .foregroundStyle(Theme.text)
-                .multilineTextAlignment(.center)
-                .accessibilityAddTraits(.isHeader)
-            Text("Other reviews are hidden by this filter.")
-                .padFont(.note)
-                .foregroundStyle(Theme.textSecondary)
-                .multilineTextAlignment(.center)
-            Button("Clear filter", action: clear)
-                .buttonStyle(SecondaryButtonStyle())
-                .padding(.top, Space.s12)
-        }
-        .frame(maxWidth: 360)
-    }
-}
-
-private struct UnreachableState: View {
-    let message: String
-    let url: String
-    let retry: () -> Void
-    let openSettings: () -> Void
-
-    var body: some View {
-        VStack(spacing: Space.s12) {
-            Text("Can\u{2019}t reach your Mac")
-                .padFont(.display)
-                .foregroundStyle(Theme.text)
-                .multilineTextAlignment(.center)
-                .accessibilityAddTraits(.isHeader)
-            Text(message)
-                .padFont(.note)
-                .foregroundStyle(Theme.textSecondary)
-                .multilineTextAlignment(.center)
-            ServerAddress(text: url, font: .mono(.footnote), color: Theme.textTertiary)
-            VStack(spacing: Space.s12) {
-                Button("Try again", action: retry).buttonStyle(PrimaryButtonStyle(fullWidth: true))
-                Button("Server settings", action: openSettings).buttonStyle(SecondaryButtonStyle(fullWidth: true))
-            }
-            .padding(.top, Space.s12)
-        }
-        .frame(maxWidth: 360)
-    }
-}
-
-private struct EmptyInbox: View {
-    let host: String
-    @State private var progress: CGFloat = 0
-    @State private var copied = false
-    @State private var copyTask: Task<Void, Never>?
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    private static let command = "redline request page.png"
-
-    var body: some View {
-        VStack(spacing: Space.s16) {
-            StrokeMark(width: 96, progress: progress)
-                .padding(.bottom, Space.s8)
-            Text("Nothing waiting")
-                .padFont(.display)
-                .foregroundStyle(Theme.text)
-                .accessibilityAddTraits(.isHeader)
-            Text("When an agent asks for a review, it lands here.")
-                .padFont(.body)
-                .foregroundStyle(Theme.textSecondary)
-                .multilineTextAlignment(.center)
-            VStack(spacing: Space.s12) {
-                Text(Self.command)
-                    .font(.mono(.callout))
-                    .foregroundStyle(Theme.text)
-                    .textSelection(.enabled)
-                    .multilineTextAlignment(.center)
-                    .padding(Space.s12)
-                    .frame(maxWidth: .infinity)
-                    .background(Theme.surface, in: RoundedRectangle.smooth(Radius.field))
-                    .hairlineBorder(RoundedRectangle.smooth(Radius.field))
-                Button {
-                    UIPasteboard.general.string = Self.command
-                    Haptics.selection()
-                    copied = true
-                    copyTask?.cancel()
-                    copyTask = Task {
-                        try? await Task.sleep(for: .seconds(2))
-                        guard !Task.isCancelled else { return }
-                        copied = false
-                    }
-                } label: {
-                    Label {
-                        Text(copied ? "Copied" : "Copy")
-                    } icon: {
-                        Image.icon(copied ? "checkmark" : "doc.on.doc").symbolReplace(reduceMotion: reduceMotion)
-                    }
-                }
-                .buttonStyle(SecondaryButtonStyle())
-            }
-            .padding(.top, Space.s8)
-            HStack(spacing: Space.s8) {
-                Circle().fill(Theme.success).frame(width: 6, height: 6)
-                Text("Connected to")
-                    .font(.mono(.footnote))
-                    .foregroundStyle(Theme.textTertiary)
-                ServerAddress(text: host, font: .mono(.footnote), color: Theme.textTertiary)
-            }
-            .padding(.top, Space.s16)
-        }
-        .frame(maxWidth: 360)
-        .onAppear {
-            if reduceMotion {
-                progress = 1
-            } else {
-                withAnimation(.easeInOut(duration: 0.9)) { progress = 1 }
-            }
-        }
-    }
-}
-
-struct ScribbleTag: View {
-    let text: String
-
-    var body: some View {
-        Text(text)
-            .padFont(.scribble)
-            .foregroundStyle(Theme.accentInk)
-            .padding(.horizontal, Space.s8)
-            .padding(.vertical, 2)
-            .background(Theme.surface, in: RoundedRectangle.smooth(Radius.thumb))
-            .rotationEffect(.degrees(-6))
     }
 }

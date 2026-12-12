@@ -29,6 +29,7 @@ struct Item: Codable, Identifiable, Hashable, Sendable {
     var kind: String? = nil
     var pages: Int? = nil
     var thumbUrl: String? = nil
+    var hasElements: Bool? = nil
 
     var isDone: Bool { status == "done" }
 
@@ -196,6 +197,11 @@ struct Api: Sendable {
         } catch let error as ApiError where error.status == 404 {
             return nil
         }
+    }
+
+    func elements(_ item: Item) async throws -> [PageElement] {
+        guard item.hasElements == true else { return [] }
+        return try JSONDecoder().decode([PageElement].self, from: try await get("/api/items/\(item.id)/elements"))
     }
 
     func image(_ item: Item) async throws -> Data {

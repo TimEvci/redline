@@ -14,24 +14,33 @@ struct OnboardingView: View {
     @State private var connect = ConnectModel()
     @State private var showSample = false
     @State private var advancing = false
+    @State private var practicing = false
 
     var body: some View {
         ZStack {
-            if step == .tryIt {
+            if practicing {
+                WaveWelcomePracticeFlow(openReviews: { model.finishOnboarding() }, close: { practicing = false })
+                    .transition(.opacity)
+            } else if step == .tryIt {
                 SampleFlow(connected: true, guided: true) { _ in model.finishOnboarding() }
+                    .transition(.opacity)
+            } else if step == .welcome {
+                WaveWelcomeScreen(tryReview: { practicing = true }, skip: { model.finishOnboarding() })
                     .transition(.opacity)
             } else {
                 pages
             }
         }
         .animation(.easeOut(duration: 0.2), value: step)
+        .animation(.easeOut(duration: 0.2), value: practicing)
+        .preferredColorScheme(.dark)
         .fullScreenCover(isPresented: $showSample) {
             SampleFlow { exit in
                 showSample = false
                 if exit == .connect { go(to: .connect) }
             }
         }
-        .onChange(of: model.pairingURL, initial: true) { _, link in
+        .onChange(of: practicing ? nil : model.pairingURL, initial: true) { _, link in
             guard let link else { return }
             wire()
             go(to: .connect)
@@ -54,7 +63,7 @@ struct OnboardingView: View {
             Group {
                 switch step {
                 case .welcome:
-                    WelcomePage(connectMac: { go(to: .connect) }, trySample: { showSample = true })
+                    EmptyView()
                 case .connect:
                     ConnectPage(connect: connect, advancing: advancing)
                 case .permissions, .tryIt:
@@ -138,23 +147,19 @@ private struct OnboardingChrome: View {
 }
 
 private struct PageLayout<Content: View, Footer: View>: View {
-    var centered = false
     @ViewBuilder let content: Content
     @ViewBuilder let footer: Footer
 
     var body: some View {
-        GeometryReader { geo in
-            ScrollView {
-                content
-                    .frame(maxWidth: 560, alignment: .leading)
-                    .frame(maxWidth: .infinity)
-                    .frame(minHeight: centered ? geo.size.height : nil)
-                    .padding(.horizontal, Space.screen)
-                    .padding(.vertical, centered ? 0 : Space.s24)
-            }
-            .scrollBounceBehavior(.basedOnSize)
-            .scrollDismissesKeyboard(.interactively)
+        ScrollView {
+            content
+                .frame(maxWidth: 560, alignment: .leading)
+                .frame(maxWidth: .infinity)
+                .padding(.horizontal, Space.screen)
+                .padding(.vertical, Space.s24)
         }
+        .scrollBounceBehavior(.basedOnSize)
+        .scrollDismissesKeyboard(.interactively)
         .safeAreaInset(edge: .bottom) {
             footer
                 .frame(maxWidth: 560)
@@ -162,44 +167,6 @@ private struct PageLayout<Content: View, Footer: View>: View {
                 .padding(.vertical, Space.s12)
                 .frame(maxWidth: .infinity)
                 .background(Theme.bg.ignoresSafeArea())
-        }
-    }
-}
-
-private struct WelcomePage: View {
-    let connectMac: () -> Void
-    let trySample: () -> Void
-    @State private var progress: CGFloat = 0
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    var body: some View {
-        PageLayout(centered: true) {
-            VStack(spacing: Space.s16) {
-                StrokeMark(width: 200, progress: progress)
-                    .padding(.bottom, Space.s16)
-                Wordmark(role: .display)
-                    .accessibilityAddTraits(.isHeader)
-                Text("Your agents send you their work. You mark it up with Apple Pencil. They get your marks back.")
-                    .padFont(.body)
-                    .foregroundStyle(Theme.textSecondary)
-                    .multilineTextAlignment(.center)
-                    .frame(maxWidth: 420)
-            }
-            .frame(maxWidth: .infinity)
-        } footer: {
-            VStack(spacing: Space.s12) {
-                Button(action: connectMac) { Text("Connect your Mac") }
-                    .buttonStyle(PrimaryButtonStyle(fullWidth: true))
-                Button(action: trySample) { Text("Try a sample review") }
-                    .buttonStyle(SecondaryButtonStyle(fullWidth: true))
-            }
-        }
-        .onAppear {
-            if reduceMotion {
-                progress = 1
-            } else {
-                withAnimation(.easeInOut(duration: 1.2)) { progress = 1 }
-            }
         }
     }
 }

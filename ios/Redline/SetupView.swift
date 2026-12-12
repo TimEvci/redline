@@ -9,6 +9,8 @@ struct SetupView: View {
     @State private var connect = ConnectModel()
     @State private var showSample = false
     @State private var changing = false
+    @State private var showMac = false
+    @Environment(AppModel.self) private var model
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var connected: Bool {
@@ -21,23 +23,24 @@ struct SetupView: View {
         NavigationStack {
             ScrollView {
                 Group {
-                    if connected { connectedContent } else { pairingContent }
+                    if fromLink { pairingContent } else { mainContent }
                 }
                 .frame(maxWidth: 520, alignment: .leading)
                 .frame(maxWidth: .infinity)
                 .padding(.horizontal, Space.screen)
             }
-            .background(Theme.bg.ignoresSafeArea())
-            .navigationTitle(connected ? "Settings" : "")
+            .background(WaveInk.background.ignoresSafeArea())
+            .navigationTitle(fromLink ? "" : "Settings")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                if connected {
+                if !fromLink {
                     ToolbarItem(placement: .confirmationAction) { Button("Done", action: onCancel) }
                 } else {
                     ToolbarItem(placement: .cancellationAction) { Button("Cancel", action: onCancel) }
                 }
             }
         }
+        .preferredColorScheme(.dark)
         .fullScreenCover(isPresented: $showSample) {
             SampleFlow(connected: true) { _ in showSample = false }
         }
@@ -64,17 +67,31 @@ struct SetupView: View {
         .padding(.vertical, Space.s32)
     }
 
-    private var connectedContent: some View {
+    private var mainContent: some View {
         VStack(alignment: .leading, spacing: Space.s24) {
-            VStack(alignment: .leading, spacing: Space.s8) {
-                Text("Server")
-                    .padFont(.label)
-                    .foregroundStyle(Theme.textSecondary)
-                    .accessibilityAddTraits(.isHeader)
-                serverCard
+            VStack(alignment: .leading, spacing: Space.s12) {
+                if !model.t3.signedIn {
+                    WaveBrand().frame(width: 160, height: 38)
+                    Text("Connect T3 Code")
+                        .font(WaveInk.font(34, .bold))
+                        .tracking(-1.2)
+                        .foregroundStyle(WaveInk.text)
+                        .accessibilityAddTraits(.isHeader)
+                    Text("Send a marked image to a T3 Code thread. Open image and Share work without signing in.")
+                        .padFont(.body)
+                        .foregroundStyle(Theme.textSecondary)
+                } else {
+                    Text("T3 Code")
+                        .padFont(.label)
+                        .foregroundStyle(Theme.textSecondary)
+                        .accessibilityAddTraits(.isHeader)
+                }
+                T3ConnectCard(connection: model.t3)
             }
-            NotificationsRow()
+            macSection
+            if connected { NotificationsRow() }
             if UIDevice.current.userInterfaceIdiom == .pad { PencilTapRow() }
+            sampleButton
             Text(Self.version)
                 .padFont(.meta)
                 .foregroundStyle(Theme.textSecondary)
@@ -82,9 +99,58 @@ struct SetupView: View {
         }
         .padding(.top, Space.s24)
         .padding(.bottom, Space.s32)
-        .sheet(isPresented: $connect.showScanner, onDismiss: connect.applyScan) {
-            ScannerSheet { connect.scanned = $0 }
+    }
+
+    private var macSection: some View {
+        VStack(alignment: .leading, spacing: Space.s8) {
+            Text("Mac server")
+                .padFont(.label)
+                .foregroundStyle(Theme.textSecondary)
+                .accessibilityAddTraits(.isHeader)
+            if connected {
+                serverCard
+                    .sheet(isPresented: $connect.showScanner, onDismiss: connect.applyScan) {
+                        ScannerSheet { connect.scanned = $0 }
+                    }
+            } else {
+                Button { showMac.toggle() } label: {
+                    HStack(spacing: Space.s12) {
+                        Image(systemName: "laptopcomputer")
+                            .foregroundStyle(Theme.textSecondary)
+                            .accessibilityHidden(true)
+                        Text("Pair with a Mac server instead")
+                            .padFont(.body)
+                            .foregroundStyle(Theme.text)
+                        Spacer(minLength: 0)
+                        Image(systemName: showMac ? "chevron.up" : "chevron.down")
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(Theme.textSecondary)
+                            .accessibilityHidden(true)
+                    }
+                    .padding(.horizontal, Space.s16)
+                    .frame(minHeight: 52)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(ChromePressStyle())
+                .background(Theme.surface, in: RoundedRectangle.smooth(Radius.card))
+                .hairlineBorder(RoundedRectangle.smooth(Radius.card))
+                .accessibilityValue(showMac ? "Shown" : "Hidden")
+                if showMac {
+                    VStack(alignment: .leading, spacing: Space.s16) {
+                        scanButton
+                        ConnectForm(model: connect)
+                        pairHint
+                    }
+                    .padding(.top, Space.s8)
+                    .transition(.opacity)
+                } else {
+                    Text("The older setup. Agents on your Mac push reviews to this iPad.")
+                        .padFont(.meta)
+                        .foregroundStyle(Theme.textTertiary)
+                }
+            }
         }
+        .animation(.easeOut(duration: 0.2), value: showMac)
     }
 
     private var serverCard: some View {
@@ -115,7 +181,6 @@ struct SetupView: View {
                 VStack(alignment: .leading, spacing: Space.s12) {
                     scanButton
                     pairHint
-                    sampleButton
                 }
                 .padding(Space.s16)
                 .transition(.opacity)
@@ -171,10 +236,11 @@ struct SetupView: View {
 
     private var header: some View {
         VStack(alignment: .leading, spacing: Space.s12) {
-            StrokeMark(width: 64)
+            WaveBrand().frame(width: 160, height: 38)
             Text("Connect to your Mac")
-                .padFont(.display)
-                .foregroundStyle(Theme.text)
+                .font(WaveInk.font(34, .bold))
+                .tracking(-1.2)
+                .foregroundStyle(WaveInk.text)
                 .accessibilityAddTraits(.isHeader)
             Text("Redline talks to the small server that runs next to your agents.")
                 .padFont(.body)

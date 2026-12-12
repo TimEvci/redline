@@ -178,6 +178,27 @@ enum ReviewArchive {
             SpokenSegment(text: "Move this down", start: now.addingTimeInterval(19.5), end: now.addingTimeInterval(21)),
             SpokenSegment(text: "Check the footer", start: now.addingTimeInterval(40), end: now.addingTimeInterval(42)),
         ]
+        let pair = StepsModel()
+        pair.configure(pixelWidth: 2200)
+        pair.update(
+            drawing: PKDrawing(strokes: [line(100, at: now), line(600, at: now.addingTimeInterval(2))]),
+            speech: [SpokenSegment(text: "Move this above that.", start: now, end: now.addingTimeInterval(2.5))]
+        )
+        let map = PageElement(selector: "#map", role: "heading", text: "Trail map", rect: Rect(x: 76, y: 190, w: 420, h: 20))
+        let notes = PageElement(selector: "#notes", role: "heading", text: "Trail notes", rect: Rect(x: 76, y: 1190, w: 420, h: 20))
+        guard pair.steps.count == 2, let a = pair.steps.first, let b = pair.steps.last,
+              let first = a.rect, let second = b.rect else { assertionFailure("Two separate marks"); return }
+        let targets = [a.id: map, b.id: notes]
+        assert(PageElement.match(first, scale: 2, in: [map, notes]) == map)
+        assert(PageElement.match(second, scale: 2, in: [map, notes]) == notes)
+        assert(PageElement.match(first, scale: 2, in: [map, map]) == nil)
+        assert(WaveMove.match(pair.steps, targets: [:]) == nil)
+        assert(WaveMove.match(pair.steps, targets: [a.id: map, b.id: map]) == nil)
+        guard let move = WaveMove.match(pair.steps, targets: targets) else { assertionFailure("Unresolved move"); return }
+        assert(move.sentence == "Move Trail map above Trail notes")
+        pair.setLines([move.reversed.sentence], for: move.owner)
+        assert(WaveMove.match(pair.steps, targets: targets) == move.reversed)
+        assert(pair.plan().steps.flatMap(\.speech) == ["Move Trail notes above Trail map"])
         let model = StepsModel()
         model.configure(pixelWidth: 1100)
         model.update(drawing: drawing, speech: speech)
@@ -191,7 +212,7 @@ enum ReviewArchive {
         assert(back.steps.count == model.steps.count, "Archived step count must match")
         assert(back.steps.map(\.words) == model.steps.map(\.words), "Archived words must match")
         assert(back.record().strokeIds == model.record().strokeIds, "Archived stroke ids must match")
-        assert(back.timeline?.total == model.timeline?.total, "Archived replay length must match")
+        assert(back.steps.map(\.rect) == model.steps.map(\.rect), "Archived targets must still match the ink")
     }
     #endif
 }

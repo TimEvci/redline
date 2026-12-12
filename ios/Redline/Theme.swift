@@ -274,3 +274,29 @@ enum NavigationStyle {
         proxy.titleTextAttributes = [.font: PadFont.ui(.title), .foregroundColor: Theme.textUI]
     }
 }
+
+enum WaveInk {
+    static let background = Color(red: 0.067, green: 0.067, blue: 0.071)
+    static let surface = Color(red: 0.143, green: 0.143, blue: 0.148)
+    static let text = Color(red: 0.977, green: 0.973, blue: 0.958)
+    static let secondary = Color(red: 0.763, green: 0.763, blue: 0.776)
+    static let accent = Color(red: 1, green: 0.358, blue: 0.259)
+    static let coral = Color(red: 1, green: 0.44, blue: 0.37)
+    static let vermilion = Color(red: 0.972, green: 0.21, blue: 0.12)
+    static let pressed = Color(red: 0.73, green: 0.087, blue: 0.05)
+    static let peach = Color(red: 1, green: 0.67, blue: 0.53)
+    static let forest = Color(red: 0.08, green: 0.247, blue: 0.21)
+    static let selection = Color(red: 1, green: 0.888, blue: 0.85)
+    static let moved = Color(red: 0.84, green: 0.92, blue: 0.86)
+
+    static func font(_ size: CGFloat, _ weight: Font.Weight = .semibold) -> Font {
+        let value: CGFloat = switch weight {
+        case .bold: 725
+        case .heavy, .black: 810
+        case .regular: 440
+        case .medium: 535
+        default: 635
+        }
+        return Font(PadFont.ui(.body, weight: value, points: size))
+    }
+}

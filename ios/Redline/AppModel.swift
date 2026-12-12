@@ -15,6 +15,7 @@ enum LoadState: Equatable {
 @Observable
 final class AppModel {
     private static let urlKey = "serverURL"
+    private static let onboardingKey = "completedOnboarding"
     private static let projectKey = "filterProject"
     private static let agentKey = "filterAgent"
     private static let undoWindow: Duration = .seconds(4)
@@ -31,11 +32,12 @@ final class AppModel {
             itemsTag = nil
             facets = nil
             selection = nil
-            state = .loading
+            state = serverURL.isEmpty ? .loaded : .loading
             pushAvailable = false
             Task { await postDevice() }
         }
     }
+    let t3 = T3Connection()
     var pairingURL: String?
     var pendingPairing: String?
     private(set) var items: [Item] = []
@@ -82,7 +84,7 @@ final class AppModel {
     let debugOpenItem = UserDefaults.standard.string(forKey: "RedlineDebugOpenItem")
     let debugOnboardingPage = UserDefaults.standard.integer(forKey: "RedlineDebugOnboardingPage")
     let debugSample = UserDefaults.standard.bool(forKey: "RedlineDebugSample")
-    let debugReplay = UserDefaults.standard.bool(forKey: "RedlineDebugReplay")
+    let debugWaves = UserDefaults.standard.bool(forKey: "RedlineDebugWaves")
     let debugPencilTap = UserDefaults.standard.bool(forKey: "RedlineDebugPencilTap")
     let debugPencilSqueeze = UserDefaults.standard.bool(forKey: "RedlineDebugPencilSqueeze")
     let debugHighlight = UserDefaults.standard.integer(forKey: "RedlineDebugHighlight")
@@ -91,7 +93,6 @@ final class AppModel {
     let debugVoice = UserDefaults.standard.string(forKey: "RedlineDebugVoice")
     let debugVoiceOnly = UserDefaults.standard.bool(forKey: "RedlineDebugVoiceOnly")
     let debugTools = UserDefaults.standard.bool(forKey: "RedlineDebugTools")
-    let debugPauseAt = UserDefaults.standard.double(forKey: "RedlineDebugPauseAt")
     let debugConnectHold = UserDefaults.standard.double(forKey: "RedlineDebugConnectHold")
     let debugScrollBottom = UserDefaults.standard.bool(forKey: "RedlineDebugScrollBottom")
     let debugStrokes = UserDefaults.standard.integer(forKey: "RedlineDebugStrokes")
@@ -143,10 +144,19 @@ final class AppModel {
             defaults.set(url, forKey: Self.urlKey)
         }
         #endif
-        let stored = defaults.string(forKey: Self.urlKey) ?? ""
+        var stored = defaults.string(forKey: Self.urlKey) ?? ""
+        #if DEBUG
+        if defaults.bool(forKey: "RedlineDebugOffline") { stored = "" }
+        #endif
         serverURL = stored
+        #if DEBUG
+        if !defaults.bool(forKey: "RedlineDebugOffline") { SharedConfig.publishServerURL(stored) }
+        #else
         SharedConfig.publishServerURL(stored)
-        onboarding = stored.isEmpty
+        #endif
+        if !stored.isEmpty { defaults.set(true, forKey: Self.onboardingKey) }
+        onboarding = !defaults.bool(forKey: Self.onboardingKey)
+        if stored.isEmpty { state = .loaded }
         #if DEBUG
         if defaults.integer(forKey: "RedlineDebugOnboardingPage") > 0 || defaults.bool(forKey: "RedlineDebugSample") {
             onboarding = true
@@ -275,14 +285,15 @@ final class AppModel {
         agentFilter = agent
         items = []
         itemsTag = nil
-        state = .loading
+        state = serverURL.isEmpty ? .loaded : .loading
         Task { await refresh() }
     }
 
     func clearFilter() { setFilter(project: nil, agent: nil) }
 
     func finishOnboarding() {
-        pairingURL = nil
+        UserDefaults.standard.set(true, forKey: Self.onboardingKey)
+        if pairingURL == serverURL { pairingURL = nil }
         onboarding = false
     }
 
@@ -351,6 +362,7 @@ final class AppModel {
     }
 
     func poll() async {
+        guard !serverURL.isEmpty else { return }
         while !Task.isCancelled {
             await refresh()
             try? await Task.sleep(for: .seconds(5))
