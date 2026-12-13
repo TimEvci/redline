@@ -1,0 +1,45 @@
+#!/bin/sh
+set -eu
+
+root="$(cd "$(dirname "$0")/.." && pwd)"
+out="${REDLINE_TESTFLIGHT_DIR:-${TMPDIR:-/tmp}/redline-testflight}"
+destination="${1:-upload}"
+cd "$root"
+
+if [ -n "$(git status --porcelain)" ]; then
+  echo "commit or stash your changes first: the build must match a commit" >&2
+  exit 1
+fi
+
+team="$(sed -n 's/^DEVELOPMENT_TEAM *= *//p' ios/Local.xcconfig 2>/dev/null || true)"
+if [ -z "$team" ]; then
+  echo "set DEVELOPMENT_TEAM in ios/Local.xcconfig" >&2
+  exit 1
+fi
+
+build="$(date -u +%Y%m%d%H%M)"
+rm -rf "$out"
+mkdir -p "$out"
+
+cd ios
+xcodegen generate --quiet --spec project.yml --project "$out"
+xcodebuild -quiet -project "$out/Redline.xcodeproj" -scheme Redline -configuration Release \
+  -destination 'generic/platform=iOS' -derivedDataPath "$out/derived" -archivePath "$out/Redline.xcarchive" \
+  -allowProvisioningUpdates INFOPLIST_FILE="$root/ios/Redline/Info.plist" \
+  CODE_SIGN_ENTITLEMENTS="$root/ios/Redline/Redline.entitlements" CURRENT_PROJECT_VERSION="$build" archive
+
+cat > "$out/ExportOptions.plist" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>method</key><string>app-store-connect</string>
+<key>destination</key><string>$destination</string>
+<key>teamID</key><string>$team</string>
+<key>signingStyle</key><string>automatic</string>
+<key>manageAppVersionAndBuildNumber</key><false/>
+</dict></plist>
+PLIST
+
+xcodebuild -exportArchive -archivePath "$out/Redline.xcarchive" -exportPath "$out/export" \
+  -exportOptionsPlist "$out/ExportOptions.plist" -allowProvisioningUpdates
+echo "build $build: $destination done"
