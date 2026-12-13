@@ -19,7 +19,7 @@ struct WaveConnectView: View {
                 .padding(.bottom, 28)
             if !setup.manual {
                 VStack(alignment: .leading, spacing: 16) {
-                    step(1, "On your Mac, open T3 Code and go to Settings › Access.")
+                    step(1, "On your computer, open T3 Code and go to Settings › Access.")
                     step(2, "Create a pairing link and copy it. You can also run t3 pair.")
                     step(3, "Tap Connect T3 Code below. Redline reads the link from the clipboard.")
                 }

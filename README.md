@@ -23,12 +23,12 @@ Redline is an iPad app that works with [T3 Code](https://github.com/pingdotgg/t3
 ## What it does
 
 - **Your threads, on the iPad.** Each thread shows its images and notes: your attachments, images from T3's render tools, images the agent links by file path, and linked Markdown notes.
-- **Pencil and voice.** Draw with Apple Pencil. Double-tap it to talk. Squeeze Pencil Pro to switch between drawing and panning. Speech is transcribed on the iPad.
+- **Pencil and voice.** Draw with Apple Pencil. Double-tap it to talk. Squeeze Pencil Pro to switch between drawing and scrolling. Speech is transcribed on the iPad.
 - **Before and after.** When the agent replies with a revision, compare it with the original.
 - **Same thread.** Preview shows where the review will go. Nothing goes out until you tap Send.
 - **Honest about what it knows.** A plain image goes out as "Image only", with no claimed selectors. A stale element map is never sent.
 - **Safe sends.** If Redline cannot confirm a send, it says so and checks the thread before it sends again.
-- **Try it first.** Draw anywhere on the welcome page before you connect.
+- **Learn it first.** A short tour teaches drawing, double-tap to talk and Pencil Pro squeeze before you connect.
 
 ## Get it
 
@@ -42,7 +42,7 @@ You need:
 Connect it:
 
 1. In T3 Code on your computer, open **Settings › Access** and tap **Create link**, then copy it. Or run `t3 pair --tailscale`.
-2. In Redline, tap **Connect T3 Code**. If the link is on the clipboard, Redline pairs at once. Otherwise paste it and tap **Pair this iPad**.
+2. In Redline, tap **Get started**, try the sample, then tap **Connect T3 Code**. If the link is on the clipboard, Redline pairs at once. Otherwise paste it and tap **Pair this iPad**.
 
 The pairing lets Redline read your threads, send messages, and read files on that computer, so agent images saved as files show up. You can revoke "Redline for iPad" in T3 Code at any time. See [connection and permissions](docs/reference.md#connect-t3-code).
 

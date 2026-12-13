@@ -60,6 +60,7 @@ struct OnboardingView: View {
             step = tourDone ? .connect : .welcome
             #if DEBUG
             if let debug = UserDefaults.standard.string(forKey: "RedlineDebugOnboardingStep").flatMap(OnboardingStep.init) { step = debug }
+            if UserDefaults.standard.bool(forKey: "RedlineDebugConnectManual") { setup.manual = true }
             #endif
         }
         .onChange(of: scene) { _, phase in

@@ -287,6 +287,10 @@ struct WavePractice: View {
 
     #if DEBUG
     private func debugGestures() async {
+        if app.debugVoice == "listening" {
+            drew = true
+            voice.debugShow(.listening, settled: "Move the map above", volatile: "Trail notes")
+        }
         if app.debugPencilTap {
             try? await Task.sleep(for: .seconds(2))
             pencilTap()
