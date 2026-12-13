@@ -362,15 +362,13 @@ struct WavePractice: View {
             try? await Task.sleep(for: .seconds(0.9))
             let zoomed: CGFloat = 2.2
             let marks = ink.isNull ? CGRect(x: 100, y: 330, width: 200, height: 40) : ink
-            let start = UnitPoint(x: (marks.minX + 50) / 636, y: marks.midY / Self.pageHeight)
-            withAnimation(.easeInOut(duration: 0.9)) {
-                offset = clamp(anchored(.zero, size: pageSize, anchor: start, to: zoomed), size: pageSize, zoom: zoomed)
-                zoom = zoomed
-            }
-            try? await Task.sleep(for: .seconds(1.4))
-            let along = max(0, marks.width - 100) / 636 * pageSize.width * zoomed
-            withAnimation(.easeInOut(duration: 1.4)) {
-                offset = clamp(CGSize(width: offset.width - along, height: offset.height), size: pageSize, zoom: zoomed)
+            withAnimation(.easeInOut(duration: 0.9)) { zoom = zoomed }
+            try? await Task.sleep(for: .seconds(1.1))
+            let unit = pageSize.width / 636
+            let centred = CGSize(width: (pageSize.width / 2 - marks.midX * unit) * zoomed,
+                                 height: (pageSize.height / 2 - marks.midY * unit) * zoomed)
+            withAnimation(.easeInOut(duration: 1.2)) {
+                offset = clamp(centred, size: pageSize, zoom: zoomed)
             }
             try? await Task.sleep(for: .seconds(1.6))
             withAnimation(.easeInOut(duration: 0.6)) { zoom = 1; offset = .zero }
