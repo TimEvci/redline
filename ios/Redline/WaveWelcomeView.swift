@@ -9,13 +9,22 @@ struct WaveWelcomeView: View {
         layout {
             VStack(alignment: wide ? .leading : .center, spacing: 0) {
                 WaveBrand().padding(.bottom, wide ? 30 : 24)
-                Text(wide ? "Draw it.\nSay it." : "Draw it. Say it.")
-                    .font(WaveInk.font(wide ? 76 : 56, .bold))
-                    .tracking(-3)
-                    .lineSpacing(-8)
-                    .lineLimit(2)
-                    .minimumScaleFactor(0.75)
-                    .accessibilityAddTraits(.isHeader)
+                Group {
+                    if wide {
+                        VStack(alignment: .leading, spacing: -18) {
+                            Text("Draw it.")
+                            Text("Say it.")
+                        }
+                    } else {
+                        Text("Draw it. Say it.")
+                    }
+                }
+                .font(WaveInk.font(wide ? 76 : 56, .bold))
+                .tracking(-3)
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
+                .accessibilityElement(children: .combine)
+                .accessibilityAddTraits(.isHeader)
                 Text("Mark up your agent’s work and see the revision in the same thread.")
                     .font(WaveInk.font(20, .medium))
                     .foregroundStyle(WaveInk.secondary)

@@ -87,6 +87,7 @@ struct WavePractice: View {
     @GestureState private var translation = CGSize.zero
     @State private var zoom: CGFloat = 1
     @State private var pageSize = CGSize.zero
+    @State private var ink = CGRect.null
     @GestureState private var pinch = Pinch()
 
     private struct Pinch {
@@ -109,7 +110,7 @@ struct WavePractice: View {
             VStack(alignment: .leading, spacing: 0) {
                 if wide { heading.padding(.bottom, 24) }
                 VStack(spacing: 12) {
-                    lesson(1, "Circle something", drawDetail, done: drew, active: !drew)
+                    lesson(1, "Mark something", drawDetail, done: drew, active: !drew)
                     lesson(2, "Say what to change", talkDetail, done: talked, active: drew && !talked && !voiceOff) {
                         if !voiceOff { roundControl(speaking ? "stop.fill" : "mic", speaking ? "Stop talking" : "Talk", on: speaking, action: toggleVoice) }
                     }
@@ -159,7 +160,7 @@ struct WavePractice: View {
     private var allDone: Bool { drew && (talked || voiceOff) && switched }
 
     private var drawDetail: String {
-        drew ? "That mark tells your agent where to look." : "Use Apple Pencil to circle a row on the page."
+        drew ? "That mark tells your agent where to look." : "Cross out, circle or write on the page with Apple Pencil."
     }
 
     private var talkDetail: String {
@@ -233,7 +234,7 @@ struct WavePractice: View {
                     .frame(width: 636, height: Self.pageHeight, alignment: .top)
                     .background(WaveInk.text)
                     .overlay {
-                        PracticeInk(reset: reset, enabled: !scroll, began: { drew = true }, doubleTap: pencilTap, squeeze: pencilSqueeze, rolled: noteRoll)
+                        PracticeInk(reset: reset, enabled: !scroll, began: { drew = true }, doubleTap: pencilTap, squeeze: pencilSqueeze, rolled: noteRoll, inked: { ink = $0 })
                             .allowsHitTesting(!scroll)
                     }
                     .frame(width: 636, height: Self.pageHeight)
@@ -349,24 +350,29 @@ struct WavePractice: View {
             voice.debugShow(.idle)
             while !drew { try? await Task.sleep(for: .milliseconds(200)) }
             try? await Task.sleep(for: .seconds(1.2))
-            let words = ["Move", "the", "map", "above", "Trail", "notes"]
+            let words = ["Cut", "the", "packing", "list", "from", "this", "page"]
             for count in 1...words.count {
                 voice.debugShow(.listening, volatile: words.prefix(count).joined(separator: " "))
-                try? await Task.sleep(for: .milliseconds(380))
+                try? await Task.sleep(for: .milliseconds(340))
             }
             try? await Task.sleep(for: .seconds(0.8))
             voice.debugShow(.idle, settled: words.joined(separator: " "))
             try? await Task.sleep(for: .seconds(1.6))
             pencilSqueeze()
             try? await Task.sleep(for: .seconds(0.9))
-            let zoomed: CGFloat = 1.9
-            let target = clamp(anchored(.zero, size: pageSize, anchor: UnitPoint(x: 0.22, y: 0.88), to: zoomed), size: pageSize, zoom: zoomed)
-            withAnimation(.easeInOut(duration: 0.9)) { zoom = zoomed; offset = target }
-            try? await Task.sleep(for: .seconds(1.5))
-            withAnimation(.easeInOut(duration: 1.1)) {
-                offset = clamp(CGSize(width: offset.width, height: offset.height + pageSize.height * 0.6), size: pageSize, zoom: zoomed)
+            let zoomed: CGFloat = 2.2
+            let marks = ink.isNull ? CGRect(x: 100, y: 330, width: 200, height: 40) : ink
+            let start = UnitPoint(x: (marks.minX + 50) / 636, y: marks.midY / Self.pageHeight)
+            withAnimation(.easeInOut(duration: 0.9)) {
+                offset = clamp(anchored(.zero, size: pageSize, anchor: start, to: zoomed), size: pageSize, zoom: zoomed)
+                zoom = zoomed
             }
-            try? await Task.sleep(for: .seconds(1.5))
+            try? await Task.sleep(for: .seconds(1.4))
+            let along = max(0, marks.width - 100) / 636 * pageSize.width * zoomed
+            withAnimation(.easeInOut(duration: 1.4)) {
+                offset = clamp(CGSize(width: offset.width - along, height: offset.height), size: pageSize, zoom: zoomed)
+            }
+            try? await Task.sleep(for: .seconds(1.6))
             withAnimation(.easeInOut(duration: 0.6)) { zoom = 1; offset = .zero }
             try? await Task.sleep(for: .seconds(0.9))
             pencilSqueeze()
@@ -460,6 +466,7 @@ private struct PracticeInk: UIViewRepresentable {
     let doubleTap: () -> Void
     let squeeze: () -> Void
     let rolled: (CGFloat) -> Void
+    let inked: (CGRect) -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
     func makeUIView(context: Context) -> PKCanvasView {
@@ -485,6 +492,7 @@ private struct PracticeInk: UIViewRepresentable {
         var parent: PracticeInk
         init(_ parent: PracticeInk) { self.parent = parent }
         func canvasViewDidBeginUsingTool(_ canvasView: PKCanvasView) { parent.began() }
+        func canvasViewDrawingDidChange(_ canvasView: PKCanvasView) { parent.inked(canvasView.drawing.bounds) }
         func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
         func pencilInteraction(_ interaction: UIPencilInteraction, didReceiveTap tap: UIPencilInteraction.Tap) { parent.doubleTap() }
         func pencilInteraction(_ interaction: UIPencilInteraction, didReceiveSqueeze squeeze: UIPencilInteraction.Squeeze) {

@@ -14,6 +14,7 @@ struct T3QuickSetup: View {
     @Bindable var setup: WelcomeConnection
     let leaveDemo: () -> Void
     @FocusState private var focused: Bool
+    @State private var scanning = false
 
     private var target: T3PairingTarget? { T3SetupLink.target(setup.address) }
     private var endpoint: URL? { T3SetupLink.manualEndpoint(setup.address) }
@@ -61,9 +62,16 @@ struct T3QuickSetup: View {
                 Button("Back") { setup.address = ""; setup.manual = false }
                     .frame(minHeight: 44)
             } else {
-                WaveAction("Connect", icon: "arrow.right", primary: true, action: connectFromClipboard)
-                    .frame(width: 260)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                VStack(alignment: .leading, spacing: 4) {
+                    WaveAction("Scan QR code", icon: "qrcode.viewfinder", primary: true) { scanning = true }
+                        .frame(width: 260)
+                    Button("Paste a link instead", action: connectFromClipboard)
+                        .font(WaveInk.font(16, .semibold))
+                        .foregroundStyle(WaveInk.secondary)
+                        .frame(minHeight: 44)
+                        .padding(.leading, 20)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
             if let message = app.t3.message {
                 Text(message).font(WaveInk.font(16)).foregroundStyle(WaveInk.coral)
@@ -71,6 +79,15 @@ struct T3QuickSetup: View {
         }
         .font(WaveInk.font(17))
         .buttonStyle(ChromePressStyle())
+        .fullScreenCover(isPresented: $scanning) {
+            PairingScannerSheet { value in
+                scanning = false
+                setup.address = value
+                connect()
+            } cancel: {
+                scanning = false
+            }
+        }
     }
 
     private func connectFromClipboard() {

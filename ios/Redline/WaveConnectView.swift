@@ -4,6 +4,7 @@ struct WaveConnectView: View {
     let setup: WelcomeConnection
     let leaveDemo: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduced
+    @State private var copied = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -11,19 +12,14 @@ struct WaveConnectView: View {
                 .font(WaveInk.font(44, .bold))
                 .tracking(-1.4)
                 .accessibilityAddTraits(.isHeader)
-            Text("Redline sends your marks and words to your agent’s thread and shows the reply. Pair it with T3 Code on your computer.")
+            Text("Redline works with T3 Code. Ask your agent in T3 Code on your computer to set it up. It shows a QR code to scan.")
                 .font(WaveInk.font(18, .medium))
                 .foregroundStyle(WaveInk.secondary)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, 8)
-                .padding(.bottom, 28)
+                .padding(.bottom, 24)
             if !setup.manual {
-                VStack(alignment: .leading, spacing: 16) {
-                    step(1, "On your computer, open T3 Code and go to Settings › Access.")
-                    step(2, "Create a pairing link and copy it. You can also run t3 pair.")
-                    step(3, "Tap Connect below. Redline reads the link from the clipboard.")
-                }
-                .padding(.bottom, 32)
+                promptCard.padding(.bottom, 28)
             }
             T3QuickSetup(setup: setup, leaveDemo: leaveDemo)
         }
@@ -31,18 +27,36 @@ struct WaveConnectView: View {
         .animation(reduced ? nil : .snappy(duration: 0.28), value: setup.manual)
     }
 
-    private func step(_ number: Int, _ text: String) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 14) {
-            Text("\(number)")
-                .font(WaveInk.font(15, .bold))
-                .frame(width: 30, height: 30)
-                .overlay(Circle().strokeBorder(WaveInk.text.opacity(0.3)))
-                .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 6 }
-                .accessibilityHidden(true)
-            Text(text)
-                .font(WaveInk.font(18, .medium))
-                .fixedSize(horizontal: false, vertical: true)
+    static let prompt = "Connect my iPad to Redline with the redline skill from https://github.com/TimEvci/redline"
+
+    private var promptCard: some View {
+        HStack(alignment: .center, spacing: 12) {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Send this to your agent")
+                    .font(WaveInk.font(14, .semibold))
+                    .foregroundStyle(WaveInk.secondary)
+                Text(Self.prompt)
+                    .font(.system(size: 15, weight: .medium, design: .monospaced))
+                    .fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            Button {
+                UIPasteboard.general.string = Self.prompt
+                Haptics.selection()
+                withAnimation(reduced ? nil : .snappy(duration: 0.2)) { copied = true }
+            } label: {
+                Image(systemName: copied ? "checkmark" : "doc.on.doc")
+                    .font(.system(size: 17, weight: .medium))
+                    .frame(width: 44, height: 44)
+                    .background(WaveInk.background, in: Circle())
+                    .contentTransition(.symbolEffect(.replace))
+            }
+            .buttonStyle(ChromePressStyle())
+            .accessibilityLabel(copied ? "Copied" : "Copy prompt")
         }
-        .accessibilityElement(children: .combine)
+        .padding(16)
+        .background(WaveInk.surface, in: RoundedRectangle.smooth(18))
+        .overlay(RoundedRectangle.smooth(18).strokeBorder(WaveInk.text.opacity(0.12)))
     }
 }

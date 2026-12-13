@@ -41,8 +41,9 @@ You need:
 
 Connect it:
 
-1. In T3 Code on your computer, open **Settings › Access** and tap **Create link**, then copy it. Or run `t3 pair --tailscale`.
-2. In Redline, tap **Get started**, try the sample, then tap **Connect**. If the link is on the clipboard, Redline pairs at once. Otherwise paste it and tap **Pair this iPad**.
+1. In Redline, tap **Get started** and try the sample.
+2. On the Connect screen, copy the prompt and send it to your agent in T3 Code. It uses the [Redline skill](.agents/skills/redline) to show a pairing QR code on your computer.
+3. Tap **Scan QR code** and point the iPad at it. To pair with a link instead, create one in T3 Code under **Settings › Access** or with `t3 pair --tailscale`, then tap **Paste a link instead**.
 
 The pairing lets Redline read your threads, send messages, and read files on that computer, so agent images saved as files show up. You can revoke "Redline for iPad" in T3 Code at any time. See [connection and permissions](docs/reference.md#connect-t3-code).
 
