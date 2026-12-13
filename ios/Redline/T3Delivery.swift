@@ -26,6 +26,7 @@ final class T3Delivery {
     let nonce: String
     private(set) var phase = T3SendPhase.idle
     private(set) var threadId: String?
+    private(set) var attachmentId: String?
     @ObservationIgnored var onUnauthorized: () -> Void = {}
     @ObservationIgnored private var task: Task<Void, Never>?
     @ObservationIgnored private var attempts = 0
@@ -34,6 +35,14 @@ final class T3Delivery {
 
     init(nonce: String) {
         self.nonce = nonce
+    }
+
+    func restorePending(threadId: String) {
+        guard phase == .idle, !bound else { return }
+        self.threadId = threadId
+        locked = true
+        attempts = 1
+        phase = .uncertain("Check this thread before sending again.")
     }
 
     var canSend: Bool {
@@ -94,6 +103,7 @@ final class T3Delivery {
                 }
                 let prepared = try await reviewer.prepare(draft, threadId: threadId)
                 try Task.checkCancellation()
+                attachmentId = prepared.attachmentId
                 phase = .delivering
                 locked = true
                 let sent = try await Task { try await reviewer.deliver(prepared, draft: draft, threadId: threadId) }.value
@@ -103,6 +113,25 @@ final class T3Delivery {
             }
         }
     }
+
+    #if DEBUG
+    func debugRun(_ sent: T3Sent, outcome: T3Outcome) {
+        guard canSend else { return }
+        threadId = sent.threadId
+        phase = .uploading
+        task = Task {
+            try? await Task.sleep(for: .milliseconds(700))
+            phase = .delivering
+            locked = true
+            attachmentId = "fixture-upload"
+            try? await Task.sleep(for: .milliseconds(700))
+            phase = .waiting(sent)
+            try? await Task.sleep(for: .seconds(3))
+            guard case .waiting = phase else { return }
+            phase = .replied(sent, outcome)
+        }
+    }
+    #endif
 
     func checkAgain(reviewer: T3Reviewer) {
         guard let threadId, !busy else { return }
@@ -146,7 +175,13 @@ final class T3Delivery {
         do {
             let outcome = try await reviewer.outcome(sent)
             guard !Task.isCancelled, case .waiting = phase else { return }
-            phase = outcome.needsInput ? .needsInput(sent) : .replied(sent, outcome)
+            if outcome.needsInput {
+                phase = .needsInput(sent)
+            } else if T3Api.terminal.contains(outcome.status) || sent.runId.isEmpty {
+                phase = .replied(sent, outcome)
+            } else {
+                phase = .stopped(sent, "Sent. The reply is taking long. Check again later.")
+            }
         } catch {
             guard case .waiting = phase else { return }
             if case T3Error.unauthorized = error { onUnauthorized() }
@@ -191,6 +226,7 @@ final class T3Delivery {
         case T3Error.uploadRejected(let code, _): "The upload was refused (\(code))."
         case T3Error.unauthorized: "Your sign-in ended."
         case T3Error.sessionLost: "The connection to T3 Code was reset."
+        case T3Error.unavailable(let message): message
         case T3ReviewError.mappingUnavailable(let reason): reason
         case T3ReviewError.staleMapping: "The page changed since this capture."
         case let error as URLError: error.localizedDescription

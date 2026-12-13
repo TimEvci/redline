@@ -19,8 +19,8 @@ final class T3BrowserSignIn: NSObject, ASWebAuthenticationPresentationContextPro
     private var session: ASWebAuthenticationSession?
     private var task: Task<T3Credential, Error>?
 
-    func signIn(endpoint: URL) async throws -> T3Credential {
-        let task = Task { try await T3OAuth(endpoint: endpoint).signIn { url in await self.open(url) } }
+    func signIn(endpoint: URL, supervised: Bool) async throws -> T3Credential {
+        let task = Task { try await T3OAuth(endpoint: endpoint).signIn(supervised: supervised) { url in await self.open(url) } }
         self.task = task
         defer { cancel() }
         return try await withTaskCancellationHandler { try await task.value } onCancel: { task.cancel() }

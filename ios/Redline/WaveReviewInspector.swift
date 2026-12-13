@@ -62,9 +62,10 @@ struct WaveReviewInspector: View {
     let edit: () -> Void
     let send: () -> Void
     let undo: () -> Void
-    let onAnchor: (CGRect?) -> Void
     let onWave: (CGRect) -> Void
     var t3: T3SendModel? = nil
+    var addWords: (String) -> Void = { _ in }
+    @State private var adding = false
     var sendT3: () -> Void = {}
 
     private var destination: T3SendModel? { local && mode == .preview ? t3 : nil }
@@ -76,6 +77,11 @@ struct WaveReviewInspector: View {
         }
     }
 
+    private var recording: Bool {
+        if case .recording = mode { return true }
+        return false
+    }
+
     private var sendTitle: String {
         if sample { return sending ? "Preparing…" : "See result" }
         if local { return sending ? "Preparing…" : "Share" }
@@ -85,9 +91,12 @@ struct WaveReviewInspector: View {
     }
 
     var body: some View {
-        content.alert("Edit feedback", isPresented: Binding(get: { editing != nil }, set: { if !$0 { editing = nil } }), presenting: editing) { item in
+        content.alert(adding ? "Add feedback" : "Edit feedback", isPresented: Binding(get: { editing != nil }, set: { if !$0 { editing = nil } }), presenting: editing) { item in
             TextField("What should change?", text: $revision)
-            Button("Save") { change(item.id, revision.trimmingCharacters(in: .whitespacesAndNewlines)) }
+            Button("Save") {
+                let words = revision.trimmingCharacters(in: .whitespacesAndNewlines)
+                if adding { addWords(words) } else { change(item.id, words) }
+            }
                 .disabled(revision.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || revision.utf16.count > 2000)
             Button("Cancel", role: .cancel) {}
         }
@@ -115,9 +124,11 @@ struct WaveReviewInspector: View {
                     .font(WaveInk.font(17))
                     .foregroundStyle(WaveInk.text)
                     .truncationMode(.head)
-                dockDetail
-                    .font(WaveInk.font(14, .medium))
-                    .foregroundStyle(WaveInk.secondary)
+                if !dockDetailEmpty {
+                    dockDetail
+                        .font(WaveInk.font(14, .medium))
+                        .foregroundStyle(WaveInk.secondary)
+                }
             }
             .lineLimit(1)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -143,9 +154,18 @@ struct WaveReviewInspector: View {
         return Text(move?.sentence ?? phrase.lines.last ?? phrase.placeholder ?? phrase.caption)
     }
 
+    private var dockDetailEmpty: Bool {
+        switch mode {
+        case .recording(_?), .preview: false
+        default: phrase.caption.isEmpty
+        }
+    }
+
     private var dockDetail: Text {
         switch mode {
         case .recording(let since?): Text("Recording \(since, style: .timer)")
+        case .recording(nil): Text("Recording")
+        case .preparing: Text("Starting voice notes…")
         case .preview: Text(summaryLine)
         default: Text(phrase.caption)
         }
@@ -159,24 +179,24 @@ struct WaveReviewInspector: View {
                 feedbackMenu
             }.frame(height: 44)
             Spacer(minLength: Space.s16)
-            phraseView(size: 40, inline: false)
+            if !listsSummary { phraseView(size: 40, inline: false) }
             Spacer(minLength: Space.s16)
             if mode == .preview {
-                if move == nil && summary.count > 1 {
+                if listsSummary {
                     WaveReviewSummary(items: summary, agent: agent, local: local, select: select)
-                        .frame(maxHeight: 144)
+                        .frame(maxHeight: destination == nil ? 260 : 220)
                 }
                 if summary.contains(where: \.mark) { comparison.padding(.top, 12) }
                 if let destination { T3SendBar(model: destination, style: .side).padding(.top, Space.s16) }
-            } else {
-                signal
-                    .frame(height: 150)
+            } else if active {
+                signal.frame(height: 150)
             }
             Spacer(minLength: Space.s12)
             if mode == .preview {
                 Button("Edit", action: edit)
                     .font(WaveInk.font(19)).frame(maxWidth: .infinity, minHeight: 48)
-                    .buttonStyle(.plain).disabled(sending || t3Busy)
+                    .contentShape(Rectangle())
+                    .buttonStyle(ChromePressStyle()).disabled(sending || t3Busy)
                 rightSlot.padding(.top, Space.s12)
             } else {
                 status.frame(height: 40)
@@ -232,6 +252,8 @@ struct WaveReviewInspector: View {
 
     private var t3Busy: Bool { t3?.delivery.busy ?? false }
 
+    private var listsSummary: Bool { mode == .preview && move == nil && summary.count > 1 }
+
     private var comparison: some View {
         Picker("Compare image", selection: $original) {
             Text("Original").tag(true)
@@ -266,14 +288,19 @@ struct WaveReviewInspector: View {
 
     private func editWords(_ item: Summary) {
         revision = move?.sentence ?? item.words
+        adding = false
         editing = item
+    }
+
+    private var owner: WaveRouteMemory.Owner? {
+        focused.map { .init(mark: $0, caption: phrase.caption, lines: phrase.lines) }
     }
 
     @ViewBuilder
     private func phraseView(size: CGFloat, inline: Bool) -> some View {
-        let view = WaveReviewPhrase(phrase: phrase, size: size, inline: inline, onAnchor: onAnchor)
+        let view = WaveReviewPhrase(phrase: phrase, size: size, inline: inline, owner: owner)
         if let move {
-            WaveMovePhrase(move: move, focused: focused, inline: inline, preview: mode == .preview, select: select, onAnchor: onAnchor)
+            WaveMovePhrase(move: move, focused: focused, inline: inline, preview: mode == .preview, select: select, owner: owner)
         } else if mode == .editing, let item = summary.first(where: { $0.id == focused }) {
             Button { editWords(item) } label: { view }
                 .buttonStyle(.plain)
@@ -293,7 +320,7 @@ struct WaveReviewInspector: View {
         }
         .foregroundStyle(WaveInk.text)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel(agent.map { "Review for \($0)" } ?? "Review")
+        .accessibilityLabel(agent.map { "Review for \($0)" } ?? origin ?? "Review")
     }
 
     private var signal: some View {
@@ -318,7 +345,7 @@ struct WaveReviewInspector: View {
                 }
             case .preparing:
                 Circle().strokeBorder(WaveInk.accent, lineWidth: 2).frame(width: 10, height: 10)
-                Text("Starting\u{2026}")
+                Text("Preparing voice\u{2026}")
                 Spacer(minLength: 0)
             case .preview:
                 Image(systemName: "eye")
@@ -343,7 +370,7 @@ struct WaveReviewInspector: View {
                         .accessibilityLabel("Swap targets")
                 } else if canUndo {
                     Button("Undo", action: undo)
-                        .buttonStyle(.plain)
+                        .buttonStyle(ChromePressStyle())
                         .foregroundStyle(WaveInk.text)
                         .frame(minWidth: 44, minHeight: 44)
                         .contentShape(Rectangle())
@@ -371,15 +398,25 @@ struct WaveReviewInspector: View {
             WaveAction("Edit", icon: "pencil", action: edit)
                 .disabled(sending || t3Busy)
         case .editing, .preparing, .recording:
-            if !voiceAvailable, move == nil, let item = summary.first(where: { $0.id == focused }) {
-                WaveAction("Words", icon: "pencil") { editWords(item) }
-                    .accessibilityLabel("Edit words")
+            if !voiceAvailable {
+                if let item = summary.first(where: { $0.id == focused }) {
+                    WaveAction("Edit words", icon: "pencil") { editWords(item) }
+                } else {
+                    WaveAction("Add words", icon: "pencil") { editWordsForNewNote() }
+                }
             } else if voiceAvailable {
                 WaveRecordButton(active: active, action: record)
                     .disabled(!enabled)
-                    .accessibilityLabel(active ? "Stop recording" : "Record")
+                    .accessibilityLabel(active ? "Stop and keep words" : "Record voice note")
+                    .accessibilityHint(active ? "Finishes this voice note and keeps the words" : "Starts a voice note")
             }
         }
+    }
+
+    private func editWordsForNewNote() {
+        adding = true
+        revision = ""
+        editing = Summary(id: UUID(), text: "", mark: false, words: "")
     }
 
     @ViewBuilder
@@ -411,7 +448,8 @@ struct WaveReviewInspector: View {
                 Button("Cancel", action: cancel)
                     .font(WaveInk.font(19))
                     .frame(maxWidth: .infinity, minHeight: 54)
-                    .buttonStyle(.plain)
+                    .contentShape(Rectangle())
+                    .buttonStyle(ChromePressStyle())
                     .accessibilityHint("Drops this take and keeps your ink")
             } else {
                 WaveAction("Preview", icon: "eye", action: preview)
@@ -426,11 +464,11 @@ struct WaveReviewPhrase: View {
     let phrase: WaveReviewInspector.Phrase
     let size: CGFloat
     let inline: Bool
-    let onAnchor: (CGRect?) -> Void
+    let owner: WaveRouteMemory.Owner?
 
     var body: some View {
         VStack(alignment: .leading, spacing: inline ? Space.s4 : Space.s8) {
-            if !inline || !phrase.caption.isEmpty {
+            if !phrase.caption.isEmpty {
                 Text(phrase.caption)
                     .font(WaveInk.font(inline ? 15 : 19, .medium))
                     .foregroundStyle(WaveInk.secondary)
@@ -490,7 +528,7 @@ struct WaveReviewPhrase: View {
         Rectangle()
             .fill(color)
             .frame(height: 3)
-            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(WaveSpace.name)) } action: { onAnchor($0) }
+            .waveAnchor(owner)
             .accessibilityHidden(true)
     }
 }
@@ -515,9 +553,10 @@ struct WaveReviewSummary: View {
                         Button { select(item.id) } label: {
                             Label {
                                 Text(item.text)
-                                    .font(WaveInk.font(17, .medium))
+                                    .font(WaveInk.font(19, .medium))
                                     .foregroundStyle(WaveInk.text)
-                                    .lineLimit(2)
+                                    .lineLimit(4)
+                                    .fixedSize(horizontal: false, vertical: true)
                             } icon: {
                                 Image(systemName: item.mark ? "scribble" : "waveform")
                                     .foregroundStyle(item.mark ? WaveInk.accent : WaveInk.secondary)
@@ -525,7 +564,7 @@ struct WaveReviewSummary: View {
                             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                             .contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(ChromePressStyle())
                         .accessibilityElement(children: .combine)
                     }
                 }
@@ -542,7 +581,7 @@ private struct WaveMovePhrase: View {
     let inline: Bool
     let preview: Bool
     let select: (UUID) -> Void
-    let onAnchor: (CGRect?) -> Void
+    let owner: WaveRouteMemory.Owner?
 
     var body: some View {
         let layout = inline ? AnyLayout(HStackLayout(spacing: 8)) : AnyLayout(VStackLayout(alignment: .leading, spacing: 9))
@@ -571,7 +610,7 @@ private struct WaveMovePhrase: View {
                 .background(alignment: .bottomLeading) {
                     if linked {
                         Rectangle().fill(WaveInk.coral).frame(height: 2.5)
-                            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(WaveSpace.name)) } action: { onAnchor($0) }
+                            .waveAnchor(owner)
                     }
                 }
         }

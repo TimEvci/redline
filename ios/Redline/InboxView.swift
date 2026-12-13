@@ -1,14 +1,13 @@
-import PhotosUI
 import SwiftUI
 
 enum WaveLibrarySection: CaseIterable {
-    case reviews
+    case threads
     case drafts
     case sent
 
     var title: String {
         switch self {
-        case .reviews: "Reviews"
+        case .threads: "Threads"
         case .drafts: "Drafts"
         case .sent: "Sent"
         }
@@ -16,7 +15,7 @@ enum WaveLibrarySection: CaseIterable {
 
     var symbol: String {
         switch self {
-        case .reviews: "tray"
+        case .threads: "bubble.left.and.text.bubble.right"
         case .drafts: "pencil"
         case .sent: "checkmark.circle"
         }
@@ -25,19 +24,31 @@ enum WaveLibrarySection: CaseIterable {
 
 struct InboxView: View {
     @Environment(AppModel.self) private var model
-    @State private var section = WaveLibrarySection.reviews
+    @State private var section = WaveLibrarySection.threads
+    @State private var filter = T3LibraryFilter()
+    @State private var openThread: T3Thread?
+    #if DEBUG
+    @State private var debugLoop = false
+    #endif
     @State private var showSettings = false
-    @State private var practicing = false
-    @State private var pickingImage = false
-    @State private var photo: PhotosPickerItem?
     @State private var localReview: LocalReview?
-    @State private var failedImport = false
-    @State private var showSample = false
     @State private var sidebarHidden = false
     @State private var drawerOpen = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
+        Group {
+            if model.t3.signedIn || showSettings || openThread != nil || localReview != nil {
+                library
+            } else {
+                OnboardingView()
+            }
+        }
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: model.t3.signedIn)
+        .preferredColorScheme(.dark)
+    }
+
+    private var library: some View {
         NavigationStack {
             GeometryReader { geo in
                 let safe = WindowInsets.merged(with: geo.safeAreaInsets)
@@ -47,7 +58,7 @@ struct InboxView: View {
                     WaveInk.background
                     HStack(spacing: 0) {
                         if wide, !sidebarHidden {
-                            sidebar { sidebarHidden = true }
+                            sidebar(top: max(34, safe.top + 10) + 49) { sidebarHidden = true }
                                 .frame(width: 324)
                         }
                         panel(wide: wide, safe: safe, size: full)
@@ -63,43 +74,36 @@ struct InboxView: View {
             .toolbar(.hidden, for: .navigationBar)
         }
         .preferredColorScheme(.dark)
-        .fullScreenCover(isPresented: $practicing) {
-            WaveWelcomePracticeFlow(
-                openReviews: {
-                    section = .reviews
-                    practicing = false
-                },
-                close: { practicing = false }
-            )
-        }
-        .fullScreenCover(isPresented: $showSample) {
-            SampleFlow { showSample = false }
-        }
-        .photosPicker(isPresented: $pickingImage, selection: $photo, matching: .images)
-        .task(id: photo) {
-            guard let photo else { return }
-            let data = try? await photo.loadTransferable(type: Data.self)
-            let image = await Task.detached(priority: .userInitiated) {
-                data.flatMap { Composer.decode($0, maxDimension: 4096) }
-            }.value
-            guard !Task.isCancelled else { return }
-            self.photo = nil
-            if let image { localReview = LocalReview(image) } else { failedImport = true }
-        }
-        .overlay {
-            if photo != nil { ProgressView("Opening image…").padding(24).background(.regularMaterial, in: Capsule()) }
-        }
-        .alert("Couldn’t open that image", isPresented: $failedImport) {
-            Button("OK", role: .cancel) {}
-        }
         .fullScreenCover(item: $localReview) { review in
-            WaveImageReview(review: review) { localReview = nil }
+            let entry = review.recovery?.entry
+            if let source = entry?.source {
+                T3ReviewFlow(target: T3ReviewTarget(review: review), threadId: source.threadId) { localReview = nil }
+            } else {
+                WaveImageReview(review: review, threadId: entry?.thread) { localReview = nil }
+            }
         }
         .sheet(isPresented: $showSettings) {
             SetupView { showSettings = false }
+                .onChange(of: model.t3.state) { _, state in
+                    if case .signedOut = state { showSettings = false }
+                }
+        }
+        .fullScreenCover(item: $openThread) { thread in
+            T3ThreadView(thread: thread) { openThread = nil }
         }
         #if DEBUG
-        .onAppear { if model.debugSettings { showSettings = true } }
+        .onAppear {
+            if model.debugSettings { showSettings = true }
+            if let q = model.debugLibraryQuery { filter.query = q }
+            if T3DebugLoop.enabled { Task { try? await Task.sleep(for: .milliseconds(300)); debugLoop = true } }
+        }
+        .task(id: model.t3.threads.count) {
+            guard openThread == nil, let id = model.debugOpenThread, let thread = model.t3.thread(id) else { return }
+            openThread = thread
+        }
+        .fullScreenCover(isPresented: $debugLoop) {
+            T3ReviewFlow(target: T3DebugLoop.target(), threadId: T3DebugLoop.threadId) { debugLoop = false }
+        }
         #endif
     }
 
@@ -107,9 +111,9 @@ struct InboxView: View {
     private static let bottomID = "debugBottom"
     #endif
 
-    private func sidebar(toggle: @escaping () -> Void) -> some View {
+    private func sidebar(top: CGFloat = 58, toggle: @escaping () -> Void) -> some View {
         WaveLibrarySidebar(
-            selected: section,
+            top: top, selected: section,
             select: {
                 Haptics.selection()
                 section = $0
@@ -136,14 +140,19 @@ struct InboxView: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 0) {
                         header(wide: wide)
+                            .contentTransition(.opacity)
+                            .padding(.bottom, wide ? 22 : 16)
                         content(height: size.height)
+                            .id(section)
+                            .transition(reduceMotion ? .opacity : .opacity.combined(with: .offset(y: 6)))
                         #if DEBUG
                         Color.clear.frame(height: 1).id(Self.bottomID)
                         #endif
                     }
+                    .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: section)
                     .padding(.leading, wide ? 44 : (size.width < 600 ? 20 : 40) + safe.leading)
-                    .padding(.trailing, wide ? 45 : (size.width < 600 ? 20 : 40) + safe.trailing)
-                    .padding(.top, wide ? 43 : safe.top + 70)
+                    .padding(.trailing, wide ? 44 : (size.width < 600 ? 20 : 40) + safe.trailing)
+                    .padding(.top, wide ? 40 : safe.top + 70)
                     .padding(.bottom, wide ? 48 : safe.bottom + 120)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
@@ -180,7 +189,7 @@ struct InboxView: View {
                 .minimumScaleFactor(0.6)
                 .accessibilityAddTraits(.isHeader)
             Spacer(minLength: 0)
-            if wide { addMenu }
+            if wide && sidebarHidden { settingsButton }
         }
         .frame(minHeight: 50)
         .background(alignment: .trailing) {
@@ -194,45 +203,23 @@ struct InboxView: View {
         }
     }
 
-    private var addMenu: some View {
-        Menu {
-            Button("Open image", systemImage: "photo") { pickingImage = true }
-            Button("Practice a review", systemImage: "scribble") { practicing = true }
-            Button("Open sample review", systemImage: "photo") { showSample = true }
-            if model.t3.signedIn {
-                Button("Settings", systemImage: "gearshape") { showSettings = true }
-            } else {
-                Button("Connect T3 Code", systemImage: "link") { showSettings = true }
-            }
-        } label: {
-            WaveRoundLabel(symbol: "plus", style: .accent)
-        }
-        .accessibilityLabel("Add")
+    private var settingsButton: some View {
+        WaveRoundButton(symbol: "gearshape", label: "Settings", style: .quiet) { showSettings = true }
     }
 
     @ViewBuilder
     private func content(height: CGFloat) -> some View {
         let empty = max(400, height - 200)
-        if section == .reviews {
-            WaveLibraryEmpty(
-                t3Host: model.t3.host,
-                openImage: { pickingImage = true },
-                sample: { practicing = true },
-                connectT3: { showSettings = true }
-            )
-            .frame(maxWidth: .infinity, minHeight: empty)
+        if section == .threads {
+            T3LibraryView(filter: $filter, open: { openThread = $0 })
+                .frame(maxWidth: .infinity, minHeight: empty, alignment: .top)
         } else {
-            sectionEmpty.frame(maxWidth: .infinity, minHeight: empty)
+            SavedReviewList(sent: section == .sent) { localReview = $0 }
+                .frame(maxWidth: .infinity, minHeight: empty, alignment: .top)
+                .alert("Saved reviews", isPresented: Binding(get: { model.library.error != nil }, set: { if !$0 { model.library.error = nil } })) {
+                    Button("OK", role: .cancel) {}
+                } message: { Text(model.library.error ?? "") }
         }
-    }
-
-    private var sectionEmpty: some View {
-        let text = switch section {
-        case .reviews: ("All clear", "Nothing is waiting for you.")
-        case .drafts: ("No drafts", "Reviews you start and do not send stay here.")
-        case .sent: ("Nothing sent yet", "Reviews you send to your agent stay here.")
-        }
-        return WaveLibraryMessage(title: text.0, detail: text.1)
     }
 
     @ViewBuilder
@@ -240,7 +227,7 @@ struct InboxView: View {
         HStack {
             WaveRoundButton(symbol: "sidebar.left", label: "Show sidebar", style: .quiet) { drawerOpen = true }
             Spacer()
-            addMenu
+            settingsButton
         }
         .padding(.leading, 14 + safe.leading)
         .padding(.trailing, 14 + safe.trailing)

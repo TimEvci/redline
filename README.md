@@ -18,15 +18,15 @@
   <a href="https://tevci.dev/blog/id-rather-draw-than-type/">Why I built it</a>
 </p>
 
-Redline is an iPad app for [T3 Code](https://github.com/pingdotgg/t3code). Open an image, mark it up with Apple Pencil and talk while you draw. Redline sends the marked image and your words to a T3 Code thread, waits for the run, and shows the agent's reply.
+Redline is an iPad app for [T3 Code](https://github.com/pingdotgg/t3code). Open an image from a thread, mark it up with Apple Pencil and talk while you draw. Redline sends the marked image and your words to a T3 Code thread, waits for the run, and shows the agent's reply.
 
 ## What it does
 
 - **Pencil and voice.** Draw with Apple Pencil. Double-tap it to talk. Speech is transcribed on the iPad.
-- **You pick the thread.** Choose the project and thread in Preview. Nothing goes out until you tap Send.
+- **Same thread.** Preview shows where the review will go. Nothing goes out until you tap Send.
 - **Honest about what it knows.** A plain image goes out as "Image only", with no claimed selectors. A stale element map is never sent.
 - **Safe sends.** If Redline cannot confirm a send, it says so and checks the thread before it sends again.
-- **Share without an account.** Open an image, mark it and share a copy. Only Send needs T3 Code.
+- **Practice offline.** Draw anywhere on the welcome page. Compare your marks with the original or replay the example.
 
 ## Setup
 
@@ -42,13 +42,13 @@ Build the app:
 2. Run `cd ios && xcodegen generate && open Redline.xcodeproj`.
 3. Pick your iPad and run the `Redline` scheme.
 
-Connect T3 Code: in T3 Code, open Settings › Sharing & access and copy the MCP URL. In Redline, open Settings, paste it and sign in. See [reference](docs/reference.md#connect-t3-code). This sign-in lists projects and threads, sends your review and reads the reply. Reading images and files attached to a thread needs a separate device pairing, which is [in development](docs/reference.md#device-pairing-in-development).
+Tap **Connect T3 Code** to open Environments in T3 Code on the iPad. Return to Redline with a direct HTTPS pairing link. **Enter MCP manually** also accepts a pairing link or a T3 MCP address. See [connection and permissions](docs/reference.md#connect-t3-code).
 
 ## Send a review
 
-1. Open an image, or try the sample review.
+1. Open a thread and tap an image.
 2. Draw on it. Talk while you draw to attach your words to a mark.
-3. Tap Preview. Pick the project and thread.
+3. Tap Preview and check the destination and your words.
 4. Tap Send. Redline uploads the marked image, sends your words to the thread, and shows the reply.
 
 ## How it works
@@ -56,9 +56,9 @@ Connect T3 Code: in T3 Code, open Settings › Sharing & access and copy the MCP
 ```mermaid
 sequenceDiagram
     participant I as iPad app
-    participant T as T3 Code (MCP)
+    participant T as T3 Code
     participant A as Agent run
-    I->>T: sign in (OAuth with PKCE)
+    I->>T: pair or sign in
     I->>T: list projects and threads
     I->>T: upload the marked image
     I->>T: send the message and attachment to the thread

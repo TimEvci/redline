@@ -92,9 +92,8 @@ struct PrimaryButtonStyle: ButtonStyle {
             .frame(minHeight: 44)
             .frame(maxWidth: fullWidth ? .infinity : nil)
             .background(Theme.accentFill, in: Capsule())
-            .opacity(configuration.isPressed ? 0.82 : (isEnabled ? 1 : 0.4))
-            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.97 : 1)
-            .animation(.easeOut(duration: 0.15), value: configuration.isPressed)
+            .opacity(isEnabled ? 1 : 0.4)
+            .modifier(WaveTouch(down: configuration.isPressed, scale: 0.974))
             .contentShape(Capsule())
     }
 }
@@ -119,8 +118,7 @@ struct SecondaryButtonStyle: ButtonStyle {
             .background(configuration.isPressed ? Theme.surfaceSunken : Theme.surface, in: Capsule())
             .overlay(Capsule().strokeBorder(Theme.separator, lineWidth: Line.border))
             .opacity(isEnabled ? 1 : 0.4)
-            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.97 : 1)
-            .animation(.easeOut(duration: 0.15), value: configuration.isPressed)
+            .modifier(WaveTouch(down: configuration.isPressed, scale: 0.974))
             .contentShape(Capsule())
     }
 }
@@ -130,9 +128,7 @@ struct ChromePressStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .opacity(configuration.isPressed ? 0.6 : 1)
-            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.96 : 1)
-            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
+            .modifier(WaveTouch(down: configuration.isPressed))
     }
 }
 

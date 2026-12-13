@@ -1040,14 +1040,13 @@ struct CanvasView: UIViewRepresentable {
         func updateFit() {
             guard let scroll, let container else { return }
             let bounds = scroll.bounds.size
-            guard bounds.width > 0, bounds.height > 0, bounds != lastBounds || fit != lastFit else { return }
+            guard bounds != lastBounds || fit != lastFit,
+                  let scale = CanvasFit.scale(bounds: bounds, top: fit.top, left: fit.left, bottom: fit.bottom, right: fit.right, content: container.bounds.size, document: document)
+            else { return }
             let wasAtFit = !fitted || abs(scroll.zoomScale - scroll.minimumZoomScale) < 0.001
             let anchor = document && fitted ? scroll.convert(CGPoint(x: 0, y: scroll.bounds.minY + lastFit.top), to: container).y : nil
             lastBounds = bounds
             lastFit = fit
-            let content = container.bounds.size
-            let area = CGSize(width: bounds.width - fit.left - fit.right, height: bounds.height - fit.top - fit.bottom)
-            let scale = document ? area.width / content.width : min(area.width / content.width, area.height / content.height)
             scroll.minimumZoomScale = scale
             scroll.maximumZoomScale = scale * 4
             if wasAtFit { scroll.zoomScale = scale }

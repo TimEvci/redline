@@ -58,17 +58,18 @@ struct T3ReviewDraft: Equatable, Sendable {
     let capture: T3Capture?
     let targets: [T3Target]
     let move: (source: String, destination: String)?
+    var source: String? = nil
 
     var wantsMapping: Bool { capture != nil || !targets.isEmpty || move != nil }
 
     func imageOnly() -> T3ReviewDraft {
         T3ReviewDraft(nonce: nonce, image: image, imageWidth: imageWidth, imageHeight: imageHeight,
-                      transcript: transcript, capture: nil, targets: [], move: nil)
+                      transcript: transcript, capture: nil, targets: [], move: nil, source: source)
     }
 
     static func == (a: T3ReviewDraft, b: T3ReviewDraft) -> Bool {
         a.nonce == b.nonce && a.image == b.image && a.transcript == b.transcript && a.capture == b.capture
-            && a.targets == b.targets && a.move?.source == b.move?.source && a.move?.destination == b.move?.destination
+            && a.targets == b.targets && a.move?.source == b.move?.source && a.move?.destination == b.move?.destination && a.source == b.source
     }
 }
 
@@ -105,6 +106,9 @@ enum T3Mapping: Equatable, Sendable {
 enum T3ReviewMessage {
     static func compose(_ draft: T3ReviewDraft, mapping: T3Mapping) -> String? {
         var lines = ["Redline review \(draft.nonce)", "", "The attached image is the marked-up review."]
+        if let source = draft.source {
+            lines += ["", "It marks up \"\(source)\" from this thread. If you make a revised image, show it in your reply as an image."]
+        }
         if !draft.transcript.isEmpty {
             lines += ["", "Transcript:"] + draft.transcript.map { "- \($0)" }
         }
@@ -156,7 +160,7 @@ enum T3ReviewError: Error, Equatable, Sendable {
 }
 
 struct T3Reviewer: Sendable {
-    let api: T3Api
+    let api: any T3Backend
 
     func latestCapture(threadId: String) async throws -> T3Capture? {
         let items = try await api.recentItems(threadId: threadId).filter { $0.type == "assistant_message" }

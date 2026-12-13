@@ -3,6 +3,7 @@ import Foundation
 
 struct Call: Sendable {
     let path: String
+    let query: String?
     let method: String
     let tool: String?
     let arguments: T3Json
@@ -73,7 +74,7 @@ final class ScriptedProtocol: URLProtocol, @unchecked Sendable {
         let rpc = (try? JSONDecoder().decode(T3Json.self, from: body)) ?? .null
         let method = rpc["method"]?.string ?? ""
         let params = rpc["params"] ?? .null
-        let call = Call(path: url.path, method: method, tool: method == "tools/call" ? params["name"]?.string : nil,
+        let call = Call(path: url.path, query: url.query, method: method, tool: method == "tools/call" ? params["name"]?.string : nil,
                         arguments: params["arguments"] ?? .null, body: body, contentType: request.value(forHTTPHeaderField: "Content-Type"),
                         contentLength: request.value(forHTTPHeaderField: "Content-Length"))
         let id = rpc["id"] ?? .null

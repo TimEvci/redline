@@ -1,6 +1,9 @@
 import SwiftUI
 
 struct WaveLibrarySidebar: View {
+    let top: CGFloat
+    @Namespace private var selection
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let selected: WaveLibrarySection
     let select: (WaveLibrarySection) -> Void
     let settings: () -> Void
@@ -29,7 +32,7 @@ struct WaveLibrarySidebar: View {
                         .buttonStyle(ChromePressStyle())
                         .accessibilityLabel("Hide sidebar")
                     }
-                    .padding(.leading, 34)
+                    .padding(.leading, 38)
                     .padding(.trailing, 25)
                     ScrollView {
                         VStack(alignment: .leading, spacing: 6) {
@@ -38,9 +41,10 @@ struct WaveLibrarySidebar: View {
                             }
                         }
                         .padding(.horizontal, 22)
+                        .animation(reduceMotion ? nil : .snappy(duration: 0.26), value: selected)
                     }
                     .scrollBounceBehavior(.basedOnSize)
-                    .padding(.top, 45)
+                    .padding(.top, 32)
                     row(active: false, action: settings) {
                         Image(systemName: "gearshape").frame(width: 24)
                         Text("Settings")
@@ -48,7 +52,7 @@ struct WaveLibrarySidebar: View {
                     }
                     .padding(.horizontal, 22)
                 }
-                .padding(.top, 58)
+                .padding(.top, top)
                 .padding(.bottom, 52)
             }
         }
@@ -62,7 +66,12 @@ struct WaveLibrarySidebar: View {
                 .lineLimit(1)
                 .padding(.horizontal, 16)
                 .frame(minHeight: 54)
-                .background(active ? Theme.separator.opacity(0.75) : Color.clear, in: RoundedRectangle.smooth(16))
+                .background {
+                    if active {
+                        RoundedRectangle.smooth(16).fill(Theme.separator.opacity(0.75))
+                            .matchedGeometryEffect(id: "selection", in: selection)
+                    }
+                }
                 .contentShape(Rectangle())
         }
         .buttonStyle(ChromePressStyle())
@@ -79,18 +88,24 @@ struct WaveLibrarySidebar: View {
 }
 
 struct WaveLibraryTabBar: View {
+    @Namespace private var selection
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let selected: WaveLibrarySection
     let select: (WaveLibrarySection) -> Void
 
     var body: some View {
-        HStack(spacing: 28) {
+        HStack(spacing: 16) {
             ForEach(WaveLibrarySection.allCases, id: \.self) { item in
                 Button { select(item) } label: {
                     Image(systemName: item.symbol)
                         .font(.system(size: 20, weight: .medium))
                         .foregroundStyle(item == selected ? WaveInk.background : WaveInk.secondary)
                         .frame(width: 50, height: 50)
-                        .background(item == selected ? WaveInk.text : Color.clear, in: Circle())
+                        .background {
+                            if item == selected {
+                                Circle().fill(WaveInk.text).matchedGeometryEffect(id: "selection", in: selection)
+                            }
+                        }
                         .contentShape(Circle())
                 }
                 .buttonStyle(ChromePressStyle())
@@ -98,10 +113,11 @@ struct WaveLibraryTabBar: View {
                 .accessibilityAddTraits(item == selected ? .isSelected : [])
             }
         }
-        .padding(.horizontal, 26)
+        .padding(.horizontal, 10)
         .frame(height: 66)
         .background(Theme.surface, in: Capsule())
         .hairlineBorder(Capsule())
+        .animation(reduceMotion ? nil : .snappy(duration: 0.26), value: selected)
     }
 }
 

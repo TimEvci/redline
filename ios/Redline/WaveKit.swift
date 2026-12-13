@@ -72,6 +72,7 @@ struct WaveSignal: View {
 }
 
 struct WaveRecordButton: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let active: Bool
     let action: () -> Void
 
@@ -92,6 +93,7 @@ struct WaveRecordButton: View {
             .contentShape(Capsule())
         }
         .buttonStyle(WavePress())
+        .animation(reduceMotion ? nil : .snappy(duration: 0.22), value: active)
         .accessibilityLabel(active ? "Stop recording" : "Record")
     }
 }
@@ -159,9 +161,32 @@ private struct WavePress: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .brightness(configuration.isPressed ? -0.13 : 0)
             .opacity(enabled ? 1 : 0.46)
-            .offset(y: configuration.isPressed && !reduceMotion ? 1.5 : 0)
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.11), value: configuration.isPressed)
+            .modifier(WaveTouch(down: configuration.isPressed, scale: 0.968))
+    }
+}
+
+struct WaveTouch: ViewModifier {
+    let down: Bool
+    var scale: CGFloat = 0.94
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.isEnabled) private var enabled
+    @State private var pressed = false
+    @State private var start = ContinuousClock.now
+
+    func body(content: Content) -> some View {
+        content
+            .brightness(pressed ? -0.12 : 0)
+            .scaleEffect(pressed && !reduceMotion ? scale : 1)
+            .animation(reduceMotion ? nil : pressed ? .easeOut(duration: 0.065) : .spring(response: 0.29, dampingFraction: 0.73), value: pressed)
+            .task(id: down && enabled) {
+                if down && enabled {
+                    start = .now
+                    pressed = true
+                } else if pressed {
+                    try? await Task.sleep(until: start + .milliseconds(85), clock: .continuous)
+                    if !Task.isCancelled { pressed = false }
+                }
+            }
     }
 }

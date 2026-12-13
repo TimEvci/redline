@@ -62,6 +62,26 @@ enum T3Error: Error, Equatable, Sendable {
     case tool(code: String, message: String)
     case protocolViolation(String)
     case uploadRejected(Int, String)
+    case unavailable(String)
+}
+
+protocol T3Backend: Sendable {
+    func projects() async throws -> [T3Project]
+    func allThreads(settled: Bool, max: Int) async throws -> [T3Thread]
+    func threads(projectId: String) async throws -> [T3Thread]
+    func upload(_ image: T3Image) async throws -> String
+    func send(threadId: String, message: String, attachmentId: String, image: T3Image) async throws -> T3Sent
+    func wait(threadId: String, runId: String, rounds: Int) async throws -> T3Wait
+    func recentItems(threadId: String, pages: Int) async throws -> [T3Item]
+    func fullText(threadId: String, item: T3Item) async throws -> String
+    func reply(threadId: String, runId: String) async throws -> String?
+    func findSent(threadId: String, nonce: String) async throws -> T3Item?
+}
+
+extension T3Backend {
+    func allThreads(settled: Bool = false) async throws -> [T3Thread] { try await allThreads(settled: settled, max: 600) }
+    func wait(threadId: String, runId: String) async throws -> T3Wait { try await wait(threadId: threadId, runId: runId, rounds: 40) }
+    func recentItems(threadId: String) async throws -> [T3Item] { try await recentItems(threadId: threadId, pages: 4) }
 }
 
 final class T3McpClient: @unchecked Sendable {
@@ -239,7 +259,7 @@ struct T3Project: Decodable, Equatable, Sendable {
     let title: String
 }
 
-struct T3Thread: Decodable, Equatable, Sendable {
+struct T3Thread: Decodable, Equatable, Sendable, Identifiable {
     let threadId: String
     let projectId: String
     let title: String
@@ -247,8 +267,18 @@ struct T3Thread: Decodable, Equatable, Sendable {
     let model: String
     let link: String?
     let waitingForInput: Bool?
+    let updatedAt: String?
+    let settled: Bool?
+    let pinned: Bool?
 
+    var id: String { threadId }
     var blocked: Bool { waitingForInput == true || status == "waiting" }
+}
+
+struct T3ThreadPage: Decodable, Equatable, Sendable {
+    let threads: [T3Thread]
+    let nextCursor: Int?
+    let total: Int
 }
 
 struct T3Upload: Decodable, Equatable, Sendable {
@@ -297,7 +327,7 @@ struct T3Image: Equatable, Sendable {
     let bytes: Data
 }
 
-final class T3Api: @unchecked Sendable {
+final class T3Api: T3Backend, @unchecked Sendable {
     static let terminal: Set<String> = ["completed", "interrupted", "failed", "cancelled", "rolled_back", "idle"]
     static let needsInput = "waiting"
 
@@ -320,6 +350,25 @@ final class T3Api: @unchecked Sendable {
             let next = try page.field("nextCursor")
             cursor = next == .null ? nil : try next.decode(Int.self)
         } while cursor != nil
+        return all
+    }
+
+    func threadPage(titleContains: String? = nil, settled: Bool = false, cursor: Int? = nil, limit: Int = 100) async throws -> T3ThreadPage {
+        var args: [String: T3Json] = ["allProjects": .bool(true), "settled": .bool(settled), "limit": .number(Double(limit))]
+        if let cursor { args["cursor"] = .number(Double(cursor)) }
+        if let titleContains, !titleContains.isEmpty { args["titleContains"] = .string(String(titleContains.prefix(256))) }
+        return try await mcp.callTool("t3_thread_list", args).decode(T3ThreadPage.self)
+    }
+
+    func allThreads(settled: Bool = false, max: Int = 600) async throws -> [T3Thread] {
+        var all: [T3Thread] = []
+        var cursor: Int?
+        repeat {
+            let page = try await threadPage(settled: settled, cursor: cursor)
+            all += page.threads
+            guard let next = page.nextCursor, next != cursor, all.count < max, !page.threads.isEmpty else { break }
+            cursor = next
+        } while true
         return all
     }
 

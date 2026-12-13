@@ -4,11 +4,14 @@ struct ReviewHeader: View {
     let item: Item
     let link: URL?
     let showMeta: Bool
+    var showOrigin = true
 
     @State private var showDetail = false
 
+    private var origin: String? { showOrigin ? item.originLabel : nil }
+
     private var doneTail: String? {
-        let parts = [item.displayDate?.relativeLabel, item.originLabel].compactMap { $0 }
+        let parts = [item.displayDate?.relativeLabel, origin].compactMap { $0 }
         return parts.isEmpty ? nil : parts.joined(separator: " \u{00B7} ")
     }
 
@@ -33,7 +36,7 @@ struct ReviewHeader: View {
             .foregroundStyle(WaveInk.secondary)
             .lineLimit(1)
             .fixedSize()
-        } else if let origin = item.originLabel {
+        } else if let origin {
             Text(origin)
                 .padFont(.meta)
                 .foregroundStyle(WaveInk.secondary)
@@ -43,7 +46,7 @@ struct ReviewHeader: View {
     }
 
     private var hasLandscapeMeta: Bool {
-        showMeta && (item.isDone || item.originLabel != nil)
+        showMeta && (item.isDone || origin != nil)
     }
 
     var body: some View {

@@ -16,15 +16,18 @@ Tap Record or double-tap a supported Apple Pencil. The iPad transcribes speech o
 
 ## Connect T3 Code
 
-- In T3 Code, open Settings › Sharing & access and copy the MCP URL. Paste it in Redline Settings and sign in.
-- Sign-in uses OAuth with PKCE in the browser. The token stays in the iPad keychain until you sign out.
-- This MCP sign-in is the only connection in this build. It lists projects and threads, reads thread text, uploads your marked image and sends to a thread. It does not open images or files that are attached to a thread.
+The welcome page runs locally. Draw anywhere to pause the example. Before hides your ink. My marks brings it back. Restart clears practice ink and words. On supported hardware, double-tap the Pencil to start or stop voice input and squeeze Pencil Pro to switch between drawing and panning.
 
-## Device pairing (in development)
+**Connect T3 Code** opens the Environments screen in T3 Mobile. Redline cannot inherit another app’s sign-in. Return with a direct HTTPS pairing link from your host. If T3 Mobile is unavailable, the same field opens in Redline. A Tailscale HTTPS address works when the iPad can reach it. No project, agent skill or camera is required.
 
-Device pairing is not in this build. It is a separate app change that is still in development. This repo holds no proof yet that it reads attachments from a live T3 Code.
+A direct link requests `orchestration:read` and `orchestration:operate`. This lets Redline read threads and images, send messages and start or stop tasks. This device grant has no Supervised ceiling. Redline rejects extra permissions, including file access. An old read-only image grant stays read-only.
 
-- It is a second, separate grant, next to the MCP sign-in. You create a pairing link in T3 Code and paste it in Redline.
+**Enter MCP manually** accepts the same link or a T3 Code URL ending in `/mcp`. An MCP URL starts browser sign-in with PKCE. Choose Supervised to enable sending. Redline stores the token in the iPad keychain. A physical iPad needs HTTPS. Localhost on an iPad refers to the iPad itself.
+
+## Device pairing
+
+When using MCP, add image access separately in Settings → Image access. Paste a pairing link from the same host.
+
 - By default it asks only for `orchestration:read`, to read thread attachments such as images and attached Markdown.
 - Reading linked `.md` files is a separate opt-in. It asks for `filesystem:read` too, which lets the iPad read any file in your projects, not only the files a thread links. It is off by default.
 

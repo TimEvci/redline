@@ -289,14 +289,44 @@ enum WaveInk {
     static let selection = Color(red: 1, green: 0.888, blue: 0.85)
     static let moved = Color(red: 0.84, green: 0.92, blue: 0.86)
 
-    static func font(_ size: CGFloat, _ weight: Font.Weight = .semibold) -> Font {
-        let value: CGFloat = switch weight {
+    private static func axis(_ weight: Font.Weight) -> CGFloat {
+        switch weight {
         case .bold: 725
         case .heavy, .black: 810
         case .regular: 440
         case .medium: 535
         default: 635
         }
-        return Font(PadFont.ui(.body, weight: value, points: size))
+    }
+
+    static func font(_ size: CGFloat, _ weight: Font.Weight = .semibold) -> Font {
+        Font(PadFont.ui(.body, weight: axis(weight), points: size))
+    }
+
+    static func font(_ size: CGFloat, _ weight: Font.Weight, italic: Bool) -> Font {
+        guard italic else { return font(size, weight) }
+        let upright = PadFont.ui(.body, weight: axis(weight), points: size)
+        let slant = upright.fontDescriptor.withMatrix(CGAffineTransform(a: 1, b: 0, c: 0.2, d: 1, tx: 0, ty: 0))
+        return Font(UIFont(descriptor: slant, size: upright.pointSize))
     }
 }
+
+#if DEBUG
+enum FixtureInk {
+    private static func rgb(_ value: UInt32) -> UIColor {
+        UIColor(red: CGFloat((value >> 16) & 0xFF) / 255, green: CGFloat((value >> 8) & 0xFF) / 255, blue: CGFloat(value & 0xFF) / 255, alpha: 1)
+    }
+
+    static let skyTop = rgb(0xE6E2CC)
+    static let skyLow = rgb(0xF4E0B4)
+    static let sun = rgb(0xEBA456)
+    static let haze = rgb(0x95A68A)
+    static let sage = rgb(0x5A7B66)
+    static let pine = rgb(0x335C4A)
+    static let forest = rgb(0x163F33)
+    static let paper = rgb(0xF8F4E9)
+    static let rule = rgb(0xE3DDCE)
+    static let badge = rgb(0xE2E8DA)
+    static let ink = rgb(0x1B3D31)
+}
+#endif

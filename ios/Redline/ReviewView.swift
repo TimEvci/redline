@@ -11,12 +11,17 @@ struct ReviewView: View {
         var guided = false
         var image: UIImage? = nil
         var t3: T3SendModel? = nil
+        var recovery: ReviewRecovery? = nil
     }
 
     let item: Item
     let demo: Demo
 
     @Environment(AppModel.self) private var app
+    @State private var saveTask: Task<Void, Never>?
+    @State private var saveFailed = false
+    @State private var closing = false
+    @State private var typeInstead = false
     @State private var canvas = CanvasModel()
     @State private var steps: StepsModel
     @State private var image: UIImage?
@@ -35,6 +40,7 @@ struct ReviewView: View {
     @AppStorage(PencilTapAction.key) private var pencilAction = PencilTapAction.record
     @State private var pencilAnnounce = false
     @State private var stepsStale = false
+    @Namespace private var toolSelection
     @State private var previewing = false
     @State private var original = false
     @State private var collapsed = false
@@ -47,8 +53,7 @@ struct ReviewView: View {
     @State private var listenStart: Date?
     @State private var dropped: Set<SpokenSegment> = []
     @State private var droppingFrom: Date?
-    @State private var phraseAnchor: CGRect?
-    @State private var waveFrame: CGRect = .null
+    @State private var routeMemory = WaveRouteMemory()
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var colorScheme
@@ -90,13 +95,14 @@ struct ReviewView: View {
                 connectorLayer(m)
             }
             .coordinateSpace(.named(WaveSpace.name))
+            .onWaveAnchors { [routeMemory] in routeMemory.anchors = $0 }
             .frame(width: full.width, height: full.height, alignment: .topLeading)
             .ignoresSafeArea()
         }
         .animation(.easeOut(duration: 0.2), value: canvas.zoom.isOffFit)
     }
 
-    private var observed: some View {
+    private var editingCanvas: some View {
         layout
             .onChange(of: voice.spoken) { refreshSteps() }
             .onChange(of: canvas.revision) {
@@ -108,7 +114,15 @@ struct ReviewView: View {
                 }
             }
             .onChange(of: elements) { syncMarks() }
+            .onChange(of: demo.t3?.delivery.phase) { _ = saveReview() }
             .onChange(of: steps.revision) {
+                saveTask?.cancel()
+                if demo.image != nil && !closing {
+                    saveTask = Task {
+                        try? await Task.sleep(for: .milliseconds(350))
+                        if !Task.isCancelled { saveReview() }
+                    }
+                }
                 syncMarks()
                 if steps.steps.isEmpty { leavePreview() }
             }
@@ -129,6 +143,10 @@ struct ReviewView: View {
                     refreshAfterStroke()
                 }
             }
+    }
+
+    private var observed: some View {
+        editingCanvas
             .onChange(of: voice.phase) { old, new in
                 announcePencil(from: old, to: new)
                 canvas.ownsPencilTap = pencilAction == .record && new != .unavailable
@@ -137,10 +155,11 @@ struct ReviewView: View {
                 if phase == .idle, resayingID != nil, !resayFinishing { resayingID = nil }
             }
             .onChange(of: scenePhase) { _, phase in
-                guard phase != .active else { return }
-                Task {
-                    await voice.stop()
-                    await resay.stop()
+                if phase == .active {
+                    typeInstead = false
+                } else if phase == .inactive {
+                    saveReview()
+                    Task { _ = await finishInput() }
                 }
             }
             .onChange(of: pencilAction) { _, action in
@@ -157,10 +176,10 @@ struct ReviewView: View {
                 toastTask?.cancel()
                 penSuppressTask?.cancel()
                 armTask?.cancel()
-                Task {
-                    voice.discard()
-                    resay.discard()
-                }
+                saveTask?.cancel()
+                guard closing || demo.image == nil else { return }
+                voice.discard()
+                resay.discard()
             }
     }
 
@@ -169,11 +188,14 @@ struct ReviewView: View {
             .preferredColorScheme(.dark)
             .toolbar(.hidden, for: .navigationBar)
             .navigationBarBackButtonHidden(true)
+            .alert("Couldn’t save this review", isPresented: $saveFailed) {
+                Button("Retry") { saveReview() }
+                Button("Keep editing", role: .cancel) {}
+            } message: { Text("Check the space on your iPad. Your review is still open.") }
             .alert(
                 "Couldn\u{2019}t send",
                 isPresented: Binding(get: { sendError != nil }, set: { if !$0 { sendError = nil } })
             ) {
-                Button("Try again") { Task { await send() } }
                 Button("Keep editing", role: .cancel) {}
             } message: {
                 Text(sendError ?? "")
@@ -186,6 +208,7 @@ struct ReviewView: View {
                 ),
                 presenting: voiceAlert
             ) { alert in
+                Button("Type instead") { typeInstead = true }
                 if case .permission = alert {
                     Button("Open Settings") {
                         if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
@@ -217,13 +240,14 @@ struct ReviewView: View {
                 canvas.ownsPencilTap = pencilAction == .record && voice.phase != .unavailable
                 canvas.onPencilTap = { pencilTap() }
                 canvas.onPencilSqueeze = { pencilSqueeze() }
+                guard image == nil else { return }
                 await loadImage()
                 #if DEBUG
                 debugVoice()
                 debugPencilTap()
                 debugPencilSqueeze()
                 debugScrollMode()
-                await autoSend()
+                if demo.recovery == nil { await autoSend() }
                 #endif
             }
     }
@@ -234,11 +258,13 @@ struct ReviewView: View {
         return HStack(spacing: 12) {
             HStack(spacing: Space.s12) {
                 backButton
-                ReviewHeader(item: item, link: headerLink, showMeta: m.landscape)
+                ReviewHeader(item: item, link: headerLink, showMeta: m.landscape, showOrigin: m.slimDock || item.agent != nil)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             if !item.isDone && !previewing {
                 tools(m)
+                    .animation(reduceMotion ? nil : .snappy(duration: 0.24), value: canvas.activeTool)
+                    .animation(reduceMotion ? nil : .snappy(duration: 0.24), value: canvas.inputMode)
                     .fixedSize()
                     .padding(.horizontal, 5)
                     .frame(height: 54)
@@ -274,7 +300,7 @@ struct ReviewView: View {
     }
 
     private var backButton: some View {
-        Button { demo.close() } label: {
+        Button { closeReview() } label: {
             Image(systemName: "chevron.left")
                 .font(.system(size: 16, weight: .semibold))
                 .foregroundStyle(WaveInk.text)
@@ -372,7 +398,7 @@ struct ReviewView: View {
                 .disabled(!enabled)
             }
             if m.size.width >= 780 {
-                if voice.phase != .unavailable {
+                if voice.phase != .unavailable && !typeInstead {
                     Divider().frame(height: 24).padding(.horizontal, 7)
                     Button(action: tapPill) {
                         RoundedRectangle(cornerRadius: voiceActive ? 4 : 16)
@@ -388,6 +414,12 @@ struct ReviewView: View {
                 }
             } else {
                 Menu {
+                    if voice.phase != .unavailable {
+                        Button(voiceActive ? "Stop recording" : "Record voice note", systemImage: "waveform") {
+                            typeInstead = false
+                            tapPill()
+                        }
+                    }
                     Button { redo() } label: {
                         Label { Text("Redo") } icon: { Image.icon("arrow.uturn.forward") }
                     }
@@ -400,13 +432,13 @@ struct ReviewView: View {
                 }
                 .buttonStyle(ChromePressStyle())
                 .accessibilityLabel("Undo")
-                .disabled((!canvas.canUndo && !canvas.canRedo) || sending)
+                .disabled(sending || (!canvas.canUndo && !canvas.canRedo && voice.phase == .unavailable))
             }
         }
     }
 
     private var canScrollWithPencil: Bool {
-        item.isDocument && UIDevice.current.userInterfaceIdiom == .pad
+        UIDevice.current.userInterfaceIdiom == .pad
     }
 
     private func togglePencilScroll() {
@@ -419,7 +451,15 @@ struct ReviewView: View {
             .font(.system(size: 18, weight: .medium))
             .foregroundStyle(active ? WaveInk.background : (tint ?? WaveInk.text))
             .frame(width: 40, height: 40)
-            .background(active ? WaveInk.text : .clear, in: Circle())
+            .background {
+                if active {
+                    if reduceMotion || symbol == "sidebar.right" {
+                        Circle().fill(WaveInk.text)
+                    } else {
+                        Circle().fill(WaveInk.text).matchedGeometryEffect(id: "tool", in: toolSelection)
+                    }
+                }
+            }
             .frame(width: 44, height: 44)
             .contentShape(Rectangle())
             .animation(.easeOut(duration: 0.15), value: active)
@@ -616,8 +656,7 @@ struct ReviewView: View {
                 lines: step.words.isEmpty ? ["Marked area"] : step.words
             )
         }
-        let note = item.note.trimmingCharacters(in: .whitespacesAndNewlines)
-        return .init(caption: item.title, lines: [], placeholder: note.isEmpty ? "Circle what to change, then say why." : note)
+        return .init(caption: "", lines: [], placeholder: T3ReviewCopy.idleHint(note: item.note, fromThread: item.project == T3ReviewCopy.threadOrigin))
     }
 
     private var inspectorSummary: [WaveReviewInspector.Summary] {
@@ -646,7 +685,7 @@ struct ReviewView: View {
                 select(move.source.id)
             },
             meter: voiceActive ? activeVoice.meter : nil,
-            voiceAvailable: voice.phase != .unavailable,
+            voiceAvailable: voiceActive || (voice.phase != .unavailable && !typeInstead),
             enabled: image != nil && !sending && !item.isDone,
             hasTarget: focusStep?.kind == .mark,
             canUndo: canvas.canUndo && !sending && !item.isDone,
@@ -668,9 +707,13 @@ struct ReviewView: View {
             edit: { leavePreview() },
             send: { sendFromPreview() },
             undo: { undo() },
-            onAnchor: { rect in if phraseAnchor != rect { phraseAnchor = rect } },
-            onWave: { rect in if waveFrame != rect { waveFrame = rect } },
+            onWave: { rect in if routeMemory.wave != rect { routeMemory.wave = rect } },
             t3: demo.t3,
+            addWords: { words in
+                let now = Date()
+                voice.inject([SpokenSegment(text: words, start: now, end: now)])
+                refreshSteps()
+            },
             sendT3: { sendFromPreview(toT3: true) }
         )
         .animation(reduceMotion ? .easeOut(duration: 0.15) : .snappy(duration: 0.25), value: inspectorMode)
@@ -708,32 +751,50 @@ struct ReviewView: View {
     }
 
     private func connectorPoints(_ m: PadMetrics) -> [CGPoint]? {
+        routeMemory.hold(connectorSample(m), active: voiceActive)
+    }
+
+    private func connectorSample(_ m: PadMetrics) -> WaveRouteMemory.Sample {
         let phrase = inspectorPhrase
         guard !m.slimDock, !previewing, phrase.live || !phrase.lines.isEmpty,
               image != nil, !canvas.isDrawing,
-              let anchor = phraseAnchor, let step = focusStep, step.kind == .mark,
-              let edge = canvas.markEdges[step.id]
-        else { return nil }
+              let step = focusStep, step.kind == .mark,
+              let edge = canvas.markEdges[step.id],
+              voiceActive || move.map({ $0.source.id == step.id || $0.destination.id == step.id }) ?? true
+        else { return .init() }
         let page = m.canvasRect
         let x = page.minX + edge.x + 5
         let y = edge.y
-        guard page.insetBy(dx: 4, dy: 8).contains(CGPoint(x: x, y: y)) else { return nil }
+        guard page.insetBy(dx: 4, dy: 8).contains(CGPoint(x: x, y: y)) else { return .init() }
         let target = CGPoint(x: x, y: y)
-        let bounds = CGRect(origin: .zero, size: m.size).insetBy(dx: 2, dy: 2)
+        let owner = WaveRouteMemory.Owner(mark: step.id, caption: phrase.caption, lines: phrase.lines)
+        var sample = WaveRouteMemory.Sample(
+            owner: owner,
+            target: target,
+            avoid: [routeMemory.wave],
+            bounds: CGRect(origin: .zero, size: m.size).insetBy(dx: 2, dy: 2),
+            layout: page
+        )
+        guard let anchor = routeMemory.anchors.rect(for: owner) else {
+            sample.anchorMissing = true
+            return sample
+        }
         if m.sideInspector {
-            return WaveRoute.side(
+            sample.route = WaveRoute.side(
                 target: target, gutter: page.maxX + 5,
                 phrase: CGPoint(x: anchor.minX, y: anchor.midY),
-                avoiding: [waveFrame],
-                bounds: bounds
+                avoiding: sample.avoid,
+                bounds: sample.bounds
+            )
+        } else {
+            sample.route = WaveRoute.panel(
+                target: target,
+                phrase: CGPoint(x: anchor.maxX, y: anchor.midY),
+                avoiding: sample.avoid,
+                bounds: sample.bounds
             )
         }
-        return WaveRoute.panel(
-            target: target,
-            phrase: CGPoint(x: anchor.maxX, y: anchor.midY),
-            avoiding: [waveFrame],
-            bounds: bounds
-        )
+        return sample
     }
 
     private func cancelTake() async {
@@ -851,8 +912,9 @@ struct ReviewView: View {
 
     private func pencilSqueeze() {
         guard !item.isDone, image != nil, !sending, !previewing else { return }
-        if canvas.toolsVisible && !canvas.ownsPencilTap { return }
-        canvas.runPreferredSqueezeAction()
+        guard canScrollWithPencil else { return }
+        togglePencilScroll()
+        UIAccessibility.post(notification: .announcement, argument: canvas.inputMode == .draw ? "Draw with Pencil" : "Scroll with Pencil")
     }
 
     private func pencilTap() {
@@ -971,6 +1033,56 @@ struct ReviewView: View {
     private func show(_ loaded: UIImage) {
         image = loaded
         steps.configure(pixelWidth: loaded.size.width)
+        if let saved = demo.recovery {
+            steps.restore(saved.record, drawing: saved.drawing)
+            voice.inject(steps.spokenSegments)
+            canvas.canvas.drawing = saved.drawing
+            canvas.refresh()
+            syncMarks()
+        }
+    }
+
+    private func closeReview() {
+        guard !closing, !sending else { return }
+        guard demo.image != nil else { demo.close(); return }
+        closing = true
+        saveTask?.cancel()
+        Task {
+            if await finishInput() { demo.close() } else { closing = false }
+        }
+    }
+
+    @discardableResult
+    private func finishInput() async -> Bool {
+        await voice.stop(haptic: false)
+        if let id = resayingID { await finishResay(id) }
+        refreshSteps()
+        return saveReview()
+    }
+
+    @discardableResult
+    private func saveReview(pending: Bool = false) -> Bool {
+        guard let image = demo.image, let model = demo.t3, let id = UUID(uuidString: item.id),
+              !steps.steps.isEmpty else { return true }
+        if app.library.entries.contains(where: { $0.id == id && $0.status == .sent }) { return true }
+        let status: SavedReview.Status
+        switch model.delivery.phase {
+        case .uploading, .delivering, .uncertain: status = .checking
+        case .idle, .failed: status = pending ? .checking : .draft
+        default: status = .sent
+        }
+        do {
+            let entry = SavedReview(id: id, title: item.title, modified: Date(), destination: model.destination,
+                environment: app.t3.environmentId ?? demo.recovery?.entry.environment, thread: model.threadId,
+                source: model.source, nonce: model.delivery.nonce, status: status,
+                words: steps.steps.flatMap(\.words), ink: canvas.canvas.drawing.dataRepresentation(),
+                record: try JSONEncoder().encode(steps.record()))
+            try app.library.save(entry, image: image)
+            return true
+        } catch {
+            saveFailed = true
+            return false
+        }
     }
 
     private func send(destination: T3SendModel? = nil) async {
@@ -1009,6 +1121,7 @@ struct ReviewView: View {
             #endif
             if let destination {
                 Haptics.selection()
+                guard saveReview(pending: true) else { return }
                 await destination.sendPrepared(body)
             } else {
                 Haptics.success()
@@ -1101,7 +1214,14 @@ struct ReviewView: View {
             say("Then check the spacing on mobile", at: last.addingTimeInterval(5)),
             say("and keep the footer as it is", at: last.addingTimeInterval(8.5)),
         ]) }
-        if app.debugWaves {
+        if app.debugWaves, T3DebugLoop.enabled {
+            voice.inject([say("Move this above that", at: first.addingTimeInterval(1.5), for: 3)])
+            let marks = T3DebugLoop.marks(in: size)
+            canvas.canvas.drawing = PKDrawing(strokes: [
+                ellipse(center: CGPoint(x: marks.circle.midX, y: marks.circle.midY), rx: marks.circle.width / 2, ry: marks.circle.height / 2, at: first),
+                line(marks.under.0, marks.under.1, at: now),
+            ])
+        } else if app.debugWaves {
             voice.inject([say("Move this above that", at: first.addingTimeInterval(1.5), for: 3)])
             canvas.canvas.drawing = PKDrawing(strokes: [
                 ellipse(center: CGPoint(x: size.width * 0.74, y: size.height * 0.584), rx: size.width * 0.207, ry: size.height * 0.034, at: first),
@@ -1113,6 +1233,14 @@ struct ReviewView: View {
             canvas.canvas.drawing = PKDrawing(strokes: stress.strokes)
         } else if app.debugVoiceOnly {
             canvas.canvas.drawing = PKDrawing()
+        } else if T3DebugLoop.enabled {
+            let marks = T3DebugLoop.separateMarks(in: size)
+            let x = marks.cross
+            canvas.canvas.drawing = PKDrawing(strokes: [
+                ellipse(center: CGPoint(x: marks.circle.midX, y: marks.circle.midY), rx: marks.circle.width / 2, ry: marks.circle.height / 2, at: first),
+                line(CGPoint(x: x.minX, y: x.minY), CGPoint(x: x.maxX, y: x.maxY), at: now),
+                line(CGPoint(x: x.maxX, y: x.minY), CGPoint(x: x.minX, y: x.maxY), at: now.addingTimeInterval(1)),
+            ])
         } else {
             canvas.canvas.drawing = PKDrawing(strokes: [
                 ellipse(center: CGPoint(x: size.width * 0.27, y: size.height * 0.4), rx: size.width * 0.22, ry: size.height * 0.11, at: first),

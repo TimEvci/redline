@@ -1,0 +1,4 @@
+interface:
+  display_name: "Redline iPad setup"
+  short_description: "Connect Redline on iPad to the current T3 Code host"
+  default_prompt: "Use $redline to set up my iPad for T3 Code reviews."

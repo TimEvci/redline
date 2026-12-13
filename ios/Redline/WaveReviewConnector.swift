@@ -10,13 +10,20 @@ enum WaveRoute {
         for x in gutters {
             guard x >= bounds.minX, x <= bounds.maxX else { continue }
             let route = simplify([target, CGPoint(x: x, y: target.y), CGPoint(x: x, y: phrase.y), phrase])
-            let clear = zip(route, route.dropFirst()).allSatisfy { a, b in
-                let segment = CGRect(x: min(a.x, b.x) - 1, y: min(a.y, b.y) - 1, width: abs(a.x - b.x) + 2, height: abs(a.y - b.y) + 2)
-                return bounds.contains(a) && bounds.contains(b) && !blocked.contains { $0.intersects(segment) }
-            }
-            if clear { return route }
+            if clear(route, blocked: blocked, bounds: bounds) { return route }
         }
         return nil
+    }
+
+    static func isClear(_ route: [CGPoint], avoiding avoid: [CGRect], bounds: CGRect) -> Bool {
+        clear(route, blocked: avoid.filter { !$0.isNull && !$0.isEmpty }.map { $0.insetBy(dx: -8, dy: -8) }, bounds: bounds)
+    }
+
+    private static func clear(_ route: [CGPoint], blocked: [CGRect], bounds: CGRect) -> Bool {
+        zip(route, route.dropFirst()).allSatisfy { a, b in
+            let segment = CGRect(x: min(a.x, b.x) - 1, y: min(a.y, b.y) - 1, width: abs(a.x - b.x) + 2, height: abs(a.y - b.y) + 2)
+            return bounds.contains(a) && bounds.contains(b) && !blocked.contains { $0.intersects(segment) }
+        }
     }
 
     static func side(target: CGPoint, gutter: CGFloat? = nil, phrase: CGPoint, avoiding avoid: [CGRect], bounds: CGRect) -> [CGPoint]? {
@@ -82,6 +89,113 @@ enum WaveRoute {
         assert(low.map { !crosses($0, CGRect(x: 120, y: 560, width: 200, height: 44)) } == true, "The compact route runs down the trailing gutter past the wave")
     }
     #endif
+}
+
+@MainActor @Observable
+final class WaveRouteMemory {
+    struct Owner: Equatable, Sendable {
+        var mark: UUID
+        var caption: String
+        var lines: [String]
+    }
+
+    struct Sample {
+        var route: [CGPoint]?
+        var owner: Owner?
+        var target: CGPoint?
+        var anchorMissing = false
+        var avoid: [CGRect] = []
+        var bounds = CGRect.null
+        var layout = CGRect.null
+    }
+
+    // Why: SwiftUI leaves @State stale in a later pass unless the first pass also read it, so late reads need a reference.
+    var anchors: [WaveAnchor] = []
+    var wave = CGRect.null
+    private var lapses = 0
+    @ObservationIgnored private var last: (route: [CGPoint], owner: Owner, layout: CGRect)?
+    @ObservationIgnored private var gapStart: ContinuousClock.Instant?
+    @ObservationIgnored private var expiry: Task<Void, Never>?
+    private let grace: Duration
+
+    init(grace: Duration = .milliseconds(250)) {
+        self.grace = grace
+    }
+
+    var lapsed: Int { lapses }
+
+    func hold(_ sample: Sample, active: Bool, now: ContinuousClock.Instant = .now, tolerance: CGFloat = 3) -> [CGPoint]? {
+        _ = lapses
+        if let route = sample.route, let owner = sample.owner {
+            clear()
+            last = (route, owner, sample.layout)
+            return route
+        }
+        guard active, sample.anchorMissing, let last, last.owner == sample.owner, last.layout == sample.layout,
+              let target = sample.target, let start = last.route.first,
+              abs(start.x - target.x) <= tolerance, abs(start.y - target.y) <= tolerance,
+              WaveRoute.isClear(last.route, avoiding: sample.avoid, bounds: sample.bounds),
+              gapStart.map({ now - $0 < grace }) ?? true
+        else {
+            clear()
+            return nil
+        }
+        if gapStart == nil {
+            gapStart = now
+            expiry = Task { [weak self, grace] in
+                try? await Task.sleep(for: grace)
+                guard !Task.isCancelled, let self else { return }
+                clear()
+                lapses += 1
+            }
+        }
+        return last.route
+    }
+
+    func clear() {
+        expiry?.cancel()
+        expiry = nil
+        gapStart = nil
+        last = nil
+    }
+}
+
+struct WaveAnchor: Equatable, Sendable {
+    var owner: WaveRouteMemory.Owner
+    var rect: CGRect
+}
+
+extension [WaveAnchor] {
+    func rect(for owner: WaveRouteMemory.Owner) -> CGRect? {
+        last { $0.owner == owner }?.rect
+    }
+}
+
+private struct WaveAnchorKey: PreferenceKey {
+    static let defaultValue: [WaveAnchor] = []
+
+    static func reduce(value: inout [WaveAnchor], nextValue: () -> [WaveAnchor]) {
+        value += nextValue()
+    }
+}
+
+extension View {
+    func waveAnchor(_ owner: WaveRouteMemory.Owner?) -> some View {
+        background {
+            GeometryReader { geometry in
+                Color.clear.preference(
+                    key: WaveAnchorKey.self,
+                    value: owner.map { [WaveAnchor(owner: $0, rect: geometry.frame(in: .named(WaveSpace.name)))] } ?? []
+                )
+            }
+        }
+    }
+
+    func onWaveAnchors(_ action: @escaping @MainActor @Sendable ([WaveAnchor]) -> Void) -> some View {
+        onPreferenceChange(WaveAnchorKey.self) { anchors in
+            MainActor.assumeIsolated { action(anchors) }
+        }
+    }
 }
 
 struct WaveConnector: View {

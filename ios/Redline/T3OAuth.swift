@@ -18,6 +18,11 @@ struct T3Credential: Codable, Equatable, Sendable {
     let scope: String
 
     var expired: Bool { expiresAt <= Date() }
+
+    var readOnly: Bool {
+        let scopes = Set(scope.split(whereSeparator: \.isWhitespace).map(String.init))
+        return scopes.contains("orchestration:read") && !scopes.contains("orchestration:operate")
+    }
 }
 
 struct T3Pkce: Equatable, Sendable {
@@ -100,7 +105,8 @@ struct T3OAuth: Sendable {
 
     static func redirectUri(port: UInt16) -> String { "http://127.0.0.1:\(port)\(redirectPath)" }
 
-    func authorizeUrl(_ server: T3OAuthServer, clientId: String, redirectUri: String, pkce: T3Pkce) -> URL? {
+    func authorizeUrl(_ server: T3OAuthServer, clientId: String, redirectUri: String, pkce: T3Pkce,
+                      supervised: Bool = false) -> URL? {
         var c = URLComponents(string: server.authorization_endpoint)
         c?.queryItems = [
             .init(name: "response_type", value: "code"),
@@ -111,6 +117,7 @@ struct T3OAuth: Sendable {
             .init(name: "state", value: pkce.state),
             .init(name: "resource", value: endpoint.absoluteString),
         ]
+        if supervised { c?.queryItems?.append(.init(name: "scope", value: "orchestration:read orchestration:operate")) }
         return c?.url
     }
 
@@ -148,7 +155,7 @@ struct T3OAuth: Sendable {
                             expiresAt: Date().addingTimeInterval(seconds), scope: body["scope"]?.string ?? "")
     }
 
-    func signIn(open: @Sendable (URL) async throws -> Void) async throws -> T3Credential {
+    func signIn(supervised: Bool = false, open: @Sendable (URL) async throws -> Void) async throws -> T3Credential {
         let server = try await discover()
         let clientId = try await register(server)
         let listener = try T3LoopbackReceiver(path: Self.redirectPath)
@@ -156,7 +163,7 @@ struct T3OAuth: Sendable {
         let port = try await listener.start()
         let redirect = Self.redirectUri(port: port)
         let pkce = T3Pkce.make()
-        guard let url = authorizeUrl(server, clientId: clientId, redirectUri: redirect, pkce: pkce) else {
+        guard let url = authorizeUrl(server, clientId: clientId, redirectUri: redirect, pkce: pkce, supervised: supervised) else {
             throw T3OAuthError.discovery("bad authorize URL")
         }
         try await open(url)

@@ -19,6 +19,9 @@ struct RedlineApp: App {
         ReviewArchive.verify()
         ZoomModel.verifyFollow()
         PencilRouting.verify()
+        T3LinkedFiles.verify()
+        T3MarkdownBlock.verify()
+        T3LibraryFilter.verify()
         for family in PadFont.families {
             Logger(subsystem: "dev.tevci.redline", category: "fonts").debug("\(family): \(UIFont.fontNames(forFamilyName: family).joined(separator: ", "))")
         }
@@ -63,10 +66,6 @@ struct RedlineApp: App {
 
     @ViewBuilder
     private var root: some View {
-        if model.onboarding {
-            OnboardingView()
-        } else {
-            InboxView()
-        }
+        InboxView()
     }
 }

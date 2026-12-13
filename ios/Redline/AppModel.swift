@@ -5,12 +5,12 @@ import SwiftUI
 @MainActor
 @Observable
 final class AppModel {
-    private static let onboardingKey = "completedOnboarding"
     private static let retiredKeys = ["serverURL", "filterProject", "filterAgent", "openedItemIDs", "pushCardDismissed"]
 
     let t3 = T3Connection()
+    let library = SavedReviewLibrary()
+    let device = T3DeviceLink()
     private(set) var toast: Toast?
-    private(set) var onboarding: Bool
 
     @ObservationIgnored private var toastTask: Task<Void, Never>?
 
@@ -30,23 +30,18 @@ final class AppModel {
     let debugScrollBottom = UserDefaults.standard.bool(forKey: "RedlineDebugScrollBottom")
     let debugStrokes = UserDefaults.standard.integer(forKey: "RedlineDebugStrokes")
     let debugScrollMode = UserDefaults.standard.bool(forKey: "RedlineDebugScrollMode")
+    let debugOpenThread = UserDefaults.standard.string(forKey: "RedlineDebugOpenThread")
+    let debugLibraryQuery = UserDefaults.standard.string(forKey: "RedlineDebugLibraryQuery")
     #endif
 
     init() {
         let defaults = UserDefaults.standard
-        if let paired = defaults.string(forKey: "serverURL"), !paired.isEmpty {
-            defaults.set(true, forKey: Self.onboardingKey)
-        }
         for key in Self.retiredKeys { defaults.removeObject(forKey: key) }
-        onboarding = !defaults.bool(forKey: Self.onboardingKey)
         #if DEBUG
-        if defaults.bool(forKey: "RedlineDebugSample") { onboarding = true }
+        if defaults.bool(forKey: "RedlineDebugSetup") { return }
         #endif
-    }
-
-    func finishOnboarding() {
-        UserDefaults.standard.set(true, forKey: Self.onboardingKey)
-        onboarding = false
+        t3.attach(device)
+        device.onForget = { [t3] message in t3.deviceForgot(message: message) }
     }
 
     func show(

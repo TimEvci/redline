@@ -150,11 +150,11 @@ final class VoiceNotes {
         meter.reset()
     }
 
-    #if DEBUG
     func inject(_ segments: [SpokenSegment]) {
         spoken.append(contentsOf: segments)
     }
 
+    #if DEBUG
     func debugShow(_ phase: VoicePhase, settled: String = "", volatile: String = "") {
         self.phase = phase
         settledText = settled

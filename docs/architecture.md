@@ -10,12 +10,15 @@ flowchart LR
         KC[("Keychain: T3 Code token")]
     end
     subgraph Host["T3 Code host"]
+        DEVICE["Device session and thread API"]
         MCP["MCP endpoint"]
         UP["Upload URL"]
         TH[("Projects and threads")]
     end
     BR["Browser sign-in"]
 
+    APP -->|Direct pairing over HTTPS| DEVICE
+    DEVICE --> TH
     APP -->|OAuth discovery, register, token| MCP
     APP --> BR
     BR -->|redirect with code| CB
@@ -34,7 +37,11 @@ The app is the only client code. It has no server of its own.
 - `ios/Redline/T3Review.swift`: element map checks (`T3Mapping`), the message text (`T3ReviewMessage`) and one round trip (`T3Reviewer`).
 - `ios/Redline/T3Delivery.swift`: the send state for one review (`T3Delivery`).
 
-## One send
+## Direct pairing
+
+The native client reads the T3 environment and thread windows. It asks for an upload URL, posts the image and dispatches one message in the source thread. It follows the run in the thread window and looks for a matching revision. A direct device session and an MCP token have separate permissions. Only the device session can fetch thread images.
+
+## One MCP send
 
 ```mermaid
 sequenceDiagram

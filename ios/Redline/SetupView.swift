@@ -3,7 +3,7 @@ import SwiftUI
 struct SetupView: View {
     let onDone: () -> Void
 
-    @State private var showSample = false
+    @State private var pairing = false
     @Environment(AppModel.self) private var model
 
     var body: some View {
@@ -22,9 +22,7 @@ struct SetupView: View {
             }
         }
         .preferredColorScheme(.dark)
-        .fullScreenCover(isPresented: $showSample) {
-            SampleFlow { showSample = false }
-        }
+        .sheet(isPresented: $pairing) { T3PairSheet { pairing = false } }
         .task { if model.t3.signedIn { await model.t3.loadProjects() } }
     }
 
@@ -38,7 +36,7 @@ struct SetupView: View {
                         .tracking(-1.2)
                         .foregroundStyle(WaveInk.text)
                         .accessibilityAddTraits(.isHeader)
-                    Text("Send a marked image to a T3 Code thread. Open image and Share work without signing in.")
+                    Text("Review images and send feedback to the same thread.")
                         .padFont(.body)
                         .foregroundStyle(Theme.textSecondary)
                 } else {
@@ -47,13 +45,10 @@ struct SetupView: View {
                         .foregroundStyle(Theme.textSecondary)
                         .accessibilityAddTraits(.isHeader)
                 }
-                T3ConnectCard(connection: model.t3)
+                T3SignInCard(connection: model.t3)
+                if model.t3.credential != nil { ImageAccessRow { pairing = true } }
             }
             if UIDevice.current.userInterfaceIdiom == .pad { PencilTapRow() }
-            Button { showSample = true } label: {
-                Text("Try the sample review")
-            }
-            .buttonStyle(SecondaryButtonStyle(fullWidth: true))
             Text(Self.version)
                 .padFont(.meta)
                 .foregroundStyle(Theme.textSecondary)
@@ -165,5 +160,55 @@ private struct PencilTapRow: View {
             .accessibilityHint("Changes what double-tap does")
         }
         .animation(.easeOut(duration: 0.18), value: action)
+    }
+}
+
+private struct ImageAccessRow: View {
+    let open: () -> Void
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        let credential = model.device.credential
+        Button(action: open) {
+            HStack(spacing: Space.s12) {
+                Image(systemName: credential == nil ? "photo.badge.plus" : "photo.on.rectangle")
+                    .font(.system(size: 18, weight: .regular))
+                    .foregroundStyle(credential == nil ? Theme.textSecondary : Theme.success)
+                    .frame(width: 24)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Image access")
+                        .padFont(.body)
+                        .foregroundStyle(Theme.text)
+                    Text(detail(credential))
+                        .padFont(.note)
+                        .foregroundStyle(Theme.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .multilineTextAlignment(.leading)
+                }
+                Spacer(minLength: 0)
+                Text(credential == nil ? "Set up" : "Manage")
+                    .padFont(.meta, weight: 500)
+                    .foregroundStyle(Theme.textSecondary)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Theme.textSecondary)
+                    .accessibilityHidden(true)
+            }
+            .padding(.horizontal, Space.s16)
+            .padding(.vertical, Space.s12)
+            .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
+            .background(Theme.surface, in: RoundedRectangle.smooth(Radius.card))
+            .hairlineBorder(RoundedRectangle.smooth(Radius.card))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(ChromePressStyle())
+        .accessibilityHint(credential == nil ? "Pairs this iPad to see images in threads" : "Shows or forgets the pairing")
+    }
+
+    private func detail(_ credential: T3DeviceCredential?) -> String {
+        if model.device.pairing { return "Connecting…" }
+        guard let credential else { return model.device.problem ?? "Pair to open thread images." }
+        return credential.readsLinkedFiles ? "On, with linked notes." : "On. Images only."
     }
 }
