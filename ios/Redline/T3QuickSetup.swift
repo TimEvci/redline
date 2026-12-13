@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 @MainActor
 @Observable
@@ -6,12 +7,10 @@ final class WelcomeConnection {
     var address = ""
     var manual = false
     var pairing = false
-    var opened: Bool?
 }
 
 struct T3QuickSetup: View {
     @Environment(AppModel.self) private var app
-    @Environment(\.openURL) private var open
     @Bindable var setup: WelcomeConnection
     let leaveDemo: () -> Void
     @FocusState private var focused: Bool
@@ -29,12 +28,12 @@ struct T3QuickSetup: View {
                 }.frame(minHeight: 60)
             } else if setup.manual {
                 VStack(alignment: .leading, spacing: 12) {
-                    Text("Paste your T3 pairing link.")
+                    Text("Paste a pairing link from T3 Code: Settings › Access › Create link, or t3 pair.")
                         .multilineTextAlignment(.leading)
                         .font(WaveInk.font(17))
                     SecureField("Pairing link", text: $setup.address)
                         .focused($focused)
-                        .onAppear { if setup.opened == nil { focused = true } }
+                        .onAppear { focused = true }
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                         .keyboardType(.URL)
@@ -59,17 +58,10 @@ struct T3QuickSetup: View {
                 WaveAction(target == nil ? "Continue" : "Pair this iPad", icon: "arrow.right", primary: true, action: connect)
                     .disabled(target == nil && endpoint == nil)
                     .opacity(target == nil && endpoint == nil ? 0.45 : 1)
-                Button("Back") { setup.address = ""; setup.opened = nil; setup.manual = false }
+                Button("Back") { setup.address = ""; setup.manual = false }
                     .frame(minHeight: 44)
             } else {
-                WaveAction("Connect T3 Code", icon: "arrow.up.right", primary: true) {
-                    open(T3SetupLink.environments) { accepted in
-                        setup.opened = accepted
-                        setup.manual = true
-                    }
-                }
-                Button("Paste a pairing link") { setup.manual = true }
-                    .frame(minHeight: 44)
+                WaveAction("Connect T3 Code", icon: "arrow.right", primary: true, action: connectFromClipboard)
             }
             if let message = app.t3.message {
                 Text(message).font(WaveInk.font(16)).foregroundStyle(WaveInk.coral)
@@ -77,6 +69,15 @@ struct T3QuickSetup: View {
         }
         .font(WaveInk.font(17))
         .buttonStyle(ChromePressStyle())
+    }
+
+    private func connectFromClipboard() {
+        if UIPasteboard.general.hasStrings, let text = UIPasteboard.general.string, T3SetupLink.target(text) != nil {
+            setup.address = text
+            connect()
+        } else {
+            setup.manual = true
+        }
     }
 
     private func connect() {

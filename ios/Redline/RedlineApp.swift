@@ -35,7 +35,13 @@ struct RedlineApp: App {
                 .environment(model)
                 .modifier(ToastHost(toast: model.toast))
                 .tint(Theme.text)
+                .onOpenURL(perform: pair)
         }
+    }
+
+    private func pair(_ url: URL) {
+        guard let target = T3SetupLink.target(url.absoluteString), model.t3.state == .signedOut else { return }
+        Task { await model.t3.connectDevice(target, device: model.device) }
     }
 
     private var rootView: some View {

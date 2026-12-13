@@ -41,10 +41,10 @@ You need:
 
 Connect it:
 
-1. On the computer that runs T3 Code, run `t3 pair --tailscale`. It prints a pairing link.
-2. In Redline, tap **Paste a pairing link**, paste the link and tap **Pair this iPad**.
+1. In T3 Code on your computer, open **Settings › Access** and tap **Create link**, then copy it. Or run `t3 pair --tailscale`.
+2. In Redline, tap **Connect T3 Code**. If the link is on the clipboard, Redline pairs at once. Otherwise paste it and tap **Pair this iPad**.
 
-The pairing lets Redline read your threads, send messages, and read files on that computer, so agent images saved as files show up. You can revoke "Redline for iPad" in T3 Code at any time. **Connect T3 Code** opens T3 Code's Environments screen if T3 Code is on the iPad. See [connection and permissions](docs/reference.md#connect-t3-code).
+The pairing lets Redline read your threads, send messages, and read files on that computer, so agent images saved as files show up. You can revoke "Redline for iPad" in T3 Code at any time. See [connection and permissions](docs/reference.md#connect-t3-code).
 
 ## Send a review
 

@@ -34,6 +34,10 @@ targets:
           - HankenGrotesk.ttf
           - PermanentMarker-Regular.ttf
         ITSAppUsesNonExemptEncryption: false
+        CFBundleURLTypes:
+          - CFBundleURLName: dev.tevci.redline.pair
+            CFBundleURLSchemes:
+              - redline
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
         NSMicrophoneUsageDescription: Redline records your voice notes while you review. Audio stays on this device.
