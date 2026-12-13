@@ -150,7 +150,6 @@ struct Step: Identifiable {
 
     let id: UUID
     let kind: Kind
-    var number: Int
     let strokeIDs: [UUID]
     let strokeIndexes: [Int]
     let rect: CGRect?
@@ -159,7 +158,6 @@ struct Step: Identifiable {
     let spoken: [SpokenSegment]
     let lines: [String]
     let edited: Bool
-    var time: TimeInterval = 0
 
     var strokeSummary: String { strokeIDs.count == 1 ? "1 stroke" : "\(strokeIDs.count) strokes" }
 
@@ -202,7 +200,6 @@ enum VoiceGrouping {
 final class StepsModel {
     private(set) var steps: [Step] = []
     private(set) var drawing = PKDrawing()
-    private(set) var timeline: ReplayTimeline?
     private(set) var revision = 0
     var selectedID: UUID?
 
@@ -382,7 +379,6 @@ final class StepsModel {
             return Step(
                 id: members[0].id,
                 kind: .mark,
-                number: 0,
                 strokeIDs: members.map(\.id),
                 strokeIndexes: members.map(\.index),
                 rect: rect,
@@ -403,8 +399,7 @@ final class StepsModel {
                 return Step(
                     id: id,
                     kind: .voice,
-                    number: 0,
-                    strokeIDs: [],
+                        strokeIDs: [],
                     strokeIndexes: [],
                     rect: nil,
                     start: first.start,
@@ -415,18 +410,9 @@ final class StepsModel {
                 )
             }
 
-        var built = (marks + voices).sorted { a, b in
+        let built = (marks + voices).sorted { a, b in
             if a.start != b.start { return a.start < b.start }
             return a.kind == .mark && b.kind == .voice
-        }
-        for i in built.indices { built[i].number = i + 1 }
-
-        let replay = built.isEmpty ? nil : ReplayTimeline(strokes: strokes, infos: infos.map { ($0.start, $0.end) }, steps: built)
-        timeline = replay
-        if let replay, let origin = replay.origin {
-            for i in built.indices {
-                built[i].time = replay.clock.replay(forReal: max(0, built[i].start.timeIntervalSince(origin)))
-            }
         }
         steps = built
         if let selectedID, !built.contains(where: { $0.id == selectedID }) { self.selectedID = nil }

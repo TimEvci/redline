@@ -11,20 +11,17 @@ struct RedlineApp: App {
         #if DEBUG
         PadFont.verify()
         PadMetrics.verify()
-        RailLayout.verify()
-        StepCardPlacement.verify()
-        ReviewView.verifyTimeline()
         InputMode.verify()
         VoiceCapsule.verify()
         StepGrouping.verify()
-        ReplayModel.verify()
         CanvasModel.verifySettle()
         CanvasModel.verifyTarget()
         ReviewArchive.verify()
         ZoomModel.verifyFollow()
-        TimelineView.verify()
         PencilRouting.verify()
-        ResayControl.verify()
+        T3LinkedFiles.verify()
+        T3MarkdownBlock.verify()
+        T3LibraryFilter.verify()
         for family in PadFont.families {
             Logger(subsystem: "dev.tevci.redline", category: "fonts").debug("\(family): \(UIFont.fontNames(forFamilyName: family).joined(separator: ", "))")
         }
@@ -38,17 +35,13 @@ struct RedlineApp: App {
                 .environment(model)
                 .modifier(ToastHost(toast: model.toast))
                 .tint(Theme.text)
-                .onOpenURL { model.handleConnect($0) }
-
-                .sheet(isPresented: Binding(
-                    get: { model.pendingPairing != nil },
-                    set: { if !$0 { model.cancelPairing() } }
-                )) {
-                    if let target = model.pendingPairing {
-                        PairingConfirmSheet(target: target, onConnect: model.confirmPairing, onCancel: model.cancelPairing)
-                    }
-                }
+                .onOpenURL(perform: pair)
         }
+    }
+
+    private func pair(_ url: URL) {
+        guard let target = T3SetupLink.target(url.absoluteString), model.t3.state == .signedOut else { return }
+        Task { await model.t3.connectDevice(target, device: model.device) }
     }
 
     private var rootView: some View {
@@ -79,10 +72,6 @@ struct RedlineApp: App {
 
     @ViewBuilder
     private var root: some View {
-        if model.onboarding {
-            OnboardingView()
-        } else {
-            InboxView()
-        }
+        InboxView()
     }
 }

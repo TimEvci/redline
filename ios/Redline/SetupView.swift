@@ -1,79 +1,53 @@
 import SwiftUI
 
 struct SetupView: View {
-    let initialURL: String
-    var fromLink = false
-    let onCancel: () -> Void
-    let onSave: (String) -> Void
+    let onDone: () -> Void
 
-    @State private var connect = ConnectModel()
-    @State private var showSample = false
-    @State private var changing = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    private var connected: Bool {
-        guard !initialURL.isEmpty, !fromLink else { return false }
-        if case .failure = connect.test { return false }
-        return true
-    }
+    @State private var pairing = false
+    @Environment(AppModel.self) private var model
 
     var body: some View {
         NavigationStack {
             ScrollView {
-                Group {
-                    if connected { connectedContent } else { pairingContent }
-                }
-                .frame(maxWidth: 520, alignment: .leading)
-                .frame(maxWidth: .infinity)
-                .padding(.horizontal, Space.screen)
+                content
+                    .frame(maxWidth: 520, alignment: .leading)
+                    .frame(maxWidth: .infinity)
+                    .padding(.horizontal, Space.screen)
             }
-            .background(Theme.bg.ignoresSafeArea())
-            .navigationTitle(connected ? "Settings" : "")
+            .background(WaveInk.background.ignoresSafeArea())
+            .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                if connected {
-                    ToolbarItem(placement: .confirmationAction) { Button("Done", action: onCancel) }
+                ToolbarItem(placement: .confirmationAction) { Button("Done", action: onDone) }
+            }
+        }
+        .preferredColorScheme(.dark)
+        .sheet(isPresented: $pairing) { T3PairSheet { pairing = false } }
+        .task { if model.t3.signedIn { await model.t3.loadProjects() } }
+    }
+
+    private var content: some View {
+        VStack(alignment: .leading, spacing: Space.s24) {
+            VStack(alignment: .leading, spacing: Space.s12) {
+                if !model.t3.signedIn {
+                    WaveBrand().frame(width: 160, height: 38)
+                    Text("Connect T3 Code")
+                        .font(WaveInk.font(34, .bold))
+                        .tracking(-1.2)
+                        .foregroundStyle(WaveInk.text)
+                        .accessibilityAddTraits(.isHeader)
+                    Text("Review images and send feedback to the same thread.")
+                        .padFont(.body)
+                        .foregroundStyle(Theme.textSecondary)
                 } else {
-                    ToolbarItem(placement: .cancellationAction) { Button("Cancel", action: onCancel) }
+                    Text("T3 Code")
+                        .padFont(.label)
+                        .foregroundStyle(Theme.textSecondary)
+                        .accessibilityAddTraits(.isHeader)
                 }
+                T3SignInCard(connection: model.t3)
+                if model.t3.credential != nil { ImageAccessRow { pairing = true } }
             }
-        }
-        .fullScreenCover(isPresented: $showSample) {
-            SampleFlow(connected: true) { _ in showSample = false }
-        }
-        .task {
-            connect.onConnected = { onSave($0) }
-            if fromLink {
-                connect.connect(to: initialURL, fromLink: true)
-            } else {
-                await connect.load(initialURL)
-            }
-        }
-    }
-
-    private var pairingContent: some View {
-        VStack(alignment: .leading, spacing: Space.s24) {
-            header
-            scanButton
-            ConnectForm(model: connect)
-            NotificationsRow()
-            if UIDevice.current.userInterfaceIdiom == .pad { PencilTapRow() }
-            sampleButton
-            pairHint
-        }
-        .padding(.vertical, Space.s32)
-    }
-
-    private var connectedContent: some View {
-        VStack(alignment: .leading, spacing: Space.s24) {
-            VStack(alignment: .leading, spacing: Space.s8) {
-                Text("Server")
-                    .padFont(.label)
-                    .foregroundStyle(Theme.textSecondary)
-                    .accessibilityAddTraits(.isHeader)
-                serverCard
-            }
-            NotificationsRow()
             if UIDevice.current.userInterfaceIdiom == .pad { PencilTapRow() }
             Text(Self.version)
                 .padFont(.meta)
@@ -82,58 +56,6 @@ struct SetupView: View {
         }
         .padding(.top, Space.s24)
         .padding(.bottom, Space.s32)
-        .sheet(isPresented: $connect.showScanner, onDismiss: connect.applyScan) {
-            ScannerSheet { connect.scanned = $0 }
-        }
-    }
-
-    private var serverCard: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: Space.s12) {
-                StatusLabel(text: statusText, color: statusColor)
-                    .padFont(.body)
-                    .foregroundStyle(Theme.text)
-                    .lineLimit(1)
-                Spacer(minLength: 0)
-                Button { changing.toggle() } label: {
-                    Text(changing ? "Cancel" : "Change server")
-                        .padFont(.meta, weight: 500)
-                        .foregroundStyle(Theme.textSecondary)
-                        .frame(minHeight: 44)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(ChromePressStyle())
-            }
-            .padding(.horizontal, Space.s16)
-            .frame(minHeight: 52)
-            Rectangle().fill(Theme.separator).frame(height: Line.hairline).padding(.leading, Space.s16)
-            ServerAddress(text: connect.trimmed, expands: true)
-                .padding(.horizontal, Space.s16)
-                .frame(minHeight: 52)
-            if changing {
-                Rectangle().fill(Theme.separator).frame(height: Line.hairline).padding(.leading, Space.s16)
-                VStack(alignment: .leading, spacing: Space.s12) {
-                    scanButton
-                    pairHint
-                    sampleButton
-                }
-                .padding(Space.s16)
-                .transition(.opacity)
-            }
-        }
-        .background(Theme.surface, in: RoundedRectangle.smooth(Radius.card))
-        .hairlineBorder(RoundedRectangle.smooth(Radius.card))
-        .animation(.easeOut(duration: 0.2), value: changing)
-    }
-
-    private var statusText: String {
-        if case .success(let text) = connect.test { return text }
-        return "Connecting\u{2026}"
-    }
-
-    private var statusColor: Color {
-        if case .success = connect.test { return Theme.success }
-        return Theme.textTertiary
     }
 
     private static var version: String {
@@ -141,45 +63,6 @@ struct SetupView: View {
         let short = info?["CFBundleShortVersionString"] as? String ?? "1.0"
         let build = info?["CFBundleVersion"] as? String ?? "1"
         return "Redline \(short) (\(build))"
-    }
-
-    @ViewBuilder
-    private var scanButton: some View {
-        if ScannerSupport.showButton {
-            Button { connect.showScanner = true } label: {
-                Label { Text("Scan pairing code") } icon: {
-                    Image.icon("qrcode.viewfinder")
-                        .symbolEffect(.pulse, options: .repeating, isActive: connect.showScanner && !reduceMotion)
-                }
-            }
-            .buttonStyle(SecondaryButtonStyle(fullWidth: true))
-        }
-    }
-
-    private var pairHint: some View {
-        Text("On your Mac, run `redline pair`, then scan the code. Or ask your agent to send you the pairing link.")
-            .padFont(.meta)
-            .foregroundStyle(Theme.textTertiary)
-    }
-
-    private var sampleButton: some View {
-        Button { showSample = true } label: {
-            Text("Try the sample review")
-        }
-        .buttonStyle(SecondaryButtonStyle(fullWidth: true))
-    }
-
-    private var header: some View {
-        VStack(alignment: .leading, spacing: Space.s12) {
-            StrokeMark(width: 64)
-            Text("Connect to your Mac")
-                .padFont(.display)
-                .foregroundStyle(Theme.text)
-                .accessibilityAddTraits(.isHeader)
-            Text("Redline talks to the small server that runs next to your agents.")
-                .padFont(.body)
-                .foregroundStyle(Theme.textSecondary)
-        }
     }
 }
 
@@ -237,34 +120,6 @@ private struct SettingsCard<Trailing: View>: View {
     }
 }
 
-private struct NotificationsRow: View {
-    @Environment(AppModel.self) private var model
-
-    private var status: StatusLabel {
-        if !model.pushAvailable { return StatusLabel(text: "Not available on this server", color: Theme.textTertiary) }
-        if model.pushEnabled { return StatusLabel(text: "On", color: Theme.success) }
-        return StatusLabel(text: "Off", color: Theme.textTertiary)
-    }
-
-    var body: some View {
-        SettingsCard(
-            title: "Notifications",
-            status: status,
-            symbol: "bell",
-            detail: "Get told when an agent asks for a review.",
-            bounce: model.pushEnabled
-        ) {
-            if model.pushAvailable, model.authorization == .denied {
-                Button("Open Settings") {
-                    if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
-                }
-            } else if model.pushAvailable, model.authorization == .notDetermined {
-                Button("Turn on") { Task { await model.enablePush() } }
-            }
-        }
-    }
-}
-
 enum PencilTapAction: String {
     case record
     case system
@@ -305,5 +160,55 @@ private struct PencilTapRow: View {
             .accessibilityHint("Changes what double-tap does")
         }
         .animation(.easeOut(duration: 0.18), value: action)
+    }
+}
+
+private struct ImageAccessRow: View {
+    let open: () -> Void
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        let credential = model.device.credential
+        Button(action: open) {
+            HStack(spacing: Space.s12) {
+                Image(systemName: credential == nil ? "photo.badge.plus" : "photo.on.rectangle")
+                    .font(.system(size: 18, weight: .regular))
+                    .foregroundStyle(credential == nil ? Theme.textSecondary : Theme.success)
+                    .frame(width: 24)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Image access")
+                        .padFont(.body)
+                        .foregroundStyle(Theme.text)
+                    Text(detail(credential))
+                        .padFont(.note)
+                        .foregroundStyle(Theme.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .multilineTextAlignment(.leading)
+                }
+                Spacer(minLength: 0)
+                Text(credential == nil ? "Set up" : "Manage")
+                    .padFont(.meta, weight: 500)
+                    .foregroundStyle(Theme.textSecondary)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Theme.textSecondary)
+                    .accessibilityHidden(true)
+            }
+            .padding(.horizontal, Space.s16)
+            .padding(.vertical, Space.s12)
+            .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
+            .background(Theme.surface, in: RoundedRectangle.smooth(Radius.card))
+            .hairlineBorder(RoundedRectangle.smooth(Radius.card))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(ChromePressStyle())
+        .accessibilityHint(credential == nil ? "Pairs this iPad to see images in threads" : "Shows or forgets the pairing")
+    }
+
+    private func detail(_ credential: T3DeviceCredential?) -> String {
+        if model.device.pairing { return "Connecting…" }
+        guard let credential else { return model.device.problem ?? "Pair to open thread images." }
+        return credential.readsLinkedFiles ? "On, with linked notes." : "On. Images only."
     }
 }

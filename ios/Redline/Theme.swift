@@ -274,3 +274,59 @@ enum NavigationStyle {
         proxy.titleTextAttributes = [.font: PadFont.ui(.title), .foregroundColor: Theme.textUI]
     }
 }
+
+enum WaveInk {
+    static let background = Color(red: 0.067, green: 0.067, blue: 0.071)
+    static let surface = Color(red: 0.143, green: 0.143, blue: 0.148)
+    static let text = Color(red: 0.977, green: 0.973, blue: 0.958)
+    static let secondary = Color(red: 0.763, green: 0.763, blue: 0.776)
+    static let accent = Color(red: 1, green: 0.358, blue: 0.259)
+    static let coral = Color(red: 1, green: 0.44, blue: 0.37)
+    static let vermilion = Color(red: 0.972, green: 0.21, blue: 0.12)
+    static let pressed = Color(red: 0.73, green: 0.087, blue: 0.05)
+    static let peach = Color(red: 1, green: 0.67, blue: 0.53)
+    static let forest = Color(red: 0.08, green: 0.247, blue: 0.21)
+    static let selection = Color(red: 1, green: 0.888, blue: 0.85)
+    static let moved = Color(red: 0.84, green: 0.92, blue: 0.86)
+
+    private static func axis(_ weight: Font.Weight) -> CGFloat {
+        switch weight {
+        case .bold: 725
+        case .heavy, .black: 810
+        case .regular: 440
+        case .medium: 535
+        default: 635
+        }
+    }
+
+    static func font(_ size: CGFloat, _ weight: Font.Weight = .semibold) -> Font {
+        Font(PadFont.ui(.body, weight: axis(weight), points: size))
+    }
+
+    static func font(_ size: CGFloat, _ weight: Font.Weight, italic: Bool) -> Font {
+        guard italic else { return font(size, weight) }
+        let upright = PadFont.ui(.body, weight: axis(weight), points: size)
+        let slant = upright.fontDescriptor.withMatrix(CGAffineTransform(a: 1, b: 0, c: 0.2, d: 1, tx: 0, ty: 0))
+        return Font(UIFont(descriptor: slant, size: upright.pointSize))
+    }
+}
+
+#if DEBUG
+enum FixtureInk {
+    private static func rgb(_ value: UInt32) -> UIColor {
+        UIColor(red: CGFloat((value >> 16) & 0xFF) / 255, green: CGFloat((value >> 8) & 0xFF) / 255, blue: CGFloat(value & 0xFF) / 255, alpha: 1)
+    }
+
+    static let skyTop = rgb(0xE6E2CC)
+    static let skyLow = rgb(0xF4E0B4)
+    static let sun = rgb(0xEBA456)
+    static let haze = rgb(0x95A68A)
+    static let sage = rgb(0x5A7B66)
+    static let pine = rgb(0x335C4A)
+    static let forest = rgb(0x163F33)
+    static let paper = rgb(0xF8F4E9)
+    static let rule = rgb(0xE3DDCE)
+    static let badge = rgb(0xE2E8DA)
+    static let ink = rgb(0x1B3D31)
+}
+#endif

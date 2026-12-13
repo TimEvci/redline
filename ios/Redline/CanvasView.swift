@@ -219,16 +219,10 @@ final class ZoomModel {
     #endif
 }
 
-enum OverlayMode {
-    case none
-    case highlight
-    case replay
-}
-
 @MainActor
 @Observable
 final class CanvasModel {
-    let canvas = PKCanvasView()
+    let canvas = MarkCanvas()
     let zoom = ZoomModel()
     private(set) var hasDrawing = false
     private(set) var canUndo = false
@@ -236,23 +230,19 @@ final class CanvasModel {
     private(set) var revision = 0
     private(set) var toolsVisible = false
     private(set) var isDrawing = false
-    private(set) var railY: [UUID: CGFloat] = [:]
-    private(set) var railLocked = false
+    private(set) var markEdges: [UUID: CGPoint] = [:]
     private(set) var activeTool = ToolKind.pen
     private(set) var inputMode = InputMode.draw
     @ObservationIgnored var basePanTouchTypes: [NSNumber] = []
     @ObservationIgnored weak var pageView: UIView?
-    @ObservationIgnored private var latestMarks: [(id: UUID, number: Int, rect: CGRect)] = []
+    @ObservationIgnored private var latestMarks: [(id: UUID, rect: CGRect)] = []
     @ObservationIgnored private var settledRects: [UUID: CGRect] = [:]
     @ObservationIgnored private var settleTask: Task<Void, Never>?
     @ObservationIgnored var overlay: OverlayLayer?
-    @ObservationIgnored var catcher: PencilCatcher?
-    @ObservationIgnored private(set) var overlayMode = OverlayMode.none
     @ObservationIgnored var editable = true
     @ObservationIgnored private(set) var hasSelection = false
     @ObservationIgnored var onBeginDrawing: (() -> Void)?
-    @ObservationIgnored var onReplayTouch: (() -> Void)?
-    @ObservationIgnored var onTapPage: (() -> Void)?
+    @ObservationIgnored var onTapPage: ((UUID?) -> Void)?
     @ObservationIgnored var onPencilTap: (() -> Void)?
     @ObservationIgnored var onPencilSqueeze: (() -> Void)?
     @ObservationIgnored var picker: PKToolPicker?
@@ -412,7 +402,7 @@ final class CanvasModel {
 
     private var hasUnsettled: Bool { latestMarks.contains { settledRects[$0.id] == nil } }
 
-    func setMarks(_ marks: [(id: UUID, number: Int, rect: CGRect)], immediate: Bool) {
+    func setMarks(_ marks: [(id: UUID, rect: CGRect)], immediate: Bool) {
         let rectsChanged = marks.map(\.rect) != latestMarks.map(\.rect) || marks.map(\.id) != latestMarks.map(\.id)
         latestMarks = marks
         let current = Dictionary(uniqueKeysWithValues: marks.map { ($0.id, $0.rect) })
@@ -424,7 +414,7 @@ final class CanvasModel {
         } else if hasUnsettled, !isDrawing, rectsChanged || settleTask == nil {
             scheduleSettle()
         }
-        publishRail()
+        publishMarkEdges()
     }
 
     private func scheduleSettle() {
@@ -435,19 +425,25 @@ final class CanvasModel {
             settleTask = nil
             let fresh = Self.newlySettled(old: settledRects, new: latestMarks)
             settledRects = Dictionary(uniqueKeysWithValues: latestMarks.map { ($0.id, $0.rect) })
-            publishRail()
+            publishMarkEdges()
             if let last = fresh.last, let rect = settledRects[last], let page = pageView {
                 feedbackGenerator?.pathCompleted(at: canvas.convert(CGPoint(x: rect.midX, y: rect.midY), from: page))
             }
         }
     }
 
-    static func newlySettled(old: [UUID: CGRect], new: [(id: UUID, number: Int, rect: CGRect)]) -> [UUID] {
+    static func newlySettled(old: [UUID: CGRect], new: [(id: UUID, rect: CGRect)]) -> [UUID] {
         new.filter { old[$0.id] == nil }.map(\.id)
     }
 
     #if DEBUG
     static func verifyTarget() {
+        let large = UUID(), small = UUID()
+        let marks = [large: CGRect(x: 0, y: 0, width: 200, height: 140), small: CGRect(x: 20, y: 30, width: 30, height: 20)]
+        assert(MarkTarget.hit(CGPoint(x: 30, y: 40), in: marks, scale: 2) == small)
+        assert(MarkTarget.hit(CGPoint(x: 60, y: 40), in: marks, scale: 1) == large)
+        assert(MarkTarget.hit(CGPoint(x: 210, y: 40), in: marks, scale: 2) == nil)
+        assert(MarkTarget.hit(CGPoint(x: 210, y: 40), in: marks, scale: 1) == large)
         let content = CGRect(x: 0, y: 0, width: 1000, height: 3000)
         let edge = CGRect(x: 0, y: 1000, width: 300, height: 200)
         let plain = ZoomModel.targetRect(for: edge, content: content, leadingObstruction: 0, viewportWidth: 1000)
@@ -461,7 +457,7 @@ final class CanvasModel {
     static func verifySettle() {
         let a = UUID(), b = UUID(), c = UUID()
         let rect = CGRect(x: 0, y: 0, width: 10, height: 10)
-        let marks = [(id: a, number: 1, rect: rect), (id: b, number: 2, rect: rect), (id: c, number: 3, rect: rect)]
+        let marks = [(id: a, rect: rect), (id: b, rect: rect), (id: c, rect: rect)]
         assert(newlySettled(old: [:], new: marks) == [a, b, c], "Every mark is new when nothing has settled")
         assert(newlySettled(old: [a: rect, c: rect], new: marks) == [b], "Only unsettled marks are new")
         assert(newlySettled(old: [a: rect, b: rect, c: rect], new: marks).isEmpty, "Settled marks are not new")
@@ -469,13 +465,18 @@ final class CanvasModel {
     }
     #endif
 
-    func publishRail() {
+    func mark(at point: CGPoint, scale: CGFloat) -> UUID? {
+        MarkTarget.hit(point, in: settledRects, scale: scale)
+    }
+
+    func publishMarkEdges() {
         guard let scroll = zoom.scroll, let page = pageView else { return }
-        var next: [UUID: CGFloat] = [:]
+        var next: [UUID: CGPoint] = [:]
         for (id, rect) in settledRects {
-            next[id] = scroll.convert(CGPoint(x: 0, y: rect.midY), from: page).y - scroll.contentOffset.y + viewportTop
+            let edge = scroll.convert(CGPoint(x: rect.maxX, y: rect.midY), from: page)
+            next[id] = CGPoint(x: edge.x - scroll.contentOffset.x, y: edge.y - scroll.contentOffset.y + viewportTop)
         }
-        if next != railY { railY = next }
+        if next != markEdges { markEdges = next }
     }
 
     func undo() { canvas.undoManager?.undo(); refresh() }
@@ -502,39 +503,13 @@ final class CanvasModel {
     }
 
     func showHighlight(selected: [PKStroke], others: [PKStroke]) {
-        guard overlayMode != .replay else { return }
         overlay?.showHighlight(selected: selected, others: others)
-        overlayMode = .highlight
     }
 
     func clearHighlight() {
-        guard overlayMode == .highlight else { return }
         overlay?.hide()
-        overlayMode = .none
     }
 
-    func beginReplay() {
-        setTools(false)
-        overlay?.hide()
-        overlayMode = .replay
-        canvas.isUserInteractionEnabled = false
-        catcher?.isUserInteractionEnabled = true
-        railLocked = true
-    }
-
-    func showReplay(_ frame: ReplayFrame, in timeline: ReplayTimeline) {
-        guard overlayMode == .replay else { return }
-        overlay?.showReplay(key: frame.completed, done: { timeline.strokes(at: frame.completed) }, partial: frame.partial)
-    }
-
-    func endReplay() {
-        guard overlayMode == .replay else { return }
-        overlay?.hide()
-        overlayMode = .none
-        canvas.isUserInteractionEnabled = editable
-        catcher?.isUserInteractionEnabled = false
-        railLocked = false
-    }
 
 }
 
@@ -661,12 +636,7 @@ final class OverlayLayer: UIView {
     private let page: UIView
     private let back = PKCanvasView()
     private let front = PKCanvasView()
-    private let trail = UIImageView()
     private let content: CGSize
-    private var backKey: [Int]?
-    private var trailRect = CGRect.null
-    private var offset = CGPoint.zero
-    var zoom: CGFloat = 1
 
     var canvases: [PKCanvasView] { [back, front] }
 
@@ -687,69 +657,28 @@ final class OverlayLayer: UIView {
             canvas.isUserInteractionEnabled = false
             addSubview(canvas)
         }
-        trail.isUserInteractionEnabled = false
-        addSubview(trail)
     }
 
     required init?(coder: NSCoder) { nil }
 
     func follow(scale: CGFloat, offset: CGPoint) {
-        zoom = scale
-        self.offset = offset
         page.transform = CGAffineTransform(scaleX: scale, y: scale)
         page.layer.position = CGPoint(x: -offset.x, y: -offset.y)
         for canvas in [back, front] { canvas.follow(frame: bounds, scale: scale, offset: offset, content: content) }
-        if !trailRect.isNull { trail.frame = place(trailRect) }
-    }
-
-    private func place(_ rect: CGRect) -> CGRect {
-        CGRect(x: rect.minX * zoom - offset.x, y: rect.minY * zoom - offset.y, width: rect.width * zoom, height: rect.height * zoom)
     }
 
     func showHighlight(selected: [PKStroke], others: [PKStroke]) {
         back.drawing = PKDrawing(strokes: others)
         back.alpha = 0.25
-        backKey = nil
         front.drawing = PKDrawing(strokes: selected)
-        clearTrail()
         isHidden = false
-    }
-
-    func showReplay(key: [Int], done: () -> [PKStroke], partial: [PKStroke]) {
-        if isHidden || key != backKey {
-            back.alpha = 1
-            back.drawing = PKDrawing(strokes: done())
-            front.drawing = PKDrawing()
-            backKey = key
-        }
-        if partial.isEmpty {
-            clearTrail()
-        } else {
-            let drawing = PKDrawing(strokes: partial)
-            let rect = drawing.bounds.insetBy(dx: -4, dy: -4)
-            let scale = min(8, max(1, traitCollection.displayScale * zoom))
-            var rendered = UIImage()
-            UITraitCollection(userInterfaceStyle: .light).performAsCurrent {
-                rendered = drawing.image(from: rect, scale: scale)
-            }
-            trailRect = rect
-            trail.frame = place(rect)
-            trail.image = rendered
-        }
-        isHidden = false
-    }
-
-    private func clearTrail() {
-        trail.image = nil
-        trailRect = .null
     }
 
     func hide() {
+        guard !isHidden else { return }
         isHidden = true
-        clearTrail()
         back.drawing = PKDrawing()
         front.drawing = PKDrawing()
-        backKey = nil
     }
 }
 
@@ -788,18 +717,6 @@ final class InkDelegate: NSObject, PKCanvasViewDelegate {
     func canvasViewDidEndUsingTool(_ canvasView: PKCanvasView) { model.setDrawing(false) }
 }
 
-final class PencilCatcher: UIView {
-    var onPencil: (() -> Void)?
-
-    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
-        if touches.contains(where: { $0.type == .pencil }) {
-            onPencil?()
-        } else {
-            super.touchesBegan(touches, with: event)
-        }
-    }
-}
-
 enum CanvasLayout {
     static func scale(forPixelWidth width: CGFloat) -> CGFloat { max(1, width / 1100) }
 
@@ -827,6 +744,22 @@ enum DocumentSheet {
     }
 }
 
+final class MarkCanvas: PKCanvasView {
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        guard UIDevice.current.userInterfaceIdiom == .pad else { return }
+        restrictFingerTaps(in: self)
+    }
+
+    private func restrictFingerTaps(in view: UIView) {
+        for case let tap as UITapGestureRecognizer in view.gestureRecognizers ?? [] where tap.numberOfTapsRequired == 1 {
+            let pencil = [NSNumber(value: UITouch.TouchType.pencil.rawValue)]
+            if tap.allowedTouchTypes != pencil { tap.allowedTouchTypes = pencil }
+        }
+        for child in view.subviews { restrictFingerTaps(in: child) }
+    }
+}
+
 final class ZoomScrollView: UIScrollView {
     var onLayout: (() -> Void)?
 
@@ -840,6 +773,8 @@ struct CanvasView: UIViewRepresentable {
     let image: UIImage
     let model: CanvasModel
     let interactive: Bool
+    var previewing = false
+    var original = false
     let fit: UIEdgeInsets
     var top: CGFloat = 0
     var document = false
@@ -893,12 +828,7 @@ struct CanvasView: UIViewRepresentable {
         model.editable = interactive
 
         let overlay = OverlayLayer(image: image, size: content)
-        let catcher = PencilCatcher(frame: container.bounds)
-        catcher.isUserInteractionEnabled = false
-        catcher.onPencil = { [weak model] in model?.onReplayTouch?() }
-        container.addSubview(catcher)
         model.overlay = overlay
-        model.catcher = catcher
 
         if interactive {
             let eraser = PKToolPickerEraserItem(type: .vector)
@@ -942,7 +872,7 @@ struct CanvasView: UIViewRepresentable {
         }
 
         let tap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.tap(_:)))
-        tap.cancelsTouchesInView = false
+        tap.cancelsTouchesInView = true
         tap.delegate = context.coordinator
         tap.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.direct.rawValue)]
         scroll.addGestureRecognizer(tap)
@@ -964,9 +894,12 @@ struct CanvasView: UIViewRepresentable {
     func updateUIView(_ uiView: ZoomScrollView, context: Context) {
         let dark = colorScheme == .dark
         let coordinator = context.coordinator
+        model.canvas.isUserInteractionEnabled = interactive && !previewing
+        model.canvas.alpha = original ? 0 : 1
+        model.overlay?.alpha = previewing ? 0 : 1
         if model.viewportTop != top {
             model.viewportTop = top
-            model.publishRail()
+            model.publishMarkEdges()
         }
         if coordinator.dark != dark {
             coordinator.dark = dark
@@ -1039,7 +972,11 @@ struct CanvasView: UIViewRepresentable {
             model.onPencilSqueeze?()
         }
 
-        @objc func tap(_ gesture: UITapGestureRecognizer) { model.onTapPage?() }
+        @objc func tap(_ gesture: UITapGestureRecognizer) {
+            guard let container, let scroll else { return }
+            let point = gesture.location(in: container)
+            model.onTapPage?(model.mark(at: point, scale: scroll.zoomScale))
+        }
 
         func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
             model.zoom.followPaused = true
@@ -1052,7 +989,7 @@ struct CanvasView: UIViewRepresentable {
 
         func scrollViewDidScroll(_ scrollView: UIScrollView) {
             followInk()
-            model.publishRail()
+            model.publishMarkEdges()
             publishPage()
         }
 
@@ -1066,18 +1003,18 @@ struct CanvasView: UIViewRepresentable {
             center()
             publishFit()
             followInk()
-            model.publishRail()
+            model.publishMarkEdges()
             model.zoomScale = scrollView.zoomScale
         }
 
         func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
-            if gestureRecognizer === tapGesture { return model.hasSelection }
+            if gestureRecognizer === tapGesture { return model.hasSelection || model.hasDrawing || !model.editable }
             return true
         }
 
         func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
             if (g === tapGesture && other === doubleTapGesture) || (g === doubleTapGesture && other === tapGesture) { return false }
-            if (g === tapGesture || other === tapGesture), (g === model.canvas.drawingGestureRecognizer || other === model.canvas.drawingGestureRecognizer) { return false }
+            if g === tapGesture || other === tapGesture { return false }
             return true
         }
 
@@ -1103,14 +1040,13 @@ struct CanvasView: UIViewRepresentable {
         func updateFit() {
             guard let scroll, let container else { return }
             let bounds = scroll.bounds.size
-            guard bounds.width > 0, bounds.height > 0, bounds != lastBounds || fit != lastFit else { return }
+            guard bounds != lastBounds || fit != lastFit,
+                  let scale = CanvasFit.scale(bounds: bounds, top: fit.top, left: fit.left, bottom: fit.bottom, right: fit.right, content: container.bounds.size, document: document)
+            else { return }
             let wasAtFit = !fitted || abs(scroll.zoomScale - scroll.minimumZoomScale) < 0.001
             let anchor = document && fitted ? scroll.convert(CGPoint(x: 0, y: scroll.bounds.minY + lastFit.top), to: container).y : nil
             lastBounds = bounds
             lastFit = fit
-            let content = container.bounds.size
-            let area = CGSize(width: bounds.width - fit.left - fit.right, height: bounds.height - fit.top - fit.bottom)
-            let scale = document ? area.width / content.width : min(area.width / content.width, area.height / content.height)
             scroll.minimumZoomScale = scale
             scroll.maximumZoomScale = scale * 4
             if wasAtFit { scroll.zoomScale = scale }
@@ -1128,7 +1064,7 @@ struct CanvasView: UIViewRepresentable {
                 scroll.contentOffset = CGPoint(x: -scroll.contentInset.left, y: -scroll.contentInset.top)
             }
             publishFit()
-            model.publishRail()
+            model.publishMarkEdges()
         }
 
         private func publishFit() {

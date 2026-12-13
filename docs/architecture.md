@@ -4,42 +4,79 @@
 
 ```mermaid
 flowchart LR
-    subgraph Agents
-        CLI["redline request (CLI)"]
-        MCP["redline mcp (stdio)"]
+    subgraph iPad
+        APP["Redline app"]
+        CB["Loopback receiver 127.0.0.1 (OAuth redirect)"]
+        KC[("Keychain: T3 Code token")]
     end
-    subgraph Mac
-        TS["tailscale serve :443 /redline"]
-        SRV["Bun server 127.0.0.1:4848"]
-        PW["Headless Chromium (URL capture)"]
-        FS[("~/.redline: items/, devices.json, env")]
+    subgraph Host["T3 Code host"]
+        DEVICE["Device session and thread API"]
+        MCP["MCP endpoint"]
+        UP["Upload URL"]
+        TH[("Projects and threads")]
     end
-    APNS["APNs"]
-    APP["iPad / iPhone app"]
+    BR["Browser sign-in"]
 
-    CLI -->|HTTP, loopback| SRV
-    MCP -->|HTTP, loopback| SRV
-    CLI --> PW
-    MCP --> PW
-    SRV --> FS
-    SRV -->|push on new item| APNS
-    APNS --> APP
-    APP -->|HTTPS 443, path prefix| TS
-    TS -->|prefix stripped| SRV
+    APP -->|Direct pairing over HTTPS| DEVICE
+    DEVICE --> TH
+    APP -->|OAuth discovery, register, token| MCP
+    APP --> BR
+    BR -->|redirect with code| CB
+    APP --> KC
+    APP -->|JSON-RPC over HTTPS, JSON or SSE replies| MCP
+    APP -->|marked image bytes| UP
+    MCP --> TH
 ```
 
-Agents talk to the server on loopback. The app talks to it through `tailscale serve`, on port 443 only. The server never leaves loopback.
+The app is the only client code. It has no server of its own.
 
-## Item lifecycle
+## Source map
+
+- `ios/Redline/T3OAuth.swift`: OAuth discovery, client registration, PKCE and the loopback redirect receiver.
+- `ios/Redline/T3Mcp.swift`: the MCP client (`T3McpClient`) and the T3 Code tools (`T3Api`).
+- `ios/Redline/T3Review.swift`: element map checks (`T3Mapping`), the message text (`T3ReviewMessage`) and one round trip (`T3Reviewer`).
+- `ios/Redline/T3Delivery.swift`: the send state for one review (`T3Delivery`).
+
+## Direct pairing
+
+The native client reads the T3 environment and thread windows. It asks for an upload URL, posts the image and dispatches one message in the source thread. It follows the run in the thread window and looks for a matching revision. A direct device session and an MCP token have separate permissions. Only the device session can fetch thread images.
+
+## One MCP send
+
+```mermaid
+sequenceDiagram
+    participant D as T3Delivery
+    participant R as T3Reviewer
+    participant T as T3 Code
+    D->>R: prepare
+    R->>T: t3_thread_read (newest capture, only with an element map)
+    R->>T: t3_attachment_prepare_upload, then upload the bytes
+    D->>R: deliver
+    R->>T: t3_thread_send_attachments
+    alt no confirmation
+        R->>T: t3_thread_read (look for the review nonce)
+        R->>T: send again only after a lost MCP session
+    end
+    D->>R: outcome
+    R->>T: t3_thread_wait, then t3_thread_read (the reply)
+```
+
+## Send states
 
 ```mermaid
 stateDiagram-v2
-    [*] --> pending: POST /api/items
-    pending --> done: POST /api/items/:id/review
-    pending --> [*]: DELETE
-    done --> [*]: DELETE
+    [*] --> idle
+    idle --> uploading: Send
+    uploading --> delivering: image uploaded
+    uploading --> failed: error or cancel, nothing sent
+    delivering --> waiting: send confirmed or found in the thread
+    delivering --> uncertain: send not confirmed
+    waiting --> replied
+    waiting --> needsInput: the agent asks a question
+    waiting --> stopped: reply wait failed or cancelled
+    uncertain --> waiting: Check again finds the review
+    uncertain --> failed: Check again does not find it
+    stopped --> waiting: Check again
+    needsInput --> waiting: Check again
+    failed --> uploading: Send again, same thread
 ```
-
-- For a URL, the CLI or MCP client captures the page and an element map (`selector`, `role`, `text`, `rect`) before it posts the item.
-- One review per item; a second returns 409.
-- A step with speech and no strokes becomes a `voice` mark with `bbox: null`.

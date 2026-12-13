@@ -4,18 +4,21 @@ struct ReviewHeader: View {
     let item: Item
     let link: URL?
     let showMeta: Bool
+    var showOrigin = true
 
     @State private var showDetail = false
 
+    private var origin: String? { showOrigin ? item.originLabel : nil }
+
     private var doneTail: String? {
-        let parts = [item.displayDate?.relativeLabel, item.originLabel].compactMap { $0 }
+        let parts = [item.displayDate?.relativeLabel, origin].compactMap { $0 }
         return parts.isEmpty ? nil : parts.joined(separator: " \u{00B7} ")
     }
 
     private var titleText: some View {
         Text(item.title)
-            .padFont(.title)
-            .foregroundStyle(Theme.text)
+            .font(WaveInk.font(22))
+            .foregroundStyle(WaveInk.text)
             .lineLimit(1)
             .truncationMode(.tail)
     }
@@ -30,20 +33,20 @@ struct ReviewHeader: View {
                 }
             }
             .padFont(.meta)
-            .foregroundStyle(Theme.textSecondary)
+            .foregroundStyle(WaveInk.secondary)
             .lineLimit(1)
             .fixedSize()
-        } else if let origin = item.originLabel {
+        } else if let origin {
             Text(origin)
                 .padFont(.meta)
-                .foregroundStyle(Theme.textSecondary)
+                .foregroundStyle(WaveInk.secondary)
                 .lineLimit(1)
                 .fixedSize()
         }
     }
 
     private var hasLandscapeMeta: Bool {
-        showMeta && (item.isDone || item.originLabel != nil)
+        showMeta && (item.isDone || origin != nil)
     }
 
     var body: some View {
@@ -54,7 +57,7 @@ struct ReviewHeader: View {
                         titleText
                         item.statusLabel
                             .padFont(.meta)
-                            .foregroundStyle(Theme.textSecondary)
+                            .foregroundStyle(WaveInk.secondary)
                             .lineLimit(1)
                             .fixedSize()
                     }
@@ -71,7 +74,7 @@ struct ReviewHeader: View {
                                 titleText
                                 item.statusLabel
                                     .padFont(.meta)
-                                    .foregroundStyle(Theme.textSecondary)
+                                    .foregroundStyle(WaveInk.secondary)
                                     .lineLimit(1)
                                     .fixedSize()
                             }
@@ -80,6 +83,13 @@ struct ReviewHeader: View {
                         titleText
                     }
                 }
+            }
+            .padding(.trailing, 20)
+            .overlay(alignment: .trailing) {
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(WaveInk.secondary)
+                    .accessibilityHidden(true)
             }
             .frame(minHeight: 44)
             .contentShape(Rectangle())

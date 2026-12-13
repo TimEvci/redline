@@ -7,7 +7,7 @@ enum SampleReview {
     static let item = Item(
         id: "sample",
         title: "Review the Marlow homepage",
-        note: "This is a sample. Circle something and say what you want changed. Then tap Send.",
+        note: "Circle something and say what should change.",
         createdAt: IsoDate.string(Date(timeIntervalSince1970: 0)),
         status: "pending",
         imageSize: Size(w: 1600, h: 1000),
@@ -15,6 +15,12 @@ enum SampleReview {
         annotatedUrl: nil,
         reviewedAt: nil
     )
+
+    static let elements = [
+        PageElement(selector: "h1", role: "heading", text: "Plan the week you actually want", rect: Rect(x: 102, y: 194, w: 630, h: 292)),
+        PageElement(selector: "li.monday", role: "listitem", text: "Draft the Q3 proposal", rect: Rect(x: 878, y: 354, w: 624, h: 71)),
+        PageElement(selector: "li.thursday", role: "listitem", text: "Send the invoice batch", rect: Rect(x: 878, y: 549, w: 624, h: 66))
+    ]
 
     static func image() -> UIImage? { UIImage(named: imageName) }
 }
@@ -51,34 +57,27 @@ struct SampleResult: Identifiable {
     }
 }
 
-enum SampleExit {
-    case done
-    case connect
-}
-
 struct SampleFlow: View {
-    var connected = false
     var guided = false
-    let onExit: (SampleExit) -> Void
+    let onExit: () -> Void
     @State private var result: SampleResult?
 
     var body: some View {
         NavigationStack {
             ReviewView(
                 item: SampleReview.item,
-                demo: ReviewView.Demo(close: { onExit(.done) }, send: { result = SampleResult(body: $0) }, guided: guided)
+                demo: ReviewView.Demo(close: onExit, send: { result = SampleResult(body: $0) }, guided: guided)
             )
         }
         .sheet(item: $result) { result in
-            SampleResultSheet(result: result, connected: connected, onExit: onExit) { self.result = nil }
+            SampleResultSheet(result: result, onExit: onExit) { self.result = nil }
         }
     }
 }
 
 private struct SampleResultSheet: View {
     let result: SampleResult
-    let connected: Bool
-    let onExit: (SampleExit) -> Void
+    let onExit: () -> Void
     let keepDrawing: () -> Void
 
     private static var deviceName: String { UIDevice.current.userInterfaceIdiom == .pad ? "iPad" : "iPhone" }
@@ -131,9 +130,6 @@ private struct SampleResultSheet: View {
                         .accessibilityLabel("Your page with your marks drawn on it")
                 }
                 steps.id("steps")
-                Text("With a real page, each mark also lists the page elements under it.")
-                    .padFont(.meta)
-                    .foregroundStyle(Theme.textTertiary)
             }
             .frame(maxWidth: 560, alignment: .leading)
             .frame(maxWidth: .infinity)
@@ -143,7 +139,7 @@ private struct SampleResultSheet: View {
         .background(Theme.bg.ignoresSafeArea())
         .safeAreaInset(edge: .bottom) {
             VStack(spacing: Space.s12) {
-                Button { onExit(connected ? .done : .connect) } label: { Text(connected ? "Done" : "Connect your Mac") }
+                Button(action: onExit) { Text("Done") }
                     .buttonStyle(PrimaryButtonStyle(fullWidth: true))
                 Button(action: keepDrawing) { Text("Keep drawing") }
                     .buttonStyle(SecondaryButtonStyle(fullWidth: true))
@@ -158,7 +154,7 @@ private struct SampleResultSheet: View {
 
     private var steps: some View {
         VStack(alignment: .leading, spacing: Space.s8) {
-            sectionTitle("Steps", count: result.steps.count)
+            sectionTitle("Feedback", count: result.steps.count)
             card {
                 ForEach(Array(result.steps.enumerated()), id: \.element.id) { index, step in
                     if index > 0 { Divider().overlay(Theme.separator) }
@@ -169,17 +165,10 @@ private struct SampleResultSheet: View {
     }
 
     private func stepRow(_ step: SampleStep) -> some View {
-        let strokes = step.strokes == 1 ? "1 stroke" : "\(step.strokes) strokes"
-        let detail = step.box.map { box in
-            "\(strokes) \u{00B7} x \(Int(box.x)) y \(Int(box.y)) \u{00B7} \(Int(box.w)) \u{00D7} \(Int(box.h)) px"
-        } ?? "voice"
         return VStack(alignment: .leading, spacing: Space.s4) {
-            Text("Step \(step.id)")
+            Text(step.box == nil ? "Voice note" : "Marked area")
                 .padFont(.button)
                 .foregroundStyle(Theme.text)
-            Text(verbatim: detail)
-                .font(.mono(.footnote))
-                .foregroundStyle(Theme.textTertiary)
             ForEach(Array(step.words.enumerated()), id: \.offset) { _, line in
                 Text("\u{201C}\(line)\u{201D}")
                     .padFont(.note)
@@ -231,11 +220,11 @@ struct TryItGuide: View {
 
         var text: String {
             switch self {
-            case .talk: "Double-tap your Pencil to start talking"
+            case .talk: "Tap Record to start talking"
             case .circle: "Circle something and say why"
-            case .stop: "Double-tap again to stop"
+            case .stop: "Tap Stop to keep your words"
             case .draw: "Circle something on the page"
-            case .send: "Tap Send to see what your agent gets"
+            case .send: "Tap Preview to check your feedback"
             }
         }
 

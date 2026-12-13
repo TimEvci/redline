@@ -12,6 +12,7 @@ enum PencilRouting {
         return toolsVisible ? .ignore : .system
     }
 
+    @MainActor
     static func foreignInteractions(in root: UIView, ours: UIPencilInteraction?) -> [UIPencilInteraction] {
         var found: [UIPencilInteraction] = []
         var queue = [root]

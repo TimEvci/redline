@@ -1,92 +1,73 @@
-# I redline my agent's UI work with Apple Pencil
+# I'd rather draw than type
 
-<!-- TODO(Tim): add a personal opening line. Why you started, and what pushed you over the edge. -->
+Yesterday I was polishing a UI with my coding agent, and I caught myself making up a vocabulary. "The card under pricing." "The second button in the header." Make this bigger. Make that smaller. Make it feel more polished. I took a screenshot of one corner, sent it, typed "this doesn't look good," and waited. Then I did it again.
 
-My coding agents build UI fast. Reviewing it is slow.
+It took a lot of time, and the result still wasn't it. Some things are hard to describe without pointing at them.
 
-I look at a page. I see that the card is too wide, the button is the wrong red, and that heading should go. Then I type it out. "The second card, the one under pricing, the padding is off." The agent guesses which element I mean. It guesses wrong about one time in three. I type again.
+## Pen and paper
 
-Pointing is faster than describing. So I built a way to point.
+I was born in the nineties, so I still pick up pen and paper to think. When I want a wireframe, a flow chart or a graph, I draw it, take a photo and send it to my agent. A picture really is worth a thousand words.
 
-## What Redline does
+That works for new ideas. It doesn't work for polishing a screen that already exists. For that, I need to draw on the screen itself.
 
-An agent asks for a review. The request lands in an app on my iPad. I draw on it with Apple Pencil. I tap Send. The agent gets my marks back.
+I had the tool for it already. In 2022 I bought an iPad mini and an Apple Pencil. The plan was to read books on software and personal growth and annotate them, the way some people mark up their paperbacks, but without the paper trail. It was never seamless. I didn't enjoy it, and I gave up. Since then the iPad has mostly been for shows and films.
 
-I use a small convention for the marks:
+Yesterday I thought: why not use it for this?
 
-- Red ink means change this.
-- A cross means remove this.
-- An arrow means move this.
+## Draw and talk
 
-And I talk while I draw. A double-tap on the Pencil starts the mic. The iPad turns my voice into text on the device, so no audio leaves it. Each mark and what I said while drawing it becomes one step. Words between marks become a voice step of their own. The agent gets the steps in the order I made them.
+I have large hands, and I never liked typing on a phone or an iPad mini. I want a real keyboard or none at all. So the app has one rule: taps, Pencil and voice. Nothing else.
 
-The app has one rule: taps, Pencil and voice. Nothing else. There is no keyboard anywhere, not even to connect: pairing is a QR scan. When the speech recognizer mishears a code word, I don't fix it. The agent does, from the code it already knows, and it restates each step before it acts.
+The Apple Pencil already has a double-tap. Normally it switches between the pen and the eraser. In Redline, a double-tap turns on the mic. I draw on the page and talk while I draw. Every mark, and what I said while I made it, becomes a step. The steps sit on a timeline, a bit like a video editor, so I can replay a review and redo a step I got wrong.
 
-The agent can read my handwriting from the image. But the image is not the main point. The main point is what the marks touch.
+It doesn't have to be a UI. Agents run on Markdown files: plans, specs, docs. On the iPad I can read them properly, underline a line and say what's wrong with it.
 
-## Marks that know the DOM
+<!-- TODO: the 60-second demo video. See video-script.md. -->
 
-When the agent sends a URL, Redline does not take a flat screenshot only. It loads the page in a headless browser. It takes a full-page screenshot, and it records every meaningful element: selector, role, text, and position.
+## How it reaches the agent
 
-When I send my strokes back, the server groups them into marks. For each mark, it finds the elements under it and scores them. The agent gets a list like this:
+I already run my agents in T3 Code, and I reach my Mac from anywhere with Tailscale. So the setup was obvious: a small server on the Mac at home, a CLI and an MCP server for the agent, and the iPad app at the other end.
+
+The agent asks for a review. A notification lands on my iPad. I draw, talk and tap Send. The agent gets back the steps: what I drew, what I said, and what is under each mark.
+
+That last part matters most. When the agent sends a URL, my Mac loads the page and records every element on it. If I scratch out a title and say "call this something else," the agent knows I mean the `h1`. It doesn't have to guess.
 
 ```
-Mark 1: mark, bbox 0,0 1080x880, 1 stroke
-  - ol > li:nth-child(2) (listitem) "Dual-read..." score 0.88
+TODO: paste the output of one real review from the current build.
 ```
 
-Now "that thing" has a selector. The agent edits the right file at the right place.
+For a Markdown file, each step points to the exact source lines.
 
-The agent can ask by CLI (`redline request --url ...`) or by MCP (`request_review`). It works with Claude Code, Codex and Cursor. It also works with anything that can run a shell command.
+Setup follows the same idea. There are no shell scripts to copy. The repo has an agent skill, and you paste one line into your agent:
 
-<!-- TODO(Tim): embed the 60-second demo video here. See video-script.md. -->
+```text
+Set up Redline from github.com/TimEvci/redline and connect my iPad.
+```
 
-## The 443 problem
+I think that's how tools get installed now, and I wanted to respect that.
 
-My first version loaded the dev server inside the iPad app. It did not work. My tailnet allows one port into my Mac: 443. A dev server runs on port 3000, or 5173, or whatever. The iPad could not reach it.
+## Fifteen minutes, then a day
 
-I could have changed the network rules. I did not want a tool that needs that.
+I started with a throwaway prototype called Ink, because I didn't expect it to work. It worked in fifteen minutes. Within the hour, the basics were there.
 
-So capture happens on the Mac. The Mac can reach its own dev server. It takes the screenshot and the element map. The iPad only needs to load a PNG and send back strokes. Both go through one HTTPS port, under a path prefix, with `tailscale serve`. One command sets it up.
+Then I rebuilt it properly as Redline. From that point I used the tool to improve the tool. I opened the app on my iPad, wrote "this is good" and "this is not" with the Pencil, talked through what bothered me, and sent it to the agent building the app. It's a bit funny, and it's also the best test I could ask for.
 
-The side effect is good. The iPad does not need to run your app, so it works with any web page, and with a Markdown plan rendered to an image.
+It feels quick. Reviewing a UI is snappy now, and not being forced to type is a relief. Voice depends on the iPad understanding you. Mine mostly does, and the agent fixes misheard code words from context.
 
-## How I built it
+About 24 hours later, it's a product. I ran security audits, because it runs on my own network and I didn't want to get that wrong. Then came the parts I care about most: gestures, animations, haptics, a legal pad look, and a Pencil squeeze on the newer Pencils.
 
-I built Redline with agents, one slice at a time. Each slice was a thin cut through every layer:
+## Make it work, make it right
 
-1. The server and CLI.
-2. The iPad app core: inbox, canvas, send.
-3. The element map and mark matching.
-4. The MCP server.
-5. A design pass and the icon.
-6. Push notifications.
-7. Install and the agent skill.
-8. This launch kit.
+I think of it with the 80/20 rule. Making it work is 20% of the effort for 80% of the result. A bit more effort takes you to 90%, and that last stretch is what you feel: how snappy it is, the gestures, the animations, the small interactions. Most of it is psychology. You notice when it's there, even if you can't name it.
 
-I wrote the plan, reviewed each diff, and ran the final checks. The agents wrote most of the code. A rule I kept: done means typecheck, lint and tests pass, and I saw the result with my own eyes. A worker's summary is not proof.
+In the age of AI, I think that stretch matters more, not less. A lot of slop is going out. Ten percent more effort makes a product feel made by someone. Artisanal, if you like.
 
-<!-- TODO(Tim): add one or two honest lines about what the agents got wrong, and what you fixed by hand. -->
+## Make do with what you have
 
-## What I learned
+I don't expect many people to use this. You need a Mac, an iPad and a Pencil, and not everyone has those. That's fine.
 
-- The first run of a thing that works is not a launch. The polish pass found more bugs than the feature work.
-- Scale matters. On a 2000 px screenshot, a normal pen line looks hair-thin. Redline lays the page out at about 1100 points wide, so the pen feels right.
-- The paper stays white in dark mode. The ink must look the same in the app and in the file the agent reads.
-- Files are enough. No database.
+The point is to make the most of what you already have. I had an iPad I barely used, a Pencil in a drawer and a habit of thinking on paper. One day later, they're how I review my agents' work. You don't need to buy anything new. Improving your own setup can make you a lot more productive.
 
-## Replay
+Redline is open source and MIT licensed. Take it and change it to fit you. A TestFlight build is coming, so you won't need Xcode to try it.
 
-A review is a sequence, so the app shows it like a video editor. One track holds the ink, one holds the voice, and a playhead runs over both. Blocks that line up belong together. Press play and the drawing redraws itself with my words as captions. While I draw, the timeline slides away.
-
-## What's next
-
-- An App Store build with a sample review, so you do not need Xcode.
-- Other uses for the same pieces: an ordered drawing with voice and replay also fits tutoring, or a pen tablet with voiceover.
-- Live preview marks in the app, if I can solve the network problem.
-- More mark kinds, such as circles for "look here".
-- Better matching for pages with many nested elements.
-
-Redline is open source and MIT licensed. It has no auth, so keep it on a private network.
-
-<!-- TODO(Tim): add the repo link and your contact line. Publish on tevci.dev, then share on X (see social.md). -->
+<!-- TODO: repo link and contact line. The repo is private: make it public before you publish. -->

@@ -1,4 +1,3 @@
-node_modules
 ios/*.xcodeproj
 ios/build
 .DS_Store
@@ -8,3 +7,5 @@ ios/Local.xcconfig
 ios/Redline/Info.plist
 .claude/worktrees/
 ios/NotificationService/Info.plist
+ios/.build
+ios/.swiftpm

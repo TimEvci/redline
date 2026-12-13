@@ -92,9 +92,8 @@ struct PrimaryButtonStyle: ButtonStyle {
             .frame(minHeight: 44)
             .frame(maxWidth: fullWidth ? .infinity : nil)
             .background(Theme.accentFill, in: Capsule())
-            .opacity(configuration.isPressed ? 0.82 : (isEnabled ? 1 : 0.4))
-            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.97 : 1)
-            .animation(.easeOut(duration: 0.15), value: configuration.isPressed)
+            .opacity(isEnabled ? 1 : 0.4)
+            .modifier(WaveTouch(down: configuration.isPressed, scale: 0.974))
             .contentShape(Capsule())
     }
 }
@@ -119,8 +118,7 @@ struct SecondaryButtonStyle: ButtonStyle {
             .background(configuration.isPressed ? Theme.surfaceSunken : Theme.surface, in: Capsule())
             .overlay(Capsule().strokeBorder(Theme.separator, lineWidth: Line.border))
             .opacity(isEnabled ? 1 : 0.4)
-            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.97 : 1)
-            .animation(.easeOut(duration: 0.15), value: configuration.isPressed)
+            .modifier(WaveTouch(down: configuration.isPressed, scale: 0.974))
             .contentShape(Capsule())
     }
 }
@@ -130,9 +128,7 @@ struct ChromePressStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .opacity(configuration.isPressed ? 0.6 : 1)
-            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.96 : 1)
-            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
+            .modifier(WaveTouch(down: configuration.isPressed))
     }
 }
 
@@ -269,38 +265,41 @@ struct ToastHost: ViewModifier {
     }
 }
 
-struct PairingConfirmSheet: View {
-    let target: String
-    let onConnect: () -> Void
-    let onCancel: () -> Void
+struct ServerAddress: View {
+    let text: String
+    var font: Font = .callout.monospaced()
+    var color: Color = Theme.textSecondary
+    var expands = false
 
-    private var host: String {
-        let url = URL(string: target)
-        guard let name = url?.host() else { return target }
-        if let port = url?.port { return "\(name):\(port)" }
-        return name
-    }
+    @State private var revealed = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: Space.s16) {
-                Text("Connect to")
-                    .padFont(.display)
-                    .foregroundStyle(Theme.text)
-                ServerAddress(text: host, font: .mono(.title3), color: Theme.text)
-                Text("Only connect to a Mac you control.")
-                    .padFont(.meta)
-                    .foregroundStyle(Theme.textSecondary)
-                Button("Connect", action: onConnect)
-                    .buttonStyle(PrimaryButtonStyle(fullWidth: true))
-                Button("Cancel", action: onCancel)
-                    .buttonStyle(SecondaryButtonStyle(fullWidth: true))
+        Button {
+            Haptics.selection()
+            revealed.toggle()
+        } label: {
+            HStack(spacing: Space.s8) {
+                Text(text)
+                    .font(font)
+                    .foregroundStyle(color)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .blur(radius: revealed ? 0 : 6)
+                if expands { Spacer(minLength: 0) }
+                Image.icon(revealed ? "eye.slash" : "eye")
+                    .symbolReplace(reduceMotion: reduceMotion)
+                    .font(font)
+                    .foregroundStyle(color)
             }
-            .padding(Space.s20)
+            .animation(.easeOut(duration: 0.18), value: revealed)
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
         }
-        .scrollBounceBehavior(.basedOnSize)
-        .presentationDetents([.medium, .large])
-        .presentationBackground(Theme.bg)
+        .buttonStyle(ChromePressStyle())
+        .accessibilityLabel("Address")
+        .accessibilityValue(revealed ? text : "Hidden")
+        .accessibilityHint(revealed ? "Hides the address" : "Shows the address")
     }
 }
 
