@@ -4,8 +4,8 @@ options:
   deploymentTarget:
     iOS: "18.0"
 configFiles:
-  Debug: Local.xcconfig
-  Release: Local.xcconfig
+  Debug: Base.xcconfig
+  Release: Base.xcconfig
 targets:
   Redline:
     type: application

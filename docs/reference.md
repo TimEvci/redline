@@ -47,7 +47,7 @@ When using MCP, add image access separately in Settings → Image access. Paste 
 bin/check
 ```
 
-`bin/check` needs macOS with Xcode 16 or later (Swift 6 and the iOS 18 SDK), XcodeGen, and `ios/Local.xcconfig`. CI copies `ios/Local.xcconfig.example` for it. It runs:
+`bin/check` needs macOS with Xcode 16 or later (Swift 6 and the iOS 18 SDK) and XcodeGen. It does not need `ios/Local.xcconfig` or a team. It runs:
 
 - `swift test` on `ios/Package.swift`. The `RedlineTests` target tests the app's T3 sources (`T3Mcp`, `T3OAuth`, `T3Review`, `T3Delivery`) on macOS. Network tests use a scripted `URLProtocol` with fixed replies for each test.
 - The `RepoRulesTests` target, which enforces the repo rules.

@@ -5,11 +5,6 @@ root="$(cd "$(dirname "$0")/.." && pwd)"
 out="${REDLINE_CHECK_DIR:-${TMPDIR:-/tmp}/redline-check}"
 cd "$root/ios"
 
-if [ ! -f Local.xcconfig ]; then
-  echo "ios/Local.xcconfig is missing. Copy ios/Local.xcconfig.example to ios/Local.xcconfig first." >&2
-  exit 1
-fi
-
 swift test --scratch-path "$out/spm"
 
 mkdir -p "$out/xcode"
