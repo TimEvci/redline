@@ -40,6 +40,7 @@ targets:
               - redline
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
+        NSCameraUsageDescription: Redline scans the QR code that pairs it with T3 Code.
         NSMicrophoneUsageDescription: Redline records your voice notes while you review. Audio stays on this device.
         NSSpeechRecognitionUsageDescription: Redline turns your voice notes into text on this device.
         NSLocalNetworkUsageDescription: Redline signs in to T3 Code on your network.
