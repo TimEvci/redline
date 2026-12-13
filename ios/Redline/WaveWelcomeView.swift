@@ -1,30 +1,45 @@
 import SwiftUI
 
 struct WaveWelcomeView: View {
-    let setup: WelcomeConnection
     let wide: Bool
-    let leaveDemo: () -> Void
-    @Environment(\.accessibilityReduceMotion) private var reduced
+    let start: () -> Void
 
     var body: some View {
-        VStack(alignment: wide ? .leading : .center, spacing: 0) {
-            if wide { WaveBrand().padding(.bottom, 30) }
-            Text(wide ? "Draw it.\nSay it." : "Draw it. Say it.")
-                .font(WaveInk.font(wide ? 76 : 52, .bold))
-                .tracking(-3)
-                .lineSpacing(-8)
-                .lineLimit(2)
-                .minimumScaleFactor(0.75)
-                .accessibilityAddTraits(.isHeader)
-            Text("Mark up your agent’s work and see the revision in the same thread.")
-                .font(WaveInk.font(20, .medium))
-                .foregroundStyle(WaveInk.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.top, 14)
-                .padding(.bottom, wide ? 36 : 0)
-            if wide { T3QuickSetup(setup: setup, leaveDemo: leaveDemo) }
+        let layout = wide ? AnyLayout(HStackLayout(alignment: .center, spacing: 56)) : AnyLayout(VStackLayout(spacing: 36))
+        layout {
+            VStack(alignment: wide ? .leading : .center, spacing: 0) {
+                WaveBrand().padding(.bottom, wide ? 30 : 24)
+                Text(wide ? "Draw it.\nSay it." : "Draw it. Say it.")
+                    .font(WaveInk.font(wide ? 76 : 56, .bold))
+                    .tracking(-3)
+                    .lineSpacing(-8)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.75)
+                    .accessibilityAddTraits(.isHeader)
+                Text("Mark up your agent’s work and see the revision in the same thread.")
+                    .font(WaveInk.font(20, .medium))
+                    .foregroundStyle(WaveInk.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, 14)
+                if wide { action(leading: true).padding(.top, 40) }
+            }
+            .multilineTextAlignment(wide ? .leading : .center)
+            .frame(maxWidth: wide ? 440 : 520)
+            WaveDemo().frame(maxWidth: wide ? .infinity : 620)
+            if !wide { action(leading: false) }
         }
-        .multilineTextAlignment(wide ? .leading : .center)
-        .animation(reduced ? nil : .snappy(duration: 0.28), value: setup.manual)
+    }
+
+    private func action(leading: Bool) -> some View {
+        VStack(alignment: leading ? .leading : .center, spacing: 14) {
+            WaveAction("Get started", icon: "arrow.right", primary: true, action: start)
+            Text("Works with T3 Code today. More platforms are coming.")
+                .font(WaveInk.font(15, .medium))
+                .foregroundStyle(WaveInk.secondary)
+                .multilineTextAlignment(leading ? .leading : .center)
+                .padding(.horizontal, leading ? 20 : 0)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: 400)
     }
 }

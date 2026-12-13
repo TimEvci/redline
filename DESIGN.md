@@ -89,7 +89,7 @@ Bundled fonts (`ios/Redline/Fonts`), loaded as variable fonts through `PadFont` 
 - **Drafts:** leaving a pending review (back, background, or opening another) saves the drawing, the spoken words and the stroke ids to `drafts/<id>/` in Application Support. Opening the review restores them. Send, delete, and a review that leaves the server clear the draft. A draft with no strokes and no words is deleted.
 - Use a tactile capsule with a small contrasting action glyph. Keep the texture subtle enough for the label to stay legible.
 - **Settings cards:** a status line with a text action on the right, a hairline, then a detail line with an SF Symbol.
-- Start with optional offline practice. Finish at the library and remember completion separately from pairing.
+- **Onboarding:** three screens with one action each. Welcome shows the before and after. Try it teaches draw, Pencil double-tap to talk, and Pencil Pro squeeze to scroll, each with a tap fallback. Connect pairs T3 Code. Remember the finished tour separately from pairing, so a sign-out returns to Connect.
 - Pencil double-tap starts or stops recording by default when speech is available. Respect the reviewer’s Pencil settings.
 - **Skeleton:** `surfaceSunken` blocks with a gentle opacity pulse. Never a centred spinner.
 
