@@ -38,9 +38,8 @@ struct WaveWelcomeView: View {
                 .font(WaveInk.font(15, .medium))
                 .foregroundStyle(WaveInk.secondary)
                 .multilineTextAlignment(leading ? .leading : .center)
-                .padding(.horizontal, leading ? 20 : 0)
                 .fixedSize(horizontal: false, vertical: true)
         }
-        .frame(maxWidth: 400)
+        .frame(maxWidth: 400, alignment: leading ? .leading : .center)
     }
 }
