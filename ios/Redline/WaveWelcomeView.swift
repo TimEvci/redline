@@ -33,7 +33,7 @@ struct WaveWelcomeView: View {
     private func action(leading: Bool) -> some View {
         VStack(alignment: leading ? .leading : .center, spacing: 14) {
             WaveAction("Get started", icon: "arrow.right", primary: true, action: start)
-            Text("Works with T3 Code today. More platforms are coming.")
+            Text("Works with T3 Code out of the box.")
                 .font(WaveInk.font(15, .medium))
                 .foregroundStyle(WaveInk.secondary)
                 .multilineTextAlignment(leading ? .leading : .center)

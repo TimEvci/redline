@@ -82,6 +82,8 @@ struct WavePractice: View {
     @State private var drew = false
     @State private var talked = false
     @State private var switched = false
+    @AppStorage(PencilKind.key) private var pencilKind = PencilKind.unknown
+    @State private var probe = PencilProbe()
     @GestureState private var translation = CGSize.zero
 
     private var speaking: Bool { voice.phase == .listening || voice.phase == .preparing }
@@ -104,7 +106,8 @@ struct WavePractice: View {
                         if !voiceOff { roundControl(speaking ? "stop.fill" : "mic", speaking ? "Stop talking" : "Talk", on: speaking, action: toggleVoice) }
                     }
                     lesson(3, "Switch to scroll", scrollDetail, done: switched, active: drew && (talked || voiceOff) && !switched) {
-                        roundControl(scroll ? "pencil.tip" : "hand.draw", scroll ? "Draw with Pencil" : "Scroll with Pencil", on: scroll, action: switchMode)
+                        roundControl(scroll ? "pencil.tip" : "hand.draw", scroll ? "Draw with Pencil" : "Scroll with Pencil", on: scroll,
+                                     callout: pencilKind == .other && !switched, action: switchMode)
                     }
                 }
                 WaveAction(allDone ? "Connect T3 Code" : "Continue", icon: "arrow.right", primary: allDone, action: next)
@@ -160,8 +163,14 @@ struct WavePractice: View {
     }
 
     private var scrollDetail: String {
-        if scroll { return "Drag to move the page. Squeeze again to draw." }
-        return "Squeeze Apple Pencil Pro to switch from pen to scroll. Or tap the hand."
+        switch pencilKind {
+        case .pro:
+            return scroll ? "Drag to move the page. Squeeze again to draw." : "Squeeze your Pencil to switch from pen to scroll."
+        case .other:
+            return scroll ? "Drag to move the page. Tap the pen to draw again." : "Tap the hand to switch from pen to scroll."
+        case .unknown:
+            return scroll ? "Drag to move the page. Squeeze again or tap the pen to draw." : "Squeeze Apple Pencil Pro to switch from pen to scroll. Or tap the hand."
+        }
     }
 
     private func lesson(_ number: Int, _ title: String, _ detail: String, done: Bool, active: Bool,
@@ -195,14 +204,15 @@ struct WavePractice: View {
         .accessibilityValue(done ? "Done" : "")
     }
 
-    private func roundControl(_ symbol: String, _ label: String, on: Bool, action: @escaping () -> Void) -> some View {
+    private func roundControl(_ symbol: String, _ label: String, on: Bool, callout: Bool = false, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: symbol)
                 .font(.system(size: 18, weight: .medium))
                 .foregroundStyle(on ? WaveInk.background : WaveInk.text)
                 .frame(width: 44, height: 44)
-                .background(on ? WaveInk.text : WaveInk.background, in: Circle())
-                .overlay(Circle().strokeBorder(WaveInk.text.opacity(on ? 0 : 0.22)))
+                .background(on ? WaveInk.text : callout ? WaveInk.accent : WaveInk.background, in: Circle())
+                .overlay(Circle().strokeBorder(WaveInk.text.opacity(on || callout ? 0 : 0.22)))
+                .symbolEffect(.bounce, options: .repeat(.periodic(delay: 1.6)), isActive: callout && !reduced)
         }
         .accessibilityLabel(label)
     }
@@ -213,7 +223,7 @@ struct WavePractice: View {
             ZStack(alignment: .topLeading) {
                 JuniperPage(revised: false)
                     .overlay {
-                        PracticeInk(reset: reset, enabled: !scroll, began: { drew = true }, doubleTap: pencilTap, squeeze: switchMode)
+                        PracticeInk(reset: reset, enabled: !scroll, began: { drew = true }, doubleTap: pencilTap, squeeze: pencilSqueeze, rolled: noteRoll)
                             .allowsHitTesting(!scroll)
                     }
                     .frame(width: 636, height: 465)
@@ -273,6 +283,22 @@ struct WavePractice: View {
             switched = true
         }
         UIAccessibility.post(notification: .announcement, argument: scroll ? "Scroll with Pencil" : "Draw with Pencil")
+    }
+
+    private func pencilSqueeze() {
+        noteKind(probe.squeezed())
+        switchMode()
+    }
+
+    private func noteRoll(_ roll: CGFloat) {
+        guard pencilKind != .pro else { return }
+        noteKind(probe.observe(roll: roll))
+    }
+
+    private func noteKind(_ kind: PencilKind) {
+        if kind != .unknown, kind != pencilKind {
+            withAnimation(reduced ? nil : .snappy(duration: 0.22)) { pencilKind = kind }
+        }
     }
 
     private func pencilTap() {
@@ -374,6 +400,7 @@ private struct PracticeInk: UIViewRepresentable {
     let began: () -> Void
     let doubleTap: () -> Void
     let squeeze: () -> Void
+    let rolled: (CGFloat) -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
     func makeUIView(context: Context) -> PKCanvasView {
@@ -385,6 +412,9 @@ private struct PracticeInk: UIViewRepresentable {
         view.tool = PKInkingTool(.pen, color: UIColor(WaveInk.vermilion), width: 4)
         view.delegate = context.coordinator
         view.addInteraction(UIPencilInteraction(delegate: context.coordinator))
+        let roll = RollProbe { context.coordinator.parent.rolled($0) }
+        roll.delegate = context.coordinator
+        view.addGestureRecognizer(roll)
         return view
     }
     func updateUIView(_ view: PKCanvasView, context: Context) {
@@ -392,13 +422,34 @@ private struct PracticeInk: UIViewRepresentable {
         context.coordinator.parent = self
         view.drawingGestureRecognizer.isEnabled = enabled
     }
-    final class Coordinator: NSObject, PKCanvasViewDelegate, UIPencilInteractionDelegate {
+    final class Coordinator: NSObject, PKCanvasViewDelegate, UIPencilInteractionDelegate, UIGestureRecognizerDelegate {
         var parent: PracticeInk
         init(_ parent: PracticeInk) { self.parent = parent }
         func canvasViewDidBeginUsingTool(_ canvasView: PKCanvasView) { parent.began() }
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
         func pencilInteraction(_ interaction: UIPencilInteraction, didReceiveTap tap: UIPencilInteraction.Tap) { parent.doubleTap() }
         func pencilInteraction(_ interaction: UIPencilInteraction, didReceiveSqueeze squeeze: UIPencilInteraction.Squeeze) {
             if squeeze.phase == .ended { parent.squeeze() }
         }
     }
+}
+
+private final class RollProbe: UIGestureRecognizer {
+    private let report: (CGFloat) -> Void
+
+    init(report: @escaping (CGFloat) -> Void) {
+        self.report = report
+        super.init(target: nil, action: nil)
+        allowedTouchTypes = [UITouch.TouchType.pencil.rawValue as NSNumber]
+        cancelsTouchesInView = false
+        delaysTouchesBegan = false
+        delaysTouchesEnded = false
+    }
+
+    override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) {
+        for touch in touches where touch.type == .pencil { report(touch.rollAngle) }
+    }
+
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) { state = .failed }
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) { state = .failed }
 }
