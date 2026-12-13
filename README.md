@@ -1,5 +1,8 @@
 <p align="center">
-  <img src="docs/images/icon.png" width="96" height="96" alt="">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/icon-dark.png">
+    <img src="docs/images/icon.png" width="96" height="96" alt="">
+  </picture>
 </p>
 
 <h1 align="center">Redline</h1>
@@ -39,9 +42,9 @@ You need:
 Connect it:
 
 1. On the computer that runs T3 Code, run `t3 pair --tailscale`. It prints a pairing link.
-2. In Redline, tap **Enter MCP manually**, paste the link and tap **Pair this iPad**.
+2. In Redline, tap **Paste a pairing link**, paste the link and tap **Pair this iPad**.
 
-The pairing lets Redline read your threads, send messages, and read files on that computer, so agent images saved as files show up. You can revoke "Redline for iPad" in T3 Code at any time. **Connect T3 Code** opens T3 Code's Environments screen if T3 Code is on the iPad. **Enter MCP manually** also accepts a T3 MCP address. See [connection and permissions](docs/reference.md#connect-t3-code).
+The pairing lets Redline read your threads, send messages, and read files on that computer, so agent images saved as files show up. You can revoke "Redline for iPad" in T3 Code at any time. **Connect T3 Code** opens T3 Code's Environments screen if T3 Code is on the iPad. See [connection and permissions](docs/reference.md#connect-t3-code).
 
 ## Send a review
 

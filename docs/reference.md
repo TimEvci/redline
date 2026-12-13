@@ -20,13 +20,12 @@ The welcome page runs locally. Draw anywhere to pause the example. Before hides 
 
 **Connect T3 Code** opens the Environments screen in T3 Mobile. Redline cannot inherit another app’s sign-in. Return with a direct HTTPS pairing link from your host. If T3 Mobile is unavailable, the same field opens in Redline. A Tailscale HTTPS address works when the iPad can reach it. No project, agent skill or camera is required.
 
-A direct link requests `orchestration:read` and `orchestration:operate`. This lets Redline read threads and images, send messages and start or stop tasks. This device grant has no Supervised ceiling. Redline rejects extra permissions, including file access. An old read-only image grant stays read-only.
+A direct link requests `orchestration:read`, `orchestration:operate` and `filesystem:read`. This lets Redline read threads, images and files, send messages and start or stop tasks. A host that withholds `filesystem:read` still pairs, but Redline cannot open linked files. Redline rejects other permissions.
 
-**Enter MCP manually** accepts the same link or a T3 Code URL ending in `/mcp`. An MCP URL starts browser sign-in with PKCE. Choose Supervised to enable sending. Redline stores the token in the iPad keychain. A physical iPad needs HTTPS. Localhost on an iPad refers to the iPad itself.
+**Paste a pairing link** opens the same field. Redline stores the token in the iPad keychain. A physical iPad needs HTTPS. Localhost on an iPad refers to the iPad itself.
 
 ## Device pairing
 
-When using MCP, add image access separately in Settings → Image access. Paste a pairing link from the same host.
 
 - By default it asks only for `orchestration:read`, to read thread attachments such as images and attached Markdown.
 - Reading linked `.md` files is a separate opt-in. It asks for `filesystem:read` too, which lets the iPad read any file in your projects, not only the files a thread links. It is off by default.
@@ -61,7 +60,7 @@ To build onto an iPad, use the steps in the [README](../README.md#setup).
 
 The artwork sources live in `design/`:
 
-- App icon: `design/icon/icon-default.svg`, `design/icon/icon-dark.svg` and `design/icon/icon-tinted.svg`. Export each at 1024 × 1024 px into `ios/Redline/Assets.xcassets/AppIcon.appiconset`. The dark and tinted icons have a transparent background. The stroke geometry is in `design/icon/stroke.md`.
+- App icon: `design/icon/icon-light.svg` and `design/icon/icon-dark.svg`. Export each at 1024 × 1024 px into `ios/Redline/Assets.xcassets/AppIcon.appiconset` as `AppIcon.png` and `AppIcon-Dark.png`. README copies live in `docs/images/icon.png` and `docs/images/icon-dark.png` at 256 px.
 - Sample review: `design/sample/sample.html`. Capture it at 1600 × 1000 px and 1× scale into `ios/Redline/Assets.xcassets/SampleReview.imageset/SampleReview.png`.
 
 ## Font licences

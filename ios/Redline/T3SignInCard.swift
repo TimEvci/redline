@@ -68,7 +68,7 @@ struct T3SignInCard: View {
                 .frame(minHeight: 56)
             case .signedOut:
                 VStack(alignment: .leading, spacing: Space.s12) {
-                    DisclosureGroup("Enter MCP URL manually", isExpanded: $manual) {
+                    DisclosureGroup("Paste a pairing link", isExpanded: $manual) {
                         TextField("Connection address from T3 Code", text: $connection.endpointText)
                             .font(.mono(.callout))
                             .keyboardType(.URL)
@@ -90,7 +90,7 @@ struct T3SignInCard: View {
                             .buttonStyle(PrimaryButtonStyle(fullWidth: true))
                             .disabled(T3Connection.endpoint(from: connection.endpointText) == nil)
                         DisclosureGroup(isExpanded: $help) {
-                            Text("In T3 Code, open Settings \u{203A} Sharing & access and copy the MCP URL. Sign-in opens in the browser. Redline never sends until you tap Send.")
+                            Text("On the computer that runs T3 Code, run t3 pair --tailscale and paste the link here. Redline never sends until you tap Send.")
                                 .padFont(.note)
                                 .foregroundStyle(Theme.textSecondary)
                                 .fixedSize(horizontal: false, vertical: true)

@@ -29,10 +29,10 @@ struct T3QuickSetup: View {
                 }.frame(minHeight: 60)
             } else if setup.manual {
                 VStack(alignment: .leading, spacing: 12) {
-                    Text("Paste your T3 pairing link or MCP URL.")
+                    Text("Paste your T3 pairing link.")
                         .multilineTextAlignment(.leading)
                         .font(WaveInk.font(17))
-                    SecureField("Pairing link or MCP URL", text: $setup.address)
+                    SecureField("Pairing link", text: $setup.address)
                         .focused($focused)
                         .onAppear { if setup.opened == nil { focused = true } }
                         .textInputAutocapitalization(.never)
@@ -43,7 +43,7 @@ struct T3QuickSetup: View {
                         .multilineTextAlignment(.leading)
                         .padding(16)
                         .background(WaveInk.surface, in: RoundedRectangle(cornerRadius: 16))
-                        .accessibilityLabel("Pairing link or MCP URL")
+                        .accessibilityLabel("Pairing link")
                     if let target {
                         Text("On \(target.origin.absoluteString), Redline can read threads, images and files on that Mac, send messages and start or stop tasks.")
                     } else if let endpoint {
@@ -68,7 +68,7 @@ struct T3QuickSetup: View {
                         setup.manual = true
                     }
                 }
-                Button("Enter MCP manually") { setup.manual = true }
+                Button("Paste a pairing link") { setup.manual = true }
                     .frame(minHeight: 44)
             }
             if let message = app.t3.message {
