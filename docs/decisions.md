@@ -14,4 +14,4 @@ A message with selectors tells the agent which elements you meant. If the elemen
 
 ## Why the tests use scripted replies and not a live T3 Code
 
-The checks run on any Mac and in CI with no account or network. Each network test scripts only the replies it needs through `URLProtocol`, and it tests the app's own sources. A live T3 Code run on an iPad is still the proof for sign-in and real agent runs.
+The checks run on any Mac with no account or network. Each network test scripts only the replies it needs through `URLProtocol`, and it tests the app's own sources. A live T3 Code run on an iPad is still the proof for sign-in and real agent runs.

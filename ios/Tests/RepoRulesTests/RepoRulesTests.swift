@@ -156,5 +156,4 @@ enum Repo {
         banned.contains((rel as NSString).lastPathComponent) || Repo.test(#"\.(ts|tsx|mts|cts)$"#, rel) || rel.hasPrefix("node_modules/")
     }
     #expect(hits == [])
-    #expect(!Repo.read(".github/workflows/check.yml").lowercased().contains("bun"))
 }

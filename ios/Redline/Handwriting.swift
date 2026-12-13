@@ -5,8 +5,6 @@ enum Handwriting {
     static let maxLength = 500
 
     static func fill(_ plan: SendPlan, drawing: PKDrawing) async -> SendPlan {
-        // Why: PKStrokeRecognizer ships only in the iOS 27 SDK (Swift 6.4); CI builds with Xcode 26.
-        #if compiler(>=6.4)
         guard #available(iOS 27, *), plan.strokeIDs.count == drawing.strokes.count else { return plan }
         let recognizer = PKStrokeRecognizer(preferredLanguages: nil)
         await recognizer.updateDrawing(drawing)
@@ -23,8 +21,5 @@ enum Handwriting {
             steps.append(body)
         }
         return SendPlan(strokeIDs: plan.strokeIDs, steps: steps)
-        #else
-        return plan
-        #endif
     }
 }
