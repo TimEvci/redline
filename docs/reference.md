@@ -18,7 +18,7 @@ Tap Record or double-tap a supported Apple Pencil. The iPad transcribes speech o
 
 The welcome page runs locally. Draw anywhere to pause the example. Before hides your ink. My marks brings it back. Restart clears practice ink and words. On supported hardware, double-tap the Pencil to start or stop voice input and squeeze Pencil Pro to switch between drawing and panning.
 
-**Connect T3 Code** pairs at once when the clipboard holds a pairing link. Otherwise it opens a field for the link. Create a link in T3 Code under Settings › Access › Create link, or with `t3 pair`. Redline accepts the HTTPS pairing URL and the `t3code://pair` app link. It also opens `redline://pair?pairingUrl=…` links. T3 Mobile cannot create a pairing link or send one back to another app ([pingdotgg/t3code#40666](https://github.com/pingdotgg/t3code/issues/40666)).
+**Connect** pairs at once when the clipboard holds a pairing link. Otherwise it opens a field for the link. Create a link in T3 Code under Settings › Access › Create link, or with `t3 pair`. Redline accepts the HTTPS pairing URL and the `t3code://pair` app link. It also opens `redline://pair?pairingUrl=…` links. T3 Mobile cannot create a pairing link or send one back to another app ([pingdotgg/t3code#40666](https://github.com/pingdotgg/t3code/issues/40666)).
 
 A direct link requests `orchestration:read`, `orchestration:operate` and `filesystem:read`. This lets Redline read threads, images and files, send messages and start or stop tasks. A host that withholds `filesystem:read` still pairs, but Redline cannot open linked files. Redline rejects other permissions.
 

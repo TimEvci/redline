@@ -7,11 +7,11 @@ struct WaveConnectView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text("Connect T3 Code")
+            Text("Connect your agent")
                 .font(WaveInk.font(44, .bold))
                 .tracking(-1.4)
                 .accessibilityAddTraits(.isHeader)
-            Text("Redline sends your marks and words to a thread in T3 Code and shows the reply.")
+            Text("Redline sends your marks and words to your agent’s thread and shows the reply. Pair it with T3 Code on your computer.")
                 .font(WaveInk.font(18, .medium))
                 .foregroundStyle(WaveInk.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -21,7 +21,7 @@ struct WaveConnectView: View {
                 VStack(alignment: .leading, spacing: 16) {
                     step(1, "On your computer, open T3 Code and go to Settings › Access.")
                     step(2, "Create a pairing link and copy it. You can also run t3 pair.")
-                    step(3, "Tap Connect T3 Code below. Redline reads the link from the clipboard.")
+                    step(3, "Tap Connect below. Redline reads the link from the clipboard.")
                 }
                 .padding(.bottom, 32)
             }

@@ -61,7 +61,7 @@ struct T3QuickSetup: View {
                 Button("Back") { setup.address = ""; setup.manual = false }
                     .frame(minHeight: 44)
             } else {
-                WaveAction("Connect T3 Code", icon: "arrow.right", primary: true, action: connectFromClipboard)
+                WaveAction("Connect", icon: "arrow.right", primary: true, action: connectFromClipboard)
             }
             if let message = app.t3.message {
                 Text(message).font(WaveInk.font(16)).foregroundStyle(WaveInk.coral)

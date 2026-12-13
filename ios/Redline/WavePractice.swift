@@ -117,7 +117,7 @@ struct WavePractice: View {
                                      callout: pencilKind == .other && !switched, action: switchMode)
                     }
                 }
-                WaveAction(allDone ? "Connect T3 Code" : "Continue", icon: "arrow.right", primary: allDone, action: next)
+                WaveAction(allDone ? "Connect your agent" : "Continue", icon: "arrow.right", primary: allDone, action: next)
                     .padding(.top, 28)
                     .frame(maxWidth: wide ? .infinity : 400)
                     .frame(maxWidth: .infinity)
