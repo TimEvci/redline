@@ -313,6 +313,23 @@ struct WavePractice: View {
 
     #if DEBUG
     private func debugGestures() async {
+        if UserDefaults.standard.bool(forKey: "RedlineDebugTour") {
+            voice.debugShow(.idle)
+            while !drew { try? await Task.sleep(for: .milliseconds(200)) }
+            try? await Task.sleep(for: .seconds(1.2))
+            let words = ["Move", "the", "map", "above", "Trail", "notes"]
+            for count in 1...words.count {
+                voice.debugShow(.listening, volatile: words.prefix(count).joined(separator: " "))
+                try? await Task.sleep(for: .milliseconds(380))
+            }
+            try? await Task.sleep(for: .seconds(0.8))
+            voice.debugShow(.idle, settled: words.joined(separator: " "))
+            try? await Task.sleep(for: .seconds(1.6))
+            pencilSqueeze()
+            try? await Task.sleep(for: .seconds(2.6))
+            pencilSqueeze()
+            return
+        }
         if app.debugVoice == "listening" {
             drew = true
             voice.debugShow(.listening, settled: "Move the map above", volatile: "Trail notes")
