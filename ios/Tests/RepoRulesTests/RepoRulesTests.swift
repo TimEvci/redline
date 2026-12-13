@@ -157,3 +157,17 @@ enum Repo {
     }
     #expect(hits == [])
 }
+
+@Test func privacyManifestDeclaresRequiredReasonAPIs() {
+    let manifest = Repo.read("ios/Redline/PrivacyInfo.xcprivacy")
+    let app = Repo.files.filter { $0.hasPrefix("ios/Redline/") && $0.hasSuffix(".swift") }.map(Repo.read).joined(separator: "\n")
+    let rules: [(uses: String, category: String, reason: String)] = [
+        (#"\bUserDefaults\b|@AppStorage"#, "NSPrivacyAccessedAPICategoryUserDefaults", "CA92.1"),
+        (#"\bmach_absolute_time\b|\bsystemUptime\b"#, "NSPrivacyAccessedAPICategorySystemBootTime", "35F9.1"),
+        (#"\bcontentModificationDate\b|\bfileModificationDate\b|\bcreationDateKey\b|\.modificationDate\b"#, "NSPrivacyAccessedAPICategoryFileTimestamp", "C617.1"),
+        (#"\bvolumeAvailableCapacity"#, "NSPrivacyAccessedAPICategoryDiskSpace", "E174.1"),
+        (#"\bactiveInputModes\b"#, "NSPrivacyAccessedAPICategoryActiveKeyboards", "54BD.1"),
+    ]
+    let missing = rules.filter { Repo.test($0.uses, app) && !(manifest.contains($0.category) && manifest.contains($0.reason)) }.map(\.category)
+    #expect(missing == [])
+}
