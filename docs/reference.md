@@ -63,7 +63,6 @@ The artwork sources live in `design/`:
 
 - App icon: `design/icon/icon-default.svg`, `design/icon/icon-dark.svg` and `design/icon/icon-tinted.svg`. Export each at 1024 × 1024 px into `ios/Redline/Assets.xcassets/AppIcon.appiconset`. The dark and tinted icons have a transparent background. The stroke geometry is in `design/icon/stroke.md`.
 - Sample review: `design/sample/sample.html`. Capture it at 1600 × 1000 px and 1× scale into `ios/Redline/Assets.xcassets/SampleReview.imageset/SampleReview.png`.
-- Social image: `design/hero/hero.html`, with `design/hero/ipad-review.png`. Capture it at 1200 × 630 px and 2× scale into `docs/images/hero.png`.
 
 ## Font licences
 

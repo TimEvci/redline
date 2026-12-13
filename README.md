@@ -2,17 +2,12 @@
   <img src="docs/images/icon.png" width="96" height="96" alt="">
 </p>
 
-<h1 align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/images/wordmark-dark.svg">
-    <img src="docs/images/wordmark-light.svg" height="52" alt="Redline">
-  </picture>
-</h1>
+<h1 align="center">Redline</h1>
 
 <p align="center"><b>Review your agent's work the way you'd review a person's: point, draw, and talk.</b></p>
 
 <p align="center">
-  <a href="#setup">Setup</a> ·
+  <a href="#get-it">Get it</a> ·
   <a href="#send-a-review">Usage</a> ·
   <a href="docs/reference.md">Reference</a> ·
   <a href="https://tevci.dev/blog/id-rather-draw-than-type/">Why I built it</a>
@@ -32,26 +27,21 @@ Redline is an iPad app that works with [T3 Code](https://github.com/pingdotgg/t3
 - **Safe sends.** If Redline cannot confirm a send, it says so and checks the thread before it sends again.
 - **Try it first.** Draw anywhere on the welcome page before you connect.
 
-## Setup
+## Get it
+
+Redline is coming to TestFlight. The link will be here.
 
 You need:
 
-- A Mac with Xcode 27 or later and [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`brew install xcodegen`).
-- An iPad with iPadOS 18 or later and Developer Mode on.
-- T3 Code on that Mac, reachable from the iPad over HTTPS, for example with Tailscale.
-
-Build the app:
-
-1. Copy `ios/Local.xcconfig.example` to `ios/Local.xcconfig`. Replace `YOURTEAMID` with your Apple developer team id.
-2. Run `cd ios && xcodegen generate && open Redline.xcodeproj`.
-3. Pick your iPad and run the `Redline` scheme.
+- An iPad with iPadOS 18 or later and an Apple Pencil.
+- [T3 Code](https://github.com/pingdotgg/t3code) on any computer, reachable from the iPad over HTTPS, for example with Tailscale.
 
 Connect it:
 
-1. On the Mac, run `t3 pair --tailscale`. It prints a pairing link.
+1. On the computer that runs T3 Code, run `t3 pair --tailscale`. It prints a pairing link.
 2. In Redline, tap **Enter MCP manually**, paste the link and tap **Pair this iPad**.
 
-The pairing lets Redline read your threads, send messages, and read files on that Mac, so agent images saved as files show up. You can revoke "Redline for iPad" in T3 Code at any time. **Connect T3 Code** opens T3 Code's Environments screen if T3 Code is on the iPad. **Enter MCP manually** also accepts a T3 MCP address. See [connection and permissions](docs/reference.md#connect-t3-code).
+The pairing lets Redline read your threads, send messages, and read files on that computer, so agent images saved as files show up. You can revoke "Redline for iPad" in T3 Code at any time. **Connect T3 Code** opens T3 Code's Environments screen if T3 Code is on the iPad. **Enter MCP manually** also accepts a T3 MCP address. See [connection and permissions](docs/reference.md#connect-t3-code).
 
 ## Send a review
 
@@ -60,22 +50,15 @@ The pairing lets Redline read your threads, send messages, and read files on tha
 3. Tap Preview and check the destination and your words.
 4. Tap Send. Redline uploads the marked image, sends your words to the thread, and shows the reply.
 
-## How it works
+## Contribute
 
-```mermaid
-sequenceDiagram
-    participant I as iPad app
-    participant T as T3 Code
-    participant A as Agent run
-    I->>T: pair or sign in
-    I->>T: list projects and threads
-    I->>T: read the thread's images and notes
-    I->>T: upload the marked image
-    I->>T: send the message and attachment to the thread
-    T->>A: start a run
-    I->>T: wait for the run
-    I->>T: read the reply
-```
+You need a Mac with Xcode 27 or later and [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`brew install xcodegen`).
+
+1. Copy `ios/Local.xcconfig.example` to `ios/Local.xcconfig`. Replace `YOURTEAMID` with your Apple developer team id.
+2. Run `cd ios && xcodegen generate && open Redline.xcodeproj`.
+3. Pick your iPad and run the `Redline` scheme.
+
+Run `bin/check` before you open a pull request.
 
 ## More
 
