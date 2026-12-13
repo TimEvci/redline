@@ -114,22 +114,7 @@ struct WavePractice: View {
                 .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
         }
         .buttonStyle(ChromePressStyle())
-        .task(id: playing) {
-            guard playing else { return }
-            do {
-                while !Task.isCancelled {
-                    stage = .draw
-                    progress = 0
-                    try await Task.sleep(for: .milliseconds(400))
-                    withAnimation(.easeInOut(duration: 1.45)) { progress = 1 }
-                    try await Task.sleep(for: .seconds(2))
-                    withAnimation(.easeOut(duration: 0.24)) { stage = .speak }
-                    try await Task.sleep(for: .seconds(3))
-                    withAnimation(.snappy(duration: 0.55)) { stage = .result }
-                    try await Task.sleep(for: .seconds(3))
-                }
-            } catch {}
-        }
+        .task(id: playing ? 1 : 0) { await loop() }
         .alert(item: $voice.alert) { issue in
             if case .permission = issue {
                 return Alert(title: Text(issue.title), message: Text(issue.message),
@@ -187,6 +172,23 @@ struct WavePractice: View {
         paused = true
         personal = true
         showingInk = true
+    }
+
+    private func loop() async {
+        guard playing else { return }
+        do {
+            while !Task.isCancelled {
+                stage = .draw
+                progress = 0
+                try await Task.sleep(for: .milliseconds(400))
+                withAnimation(.easeInOut(duration: 1.45)) { progress = 1 }
+                try await Task.sleep(for: .seconds(2))
+                withAnimation(.easeOut(duration: 0.24)) { stage = .speak }
+                try await Task.sleep(for: .seconds(3))
+                withAnimation(.snappy(duration: 0.55)) { stage = .result }
+                try await Task.sleep(for: .seconds(3))
+            }
+        } catch {}
     }
 
     private func switchMode() {
