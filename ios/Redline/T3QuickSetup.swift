@@ -62,6 +62,8 @@ struct T3QuickSetup: View {
                     .frame(minHeight: 44)
             } else {
                 WaveAction("Connect", icon: "arrow.right", primary: true, action: connectFromClipboard)
+                    .frame(width: 260)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
             if let message = app.t3.message {
                 Text(message).font(WaveInk.font(16)).foregroundStyle(WaveInk.coral)

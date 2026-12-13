@@ -86,6 +86,7 @@ struct WavePractice: View {
     @State private var probe = PencilProbe()
     @GestureState private var translation = CGSize.zero
     @State private var zoom: CGFloat = 1
+    @State private var pageSize = CGSize.zero
     @GestureState private var pinch = Pinch()
 
     private struct Pinch {
@@ -118,9 +119,9 @@ struct WavePractice: View {
                     }
                 }
                 WaveAction(allDone ? "Connect your agent" : "Continue", icon: "arrow.right", primary: allDone, action: next)
+                    .frame(width: 300)
                     .padding(.top, 28)
-                    .frame(maxWidth: wide ? .infinity : 400)
-                    .frame(maxWidth: .infinity)
+                    .frame(maxWidth: .infinity, alignment: wide ? .leading : .center)
             }
             .frame(maxWidth: wide ? 400 : 560)
         }
@@ -260,6 +261,8 @@ struct WavePractice: View {
                 }
             }
             .clipShape(RoundedRectangle.smooth(geo.size.width * 0.046))
+            .onAppear { pageSize = geo.size }
+            .onChange(of: geo.size) { _, size in pageSize = size }
             .overlay(alignment: .topTrailing) {
                 HStack(spacing: 8) {
                     if drew && !scroll {
@@ -355,7 +358,17 @@ struct WavePractice: View {
             voice.debugShow(.idle, settled: words.joined(separator: " "))
             try? await Task.sleep(for: .seconds(1.6))
             pencilSqueeze()
-            try? await Task.sleep(for: .seconds(2.6))
+            try? await Task.sleep(for: .seconds(0.9))
+            let zoomed: CGFloat = 1.9
+            let target = clamp(anchored(.zero, size: pageSize, anchor: UnitPoint(x: 0.22, y: 0.88), to: zoomed), size: pageSize, zoom: zoomed)
+            withAnimation(.easeInOut(duration: 0.9)) { zoom = zoomed; offset = target }
+            try? await Task.sleep(for: .seconds(1.5))
+            withAnimation(.easeInOut(duration: 1.1)) {
+                offset = clamp(CGSize(width: offset.width, height: offset.height + pageSize.height * 0.6), size: pageSize, zoom: zoomed)
+            }
+            try? await Task.sleep(for: .seconds(1.5))
+            withAnimation(.easeInOut(duration: 0.6)) { zoom = 1; offset = .zero }
+            try? await Task.sleep(for: .seconds(0.9))
             pencilSqueeze()
             return
         }
