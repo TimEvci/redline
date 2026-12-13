@@ -85,6 +85,13 @@ struct WavePractice: View {
     @AppStorage(PencilKind.key) private var pencilKind = PencilKind.unknown
     @State private var probe = PencilProbe()
     @GestureState private var translation = CGSize.zero
+    @State private var zoom: CGFloat = 1
+    @GestureState private var pinch = Pinch()
+
+    private struct Pinch {
+        var scale: CGFloat = 1
+        var anchor = UnitPoint.center
+    }
 
     private var speaking: Bool { voice.phase == .listening || voice.phase == .preparing }
     private var voiceOff: Bool { voice.phase == .unavailable }
@@ -165,11 +172,11 @@ struct WavePractice: View {
     private var scrollDetail: String {
         switch pencilKind {
         case .pro:
-            return scroll ? "Drag to move the page. Squeeze again to draw." : "Squeeze your Pencil to switch from pen to scroll."
+            return scroll ? "Pinch to zoom, then drag with the Pencil to move around. Squeeze again to draw." : "Squeeze your Pencil to switch from pen to scroll."
         case .other:
-            return scroll ? "Drag to move the page. Tap the pen to draw again." : "Tap the hand to switch from pen to scroll."
+            return scroll ? "Pinch to zoom, then drag with the Pencil to move around. Tap the pen to draw." : "Tap the hand to switch from pen to scroll."
         case .unknown:
-            return scroll ? "Drag to move the page. Squeeze again or tap the pen to draw." : "Squeeze Apple Pencil Pro to switch from pen to scroll. Or tap the hand."
+            return scroll ? "Pinch to zoom, then drag with the Pencil to move around. Squeeze again or tap the pen to draw." : "Squeeze Apple Pencil Pro to switch from pen to scroll. Or tap the hand."
         }
     }
 
@@ -222,20 +229,34 @@ struct WavePractice: View {
             let scale = geo.size.width / 636
             ZStack(alignment: .topLeading) {
                 JuniperPage(revised: false)
+                    .frame(width: 636, height: Self.pageHeight, alignment: .top)
+                    .background(WaveInk.text)
                     .overlay {
                         PracticeInk(reset: reset, enabled: !scroll, began: { drew = true }, doubleTap: pencilTap, squeeze: pencilSqueeze, rolled: noteRoll)
                             .allowsHitTesting(!scroll)
                     }
-                    .frame(width: 636, height: 465)
+                    .frame(width: 636, height: Self.pageHeight)
                     .scaleEffect(scale, anchor: .topLeading)
                     .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
-                    .scaleEffect(scroll ? 1.65 : 1)
-                    .offset(clamp(offset + translation, size: geo.size))
+                    .scaleEffect(liveZoom)
+                    .offset(clamp(anchored(offset, size: geo.size, anchor: pinch.anchor, to: liveZoom) + translation, size: geo.size, zoom: liveZoom))
                 if scroll {
                     Color.clear.contentShape(Rectangle())
-                        .gesture(DragGesture().updating($translation) { value, state, _ in
-                            state = value.translation
-                        }.onEnded { value in offset = clamp(offset + value.translation, size: geo.size) })
+                        .gesture(
+                            DragGesture()
+                                .updating($translation) { value, state, _ in state = value.translation }
+                                .onEnded { value in offset = clamp(offset + value.translation, size: geo.size, zoom: zoom) }
+                                .simultaneously(with: MagnifyGesture()
+                                    .updating($pinch) { value, state, _ in state = Pinch(scale: value.magnification, anchor: value.startAnchor) }
+                                    .onEnded { value in
+                                        let next = Self.clampZoom(zoom * value.magnification)
+                                        offset = clamp(anchored(offset, size: geo.size, anchor: value.startAnchor, to: next), size: geo.size, zoom: next)
+                                        zoom = next
+                                    })
+                        )
+                        .onTapGesture(count: 2) {
+                            withAnimation(reduced ? nil : .snappy(duration: 0.26)) { zoom = 1; offset = .zero }
+                        }
                 }
             }
             .clipShape(RoundedRectangle.smooth(geo.size.width * 0.046))
@@ -262,16 +283,25 @@ struct WavePractice: View {
                 .padding(12)
             }
         }
-        .aspectRatio(636 / 465, contentMode: .fit)
+        .aspectRatio(636 / Self.pageHeight, contentMode: .fit)
         .frame(maxWidth: wide ? .infinity : 620)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Practice page, drawing canvas")
         .accessibilityHint("Draw with Apple Pencil to mark the page")
     }
 
-    private func clamp(_ value: CGSize, size: CGSize) -> CGSize {
-        guard scroll else { return .zero }
-        let dx = size.width * 0.325, dy = size.height * 0.325
+    private static let pageHeight: CGFloat = 512
+    private var liveZoom: CGFloat { Self.clampZoom(zoom * pinch.scale) }
+
+    private func anchored(_ base: CGSize, size: CGSize, anchor: UnitPoint, to next: CGFloat) -> CGSize {
+        let ax = anchor.x * size.width - size.width / 2, ay = anchor.y * size.height - size.height / 2
+        let keep = 1 - next / zoom
+        return CGSize(width: base.width + (ax - base.width) * keep, height: base.height + (ay - base.height) * keep)
+    }
+    private static func clampZoom(_ value: CGFloat) -> CGFloat { min(3, max(1, value)) }
+
+    private func clamp(_ value: CGSize, size: CGSize, zoom: CGFloat) -> CGSize {
+        let dx = size.width * (zoom - 1) / 2, dy = size.height * (zoom - 1) / 2
         return CGSize(width: min(dx, max(-dx, value.width)), height: min(dy, max(-dy, value.height)))
     }
 
@@ -279,7 +309,6 @@ struct WavePractice: View {
         Haptics.selection()
         withAnimation(reduced ? nil : .snappy(duration: 0.26)) {
             scroll.toggle()
-            offset = .zero
             switched = true
         }
         UIAccessibility.post(notification: .announcement, argument: scroll ? "Scroll with Pencil" : "Draw with Pencil")
