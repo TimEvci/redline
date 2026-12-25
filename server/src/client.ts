@@ -25,6 +25,7 @@ export type ListFilter = { status?: Item["status"]; project?: string; agent?: st
 export type WaitOptions = { timeoutS: number; onTick?: (elapsedMs: number) => void; signal?: AbortSignal };
 
 const POLL_MS = 1000;
+const FIRST_POLL_MS = 50;
 const MARKDOWN_WIDTH = 880;
 
 const errorText = async (res: Response) => {
@@ -128,6 +129,7 @@ export const createClient = (config: Pick<Config, "url" | "home">) => {
     const started = Date.now();
     const deadline = started + opts.timeoutS * 1000;
     let downSince: number | null = null;
+    let poll = FIRST_POLL_MS;
     for (;;) {
       const current = await getItem(id).catch((e: unknown) => {
         if (!(e instanceof UnreachableError)) throw e;
@@ -140,7 +142,8 @@ export const createClient = (config: Pick<Config, "url" | "home">) => {
       const remaining = deadline - Date.now();
       if (remaining <= 0 || opts.signal?.aborted) return null;
       opts.onTick?.(Date.now() - started);
-      await Bun.sleep(Math.min(POLL_MS, remaining));
+      await Bun.sleep(Math.min(poll, remaining));
+      poll = Math.min(poll * 1.25, POLL_MS);
     }
   };
 
