@@ -2,17 +2,50 @@ name: check
 
 on:
   push:
+    branches: [main]
   pull_request:
 
 permissions:
   contents: read
 
+concurrency:
+  group: check-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   check:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
       - run: bun install --frozen-lockfile
-      - run: bunx playwright-core install --with-deps chromium-headless-shell
-      - run: bun run check
+      - id: chromium
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: chromium-headless-shell-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bun.lock') }}
+      - if: steps.chromium.outputs.cache-hit != 'true'
+        run: bunx playwright-core install chromium-headless-shell
+      - name: Install Chromium system libraries when the runner lacks them
+        run: |
+          shell=$(find ~/.cache/ms-playwright -type f \( -name chrome-headless-shell -o -name headless_shell \) -print -quit)
+          test -n "$shell"
+          if ldd "$shell" | grep 'not found'; then bunx playwright-core install-deps chromium-headless-shell; fi
+      - name: Typecheck, lint and test at once
+        run: |
+          logs=$(mktemp -d)
+          bun run typecheck > "$logs/typecheck" 2>&1 & typecheck=$!
+          bun run lint > "$logs/lint" 2>&1 & lint=$!
+          bun run test --parallel > "$logs/test" 2>&1 & tests=$!
+          failed=0
+          for part in "typecheck $typecheck" "lint $lint" "test $tests"; do
+            read -r name pid <<< "$part"
+            status=0
+            wait "$pid" || status=$?
+            echo "::group::$name (exit $status)"
+            cat "$logs/$name"
+            echo "::endgroup::"
+            if [ "$status" -ne 0 ]; then echo "::error::$name failed"; failed=1; fi
+          done
+          exit "$failed"
