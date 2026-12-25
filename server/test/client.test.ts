@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -45,6 +45,27 @@ test("waitForReview survives a server restart", async () => {
   second.stop(true);
   expect(done?.status).toBe("done");
 }, 30_000);
+
+test("waitForReview polls fast at first and settles at one poll a second", async () => {
+  let polls = 0;
+  const server = Bun.serve({
+    port: 0,
+    hostname: "127.0.0.1",
+    fetch: () => Response.json(++polls === 20 ? { status: "done", review: {} } : { status: "pending" }),
+  });
+  const waits: number[] = [];
+  const sleep = spyOn(Bun, "sleep").mockImplementation(async (ms) => {
+    waits.push(Number(ms));
+  });
+  const client = createClient({ url: `http://127.0.0.1:${server.port}`, home: tmpdir() });
+  const done = await client.waitForReview("x", { timeoutS: 60 });
+  sleep.mockRestore();
+  server.stop(true);
+  expect(done?.status).toBe("done");
+  expect(waits[0]).toBeLessThanOrEqual(100);
+  expect(waits).toEqual([...waits].sort((a, b) => a - b));
+  expect(waits.at(-1)).toBe(1000);
+});
 
 test("downloadReview into the server's own item folder keeps the annotated image whole", async () => {
   const home = mkdtempSync(join(tmpdir(), "redline-client-"));
