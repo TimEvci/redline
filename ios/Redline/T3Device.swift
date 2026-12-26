@@ -631,11 +631,16 @@ final class T3DeviceClient: T3DeviceReading, @unchecked Sendable {
     let credential: T3DeviceCredential
     private let session: URLSession
     private let toolImageReader: ToolImageReader?
+    private let toolWindow: Int
+    private let toolStall: Duration
 
-    init(credential: T3DeviceCredential, session: URLSession = .shared, toolImages: ToolImageReader? = nil) {
+    init(credential: T3DeviceCredential, session: URLSession = .shared, toolImages: ToolImageReader? = nil,
+         toolWindow: Int = T3AssetSocket.window, toolStall: Duration = .seconds(20)) {
         self.credential = credential
         self.session = session
         toolImageReader = toolImages
+        self.toolWindow = toolWindow
+        self.toolStall = toolStall
     }
 
     static func descriptor(origin: URL, session: URLSession = .shared) async throws -> T3EnvironmentDescriptor {
@@ -809,19 +814,12 @@ final class T3DeviceClient: T3DeviceReading, @unchecked Sendable {
     private func socketToolImages(_ tools: [T3ThreadContent.ToolItem]) async throws -> [T3ContentItem] {
         let rpc = T3AssetSocket(client: self)
         defer { rpc.close() }
-        var images: [T3ContentItem] = []
-        for tool in tools {
-            try Task.checkCancellation()
-            do {
-                let detail = try await rpc.call("orchestration.getTurnItem", payload: .object([
-                    "threadId": .string(tool.threadId), "itemId": .string(tool.itemId),
-                ]))
-                images += T3ThreadContent.toolImages(detail: detail, tool: tool)
-            } catch let error as T3DeviceError where !error.endsPairing && error != .transport("The T3 Code socket closed.") {
-                continue
-            }
+        var images = [[T3ContentItem]](repeating: [], count: tools.count)
+        let payloads = tools.map { T3Json.object(["threadId": .string($0.threadId), "itemId": .string($0.itemId)]) }
+        try await rpc.each("orchestration.getTurnItem", payloads: payloads, window: toolWindow, stall: toolStall) { index, detail in
+            images[index] = T3ThreadContent.toolImages(detail: detail, tool: tools[index])
         }
-        return images
+        return images.flatMap { $0 }
     }
 
     func bytes(_ item: T3ContentItem) async throws -> Data {
@@ -913,6 +911,12 @@ final class T3DeviceClient: T3DeviceReading, @unchecked Sendable {
 }
 
 final class T3AssetSocket: @unchecked Sendable {
+    static let window = 8
+    static let maxSilentStalls = 3
+    private static let closed = T3DeviceError.transport("The T3 Code socket closed.")
+
+    private enum Unattributed: Error { case stalled, defect }
+
     private let client: T3DeviceClient
     private var task: URLSessionWebSocketTask?
     private var nextId = 1
@@ -937,12 +941,8 @@ final class T3AssetSocket: @unchecked Sendable {
 
     func exit(_ tag: String, payload: T3Json, timeout: Duration) async throws -> T3Json? {
         let socket = try await open()
-        let id = String(nextId)
-        nextId += 1
-        let request: T3Json = .object([
-            "_tag": .string("Request"), "id": .string(id), "tag": .string(tag), "headers": .array([]), "payload": payload,
-        ])
-        try await socket.send(.string(String(decoding: try JSONEncoder().encode(request), as: UTF8.self)))
+        let id = takeId()
+        try await socket.send(.string(try Self.request(id, tag: tag, payload: payload)))
         return try await withThrowingTaskGroup(of: T3Json?.self) { group in
             group.addTask { try await self.exit(socket, id: id) }
             group.addTask {
@@ -952,6 +952,97 @@ final class T3AssetSocket: @unchecked Sendable {
             defer { group.cancelAll() }
             guard let first = try await group.next() else { throw T3DeviceError.malformed("an attachment reply") }
             return first
+        }
+    }
+
+    func each(_ tag: String, payloads: [T3Json], window: Int, stall: Duration, answered: (Int, T3Json) -> Void) async throws {
+        var queue = ArraySlice(payloads.indices)
+        var alone: ArraySlice<Int> = []
+        var silentStalls = 0
+        while !queue.isEmpty || !alone.isEmpty {
+            try Task.checkCancellation()
+            let socket: URLSessionWebSocketTask
+            do { socket = try await open() }
+            catch let error as T3DeviceError where !error.endsPairing { return }
+            var waiting: [String: Int] = [:]
+            var deadline = ContinuousClock.now + stall
+            do {
+                while !queue.isEmpty || !alone.isEmpty || !waiting.isEmpty {
+                    while waiting.count < (alone.isEmpty ? max(window, 1) : 1), let index = alone.popFirst() ?? queue.popFirst() {
+                        if waiting.isEmpty { deadline = .now + stall }
+                        let id = takeId()
+                        waiting[id] = index
+                        let request = try Self.request(id, tag: tag, payload: payloads[index])
+                        Self.post(request, to: socket)
+                    }
+                    for m in Self.messages(try await receive(socket, until: deadline)) {
+                        switch m["_tag"]?.string {
+                        case "Ping": Self.post(#"{"_tag":"Pong"}"#, to: socket)
+                        case "Defect", "ClientProtocolError": throw Unattributed.defect
+                        case "Exit":
+                            guard let id = Self.requestId(m["requestId"]), let index = waiting.removeValue(forKey: id) else { continue }
+                            silentStalls = 0
+                            deadline = .now + stall
+                            if let value = try? Self.value(m["exit"]) { answered(index, value) }
+                        default: continue
+                        }
+                    }
+                }
+            } catch let failure as Unattributed {
+                close()
+                if failure == .stalled {
+                    silentStalls += 1
+                    if silentStalls >= Self.maxSilentStalls { return }
+                }
+                if waiting.count > 1 { alone = ArraySlice(waiting.values.sorted()) + alone }
+            }
+        }
+    }
+
+    // Why: awaiting URLSessionWebSocketTask.send on a dropped socket can never return; receive() reports the failure.
+    private static func post(_ text: String, to socket: URLSessionWebSocketTask) {
+        socket.send(.string(text)) { _ in }
+    }
+
+    private func receive(_ socket: URLSessionWebSocketTask, until deadline: ContinuousClock.Instant) async throws -> Data {
+        let watchdog = Task {
+            try await Task.sleep(until: deadline, clock: .continuous)
+            socket.cancel()
+        }
+        defer { watchdog.cancel() }
+        do {
+            // Why: cancelling the Swift task does not end URLSessionWebSocketTask.receive(), only closing the socket does.
+            let frame = try await withTaskCancellationHandler { try await socket.receive() } onCancel: { socket.cancel() }
+            return Self.data(frame)
+        } catch {
+            try Task.checkCancellation()
+            if ContinuousClock.now >= deadline { throw Unattributed.stalled }
+            throw Self.closed
+        }
+    }
+
+    private func takeId() -> String {
+        defer { nextId += 1 }
+        return String(nextId)
+    }
+
+    private static func request(_ id: String, tag: String, payload: T3Json) throws -> String {
+        let request: T3Json = .object([
+            "_tag": .string("Request"), "id": .string(id), "tag": .string(tag), "headers": .array([]), "payload": payload,
+        ])
+        return String(decoding: try JSONEncoder().encode(request), as: UTF8.self)
+    }
+
+    private static func requestId(_ value: T3Json?) -> String? {
+        if case .number(let n)? = value { return Int(exactly: n).map(String.init) }
+        return value?.string
+    }
+
+    private static func data(_ frame: URLSessionWebSocketTask.Message) -> Data {
+        switch frame {
+        case .string(let s): Data(s.utf8)
+        case .data(let d): d
+        @unknown default: Data()
         }
     }
 
@@ -978,13 +1069,8 @@ final class T3AssetSocket: @unchecked Sendable {
         for _ in 0..<64 {
             let frame: URLSessionWebSocketTask.Message
             do { frame = try await socket.receive() }
-            catch { throw T3DeviceError.transport("The T3 Code socket closed.") }
-            let data: Data = switch frame {
-            case .string(let s): Data(s.utf8)
-            case .data(let d): d
-            @unknown default: Data()
-            }
-            let messages = Self.messages(data)
+            catch { throw Self.closed }
+            let messages = Self.messages(Self.data(frame))
             for m in messages {
                 switch m["_tag"]?.string {
                 case "Ping": try? await socket.send(.string(#"{"_tag":"Pong"}"#))

@@ -56,9 +56,18 @@ final class ScriptedProtocol: URLProtocol, @unchecked Sendable {
     static func session(_ script: Script) -> (URLSession, URL) {
         let host = "t3-\(UUID().uuidString.lowercased()).example.com"
         lock.withLock { scripts[host] = script }
+        return (session(), URL(string: "https://\(host)/mcp")!)
+    }
+
+    static func session(_ script: Script, loopbackPort: UInt16) -> URLSession {
+        lock.withLock { scripts["127.0.0.1:\(loopbackPort)"] = script }
+        return session()
+    }
+
+    private static func session() -> URLSession {
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [ScriptedProtocol.self]
-        return (URLSession(configuration: config), URL(string: "https://\(host)/mcp")!)
+        return URLSession(configuration: config)
     }
 
     override class func canInit(with request: URLRequest) -> Bool { true }
@@ -66,7 +75,7 @@ final class ScriptedProtocol: URLProtocol, @unchecked Sendable {
     override func stopLoading() {}
 
     override func startLoading() {
-        guard let url = request.url, let script = Self.lock.withLock({ Self.scripts[url.host ?? ""] }) else {
+        guard let url = request.url, let script = Self.lock.withLock({ Self.scripts[url.port.map { "\(url.host ?? ""):\($0)" } ?? url.host ?? ""] }) else {
             client?.urlProtocol(self, didFailWithError: URLError(.cannotFindHost))
             return
         }
