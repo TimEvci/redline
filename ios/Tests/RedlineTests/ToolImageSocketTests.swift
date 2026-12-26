@@ -184,6 +184,16 @@ private func expected(_ tools: [Int], of count: Int) -> [String] { tools.map { "
         #expect(content.items.map(\.id) == expected((0..<20).filter { !huge.contains("i\($0)") }, of: 20))
     }
 
+    @Test(.timeLimit(.minutes(1))) func aRetriedItemIsSentAloneSoItFailsOnlyOnce() async throws {
+        let server = try await SocketServer { server, asked in
+            if asked.itemId == "i7" { server.send(.object(["_tag": .string("Defect")]), on: asked.connection) }
+            else if server.asked.count > 7 { server.answer(asked) }
+        }
+        let content = try await device(tools: 20, server: server).content(threadId: "t1")
+        #expect(content.items.map(\.id) == expected((0..<20).filter { $0 != 7 }, of: 20))
+        #expect(server.asked.filter { $0 == "i7" }.count == 2)
+    }
+
     @Test(.timeLimit(.minutes(1))) func oneFailedItemCostsOneItem() async throws {
         let server = try await SocketServer { $1.itemId == "i2" ? $0.fail($1) : $0.answer($1) }
         let content = try await device(tools: 12, server: server).content(threadId: "t1")

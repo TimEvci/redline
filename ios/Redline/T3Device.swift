@@ -1004,9 +1004,9 @@ final class T3AssetSocket: @unchecked Sendable {
 
     func each(_ tag: String, payloads: [T3Json], window: Int, stall: Duration, answered: (Int, T3Json) -> Void) async throws {
         var queue = ArraySlice(payloads.indices)
-        var alone: ArraySlice<Int> = []
+        var suspects: Set<Int> = []
         var silentStalls = 0
-        while !queue.isEmpty || !alone.isEmpty {
+        while !queue.isEmpty {
             try Task.checkCancellation()
             let socket: URLSessionWebSocketTask
             do { socket = try await open() }
@@ -1014,8 +1014,10 @@ final class T3AssetSocket: @unchecked Sendable {
             var waiting: [String: Int] = [:]
             var deadline = ContinuousClock.now + stall
             do {
-                while !queue.isEmpty || !alone.isEmpty || !waiting.isEmpty {
-                    while waiting.count < (alone.isEmpty ? max(window, 1) : 1), let index = alone.popFirst() ?? queue.popFirst() {
+                while !queue.isEmpty || !waiting.isEmpty {
+                    while waiting.count < max(window, 1), let index = queue.first,
+                          waiting.isEmpty || !(suspects.contains(index) || waiting.values.contains(where: suspects.contains)) {
+                        queue.removeFirst()
                         if waiting.isEmpty { deadline = .now + stall }
                         let id = takeId()
                         waiting[id] = index
@@ -1041,7 +1043,10 @@ final class T3AssetSocket: @unchecked Sendable {
                     silentStalls += 1
                     if silentStalls >= Self.maxSilentStalls { return }
                 }
-                if waiting.count > 1 { alone = ArraySlice(waiting.values.sorted()) + alone }
+                if waiting.count > 1 {
+                    suspects.formUnion(waiting.values)
+                    queue = ArraySlice(waiting.values.sorted()) + queue
+                }
             }
         }
     }
