@@ -89,12 +89,15 @@ private final class SocketServer: @unchecked Sendable {
         connection.send(content: try? JSONEncoder().encode(json), contentContext: context, isComplete: true, completion: .idempotent)
     }
 
-    func answer(_ asked: Asked, padding: Int = 0) {
+    func answer(_ asked: Asked, padding: Int = 0, status: String = "completed", updatedAt: String = "1") {
         let output: T3Json = .array([
             .object(["type": .string("text"), "text": .string(String(repeating: "x", count: padding))]),
             .object(["type": .string("image"), "mimeType": .string("image/png")]),
         ])
-        let value: T3Json = .object(["item": .object(["type": .string("dynamic_tool"), "id": .string(asked.itemId), "output": output])])
+        let value: T3Json = .object(["item": .object([
+            "type": .string("dynamic_tool"), "id": .string(asked.itemId), "output": output,
+            "status": .string(status), "updatedAt": .string(updatedAt),
+        ])])
         send(.object(["_tag": .string("Exit"), "requestId": asked.requestId,
                       "exit": .object(["_tag": .string("Success"), "value": value])]), on: asked.connection)
     }
@@ -106,10 +109,11 @@ private final class SocketServer: @unchecked Sendable {
     }
 }
 
-private func thread(tools: Int) -> T3Json {
+private func thread(tools: Int, status: String? = nil, updatedAt: String = "1") -> T3Json {
     .object(["threadId": .string("t1"), "items": .array((0..<tools).map { i in
         .object(["position": .number(Double(i)), "item": .object([
             "type": .string("dynamic_tool"), "id": .string("i\(i)"), "toolName": .string("device_screenshot"),
+            "status": status.map(T3Json.string) ?? .null, "updatedAt": .string(updatedAt),
         ])])
     } + [.object(["position": .number(Double(tools)), "item": .object([
         "type": .string("user_message"), "id": .string("u1"), "attachments": .array([.object([
@@ -119,10 +123,11 @@ private func thread(tools: Int) -> T3Json {
     ])])])])
 }
 
-private func device(tools: Int, server: SocketServer, window: Int = 8, stall: Duration = .seconds(20)) -> T3DeviceClient {
-    let script = Script { call, _ in
+private func device(tools: Int, server: SocketServer, window: Int = 8, stall: Duration = .seconds(20),
+                    cache: T3ToolImageCache? = nil, rows: (@Sendable (Int) -> T3Json)? = nil) -> T3DeviceClient {
+    let script = Script { call, index in
         switch call.path {
-        case "/api/orchestration/threads/t1/transcript": .json(200, thread(tools: tools))
+        case "/api/orchestration/threads/t1/transcript": .json(200, rows?(index) ?? thread(tools: tools))
         case "/api/auth/websocket-ticket/rpc": .json(200, .object(["ticket": .string("t")]))
         default: nil
         }
@@ -131,7 +136,7 @@ private func device(tools: Int, server: SocketServer, window: Int = 8, stall: Du
                                         environmentLabel: "Studio", serverVersion: "0.1.16", accessToken: "device-token",
                                         expiresAt: Date().addingTimeInterval(3600), permissions: ["orchestration:read"])
     return T3DeviceClient(credential: credential, session: ScriptedProtocol.session(script, loopbackPort: server.port),
-                          toolWindow: window, toolStall: stall)
+                          toolWindow: window, toolStall: stall, toolCache: cache)
 }
 
 private func expected(_ tools: [Int], of count: Int) -> [String] { tools.map { "tool:t1:i\($0):0" } + (count >= 0 ? ["att:att1"] : []) }
@@ -225,6 +230,57 @@ private func expected(_ tools: [Int], of count: Int) -> [String] { tools.map { "
         await #expect(throws: CancellationError.self) { try await task.value }
         #expect(ContinuousClock.now - start < .seconds(2))
         #expect(server.asked.count <= 9)
+    }
+}
+
+@Suite(.serialized) struct ToolImageCache {
+    @Test(.timeLimit(.minutes(1))) func finishedItemsAreNotAskedForAgain() async throws {
+        let server = try await SocketServer { $0.answer($1) }
+        let client = device(tools: 3, server: server, cache: T3ToolImageCache()) { _ in thread(tools: 3, status: "completed") }
+        let first = try await client.content(threadId: "t1")
+        let second = try await client.content(threadId: "t1")
+        #expect(second == first)
+        #expect(second.items.count == 4)
+        #expect(server.asked.count == 3)
+    }
+
+    @Test(.timeLimit(.minutes(1))) func runningItemsAreAskedForAgain() async throws {
+        let server = try await SocketServer { $0.answer($1, status: "running") }
+        let client = device(tools: 3, server: server, cache: T3ToolImageCache()) { _ in thread(tools: 3, status: "running") }
+        _ = try await client.content(threadId: "t1")
+        _ = try await client.content(threadId: "t1")
+        #expect(server.asked.count == 6)
+    }
+
+    @Test(.timeLimit(.minutes(1))) func aChangedItemIsAskedForAgain() async throws {
+        let server = try await SocketServer { $0.answer($1, updatedAt: "1") }
+        let client = device(tools: 1, server: server, cache: T3ToolImageCache()) { index in
+            thread(tools: 1, status: "completed", updatedAt: index == 0 ? "1" : "2")
+        }
+        _ = try await client.content(threadId: "t1")
+        _ = try await client.content(threadId: "t1")
+        _ = try await client.content(threadId: "t1")
+        #expect(server.asked.count == 3)
+    }
+
+    @Test(.timeLimit(.minutes(1))) func aFailedItemIsAskedForAgainAndANewCacheStartsEmpty() async throws {
+        let server = try await SocketServer { server, asked in
+            if server.asked.count == 1 { server.fail(asked) } else { server.answer(asked) }
+        }
+        let rows: @Sendable (Int) -> T3Json = { _ in thread(tools: 1, status: "completed") }
+        let cache = T3ToolImageCache()
+        let client = device(tools: 1, server: server, cache: cache, rows: rows)
+        #expect(try await client.content(threadId: "t1").items.count == 1)
+        #expect(try await client.content(threadId: "t1").items.count == 2)
+        _ = try await device(tools: 1, server: server, cache: T3ToolImageCache(), rows: rows).content(threadId: "t1")
+        #expect(server.asked.count == 3)
+    }
+
+    @Test func windowedRowsKeepWhatTheCacheNeeds() throws {
+        let row = T3Json.object(["item": .object(["type": .string("dynamic_tool"), "id": .string("i1"),
+                                                   "status": .string("completed"), "updatedAt": .string("7")])])
+        let slim = try #require(T3ThreadContent.slim(row))
+        #expect(T3ThreadContent.finishedAt(try #require(slim["item"])) == "7")
     }
 }
 

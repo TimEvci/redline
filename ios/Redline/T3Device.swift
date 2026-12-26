@@ -442,7 +442,7 @@ struct T3ThreadContent: Equatable, Sendable {
             guard attached || linked else { return nil }
             keep = ["type", "id", "runId", "attachments", "text"]
         case "proposed_plan": keep = ["type", "id", "runId", "markdown"]
-        case "dynamic_tool": keep = ["type", "id", "runId", "threadId", "toolName", "viewedImagePath"]
+        case "dynamic_tool": keep = ["type", "id", "runId", "threadId", "toolName", "viewedImagePath", "status", "updatedAt"]
         default: return nil
         }
         var fields: [String: T3Json] = [:]
@@ -464,6 +464,15 @@ struct T3ThreadContent: Equatable, Sendable {
         let toolName: String
         let position: Int
         var runId: String? = nil
+        var finishedAt: String? = nil
+    }
+
+    static let finishedStatuses: Set<String> = ["completed", "failed", "cancelled", "interrupted"]
+
+    static func finishedAt(_ item: T3Json) -> String? {
+        guard let status = item["status"]?.string, finishedStatuses.contains(status),
+              let updatedAt = item["updatedAt"]?.string, !updatedAt.isEmpty else { return nil }
+        return updatedAt
     }
 
     static let maxToolItems = 40
@@ -478,7 +487,8 @@ struct T3ThreadContent: Equatable, Sendable {
             let source = item["threadId"]?.string ?? threadId
             guard seen.insert("\(source):\(itemId)").inserted else { continue }
             out.append(ToolItem(threadId: source, itemId: itemId, toolName: item["toolName"]?.string ?? "Tool",
-                                position: number(row["position"]) ?? offset, runId: item["runId"]?.string))
+                                position: number(row["position"]) ?? offset, runId: item["runId"]?.string,
+                                finishedAt: finishedAt(item)))
         }
         return out
     }
@@ -486,7 +496,11 @@ struct T3ThreadContent: Equatable, Sendable {
     static func toolImages(detail: T3Json, tool: ToolItem) -> [T3ContentItem] {
         guard let item = detail["item"], item["type"]?.string == "dynamic_tool", item["id"]?.string == tool.itemId,
               let output = item["output"] else { return [] }
-        return toolOutputImages(output).indices.map { index in
+        return self.toolImages(count: toolOutputImages(output).count, tool: tool)
+    }
+
+    static func toolImages(count: Int, tool: ToolItem) -> [T3ContentItem] {
+        (0..<count).map { index in
             T3ContentItem(id: "tool:\(tool.threadId):\(tool.itemId):\(index)", kind: .image, title: T3AssetLabel.tool(tool.toolName, index: index),
                           fromAgent: true, position: tool.position,
                           source: .toolImage(threadId: tool.threadId, itemId: tool.itemId, index: index), runId: tool.runId)
@@ -613,6 +627,32 @@ enum T3DeviceMatch {
     }
 }
 
+final class T3ToolImageCache: @unchecked Sendable {
+    private struct Key: Hashable {
+        let threadId: String
+        let itemId: String
+        let finishedAt: String
+    }
+
+    private let lock = NSLock()
+    private var counts: [Key: Int] = [:]
+
+    func count(_ tool: T3ThreadContent.ToolItem) -> Int? {
+        guard let key = key(tool) else { return nil }
+        return lock.withLock { counts[key] }
+    }
+
+    func store(_ count: Int, for tool: T3ThreadContent.ToolItem, detail: T3Json) {
+        guard let key = key(tool), let item = detail["item"], item["id"]?.string == tool.itemId,
+              T3ThreadContent.finishedAt(item) == tool.finishedAt else { return }
+        lock.withLock { counts[key] = count }
+    }
+
+    private func key(_ tool: T3ThreadContent.ToolItem) -> Key? {
+        tool.finishedAt.map { Key(threadId: tool.threadId, itemId: tool.itemId, finishedAt: $0) }
+    }
+}
+
 protocol T3DeviceReading: Sendable {
     func shell() async throws -> T3Shell
     func content(threadId: String) async throws -> T3ThreadContent
@@ -633,14 +673,16 @@ final class T3DeviceClient: T3DeviceReading, @unchecked Sendable {
     private let toolImageReader: ToolImageReader?
     private let toolWindow: Int
     private let toolStall: Duration
+    private let toolCache: T3ToolImageCache?
 
     init(credential: T3DeviceCredential, session: URLSession = .shared, toolImages: ToolImageReader? = nil,
-         toolWindow: Int = T3AssetSocket.window, toolStall: Duration = .seconds(20)) {
+         toolWindow: Int = T3AssetSocket.window, toolStall: Duration = .seconds(20), toolCache: T3ToolImageCache? = nil) {
         self.credential = credential
         self.session = session
         toolImageReader = toolImages
         self.toolWindow = toolWindow
         self.toolStall = toolStall
+        self.toolCache = toolCache
     }
 
     static func descriptor(origin: URL, session: URLSession = .shared) async throws -> T3EnvironmentDescriptor {
@@ -814,12 +856,16 @@ final class T3DeviceClient: T3DeviceReading, @unchecked Sendable {
     private func socketToolImages(_ tools: [T3ThreadContent.ToolItem]) async throws -> [T3ContentItem] {
         let rpc = T3AssetSocket(client: self)
         defer { rpc.close() }
-        var images = [[T3ContentItem]](repeating: [], count: tools.count)
-        let payloads = tools.map { T3Json.object(["threadId": .string($0.threadId), "itemId": .string($0.itemId)]) }
+        var images = tools.map { tool in toolCache?.count(tool).map { T3ThreadContent.toolImages(count: $0, tool: tool) } }
+        let missing = images.indices.filter { images[$0] == nil }
+        let payloads = missing.map { T3Json.object(["threadId": .string(tools[$0].threadId), "itemId": .string(tools[$0].itemId)]) }
         try await rpc.each("orchestration.getTurnItem", payloads: payloads, window: toolWindow, stall: toolStall) { index, detail in
-            images[index] = T3ThreadContent.toolImages(detail: detail, tool: tools[index])
+            let tool = tools[missing[index]]
+            let found = T3ThreadContent.toolImages(detail: detail, tool: tool)
+            images[missing[index]] = found
+            toolCache?.store(found.count, for: tool, detail: detail)
         }
-        return images.flatMap { $0 }
+        return images.compactMap { $0 }.flatMap { $0 }
     }
 
     func bytes(_ item: T3ContentItem) async throws -> Data {
