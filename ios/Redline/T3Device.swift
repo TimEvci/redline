@@ -442,7 +442,7 @@ struct T3ThreadContent: Equatable, Sendable {
             guard attached || linked else { return nil }
             keep = ["type", "id", "runId", "attachments", "text"]
         case "proposed_plan": keep = ["type", "id", "runId", "markdown"]
-        case "dynamic_tool": keep = ["type", "id", "runId", "threadId", "toolName", "viewedImagePath"]
+        case "dynamic_tool": keep = ["type", "id", "runId", "threadId", "toolName", "viewedImagePath", "status", "updatedAt"]
         default: return nil
         }
         var fields: [String: T3Json] = [:]
@@ -464,6 +464,15 @@ struct T3ThreadContent: Equatable, Sendable {
         let toolName: String
         let position: Int
         var runId: String? = nil
+        var finishedAt: String? = nil
+    }
+
+    static let finishedStatuses: Set<String> = ["completed", "failed", "cancelled", "interrupted"]
+
+    static func finishedAt(_ item: T3Json) -> String? {
+        guard let status = item["status"]?.string, finishedStatuses.contains(status),
+              let updatedAt = item["updatedAt"]?.string, !updatedAt.isEmpty else { return nil }
+        return updatedAt
     }
 
     static let maxToolItems = 40
@@ -478,7 +487,8 @@ struct T3ThreadContent: Equatable, Sendable {
             let source = item["threadId"]?.string ?? threadId
             guard seen.insert("\(source):\(itemId)").inserted else { continue }
             out.append(ToolItem(threadId: source, itemId: itemId, toolName: item["toolName"]?.string ?? "Tool",
-                                position: number(row["position"]) ?? offset, runId: item["runId"]?.string))
+                                position: number(row["position"]) ?? offset, runId: item["runId"]?.string,
+                                finishedAt: finishedAt(item)))
         }
         return out
     }
@@ -486,7 +496,11 @@ struct T3ThreadContent: Equatable, Sendable {
     static func toolImages(detail: T3Json, tool: ToolItem) -> [T3ContentItem] {
         guard let item = detail["item"], item["type"]?.string == "dynamic_tool", item["id"]?.string == tool.itemId,
               let output = item["output"] else { return [] }
-        return toolOutputImages(output).indices.map { index in
+        return self.toolImages(count: toolOutputImages(output).count, tool: tool)
+    }
+
+    static func toolImages(count: Int, tool: ToolItem) -> [T3ContentItem] {
+        (0..<count).map { index in
             T3ContentItem(id: "tool:\(tool.threadId):\(tool.itemId):\(index)", kind: .image, title: T3AssetLabel.tool(tool.toolName, index: index),
                           fromAgent: true, position: tool.position,
                           source: .toolImage(threadId: tool.threadId, itemId: tool.itemId, index: index), runId: tool.runId)
@@ -613,6 +627,32 @@ enum T3DeviceMatch {
     }
 }
 
+final class T3ToolImageCache: @unchecked Sendable {
+    private struct Key: Hashable {
+        let threadId: String
+        let itemId: String
+        let finishedAt: String
+    }
+
+    private let lock = NSLock()
+    private var counts: [Key: Int] = [:]
+
+    func count(_ tool: T3ThreadContent.ToolItem) -> Int? {
+        guard let key = key(tool) else { return nil }
+        return lock.withLock { counts[key] }
+    }
+
+    func store(_ count: Int, for tool: T3ThreadContent.ToolItem, detail: T3Json) {
+        guard let key = key(tool), let item = detail["item"], item["id"]?.string == tool.itemId,
+              T3ThreadContent.finishedAt(item) == tool.finishedAt else { return }
+        lock.withLock { counts[key] = count }
+    }
+
+    private func key(_ tool: T3ThreadContent.ToolItem) -> Key? {
+        tool.finishedAt.map { Key(threadId: tool.threadId, itemId: tool.itemId, finishedAt: $0) }
+    }
+}
+
 protocol T3DeviceReading: Sendable {
     func shell() async throws -> T3Shell
     func content(threadId: String) async throws -> T3ThreadContent
@@ -631,11 +671,18 @@ final class T3DeviceClient: T3DeviceReading, @unchecked Sendable {
     let credential: T3DeviceCredential
     private let session: URLSession
     private let toolImageReader: ToolImageReader?
+    private let toolWindow: Int
+    private let toolStall: Duration
+    private let toolCache: T3ToolImageCache?
 
-    init(credential: T3DeviceCredential, session: URLSession = .shared, toolImages: ToolImageReader? = nil) {
+    init(credential: T3DeviceCredential, session: URLSession = .shared, toolImages: ToolImageReader? = nil,
+         toolWindow: Int = T3AssetSocket.window, toolStall: Duration = .seconds(20), toolCache: T3ToolImageCache? = nil) {
         self.credential = credential
         self.session = session
         toolImageReader = toolImages
+        self.toolWindow = toolWindow
+        self.toolStall = toolStall
+        self.toolCache = toolCache
     }
 
     static func descriptor(origin: URL, session: URLSession = .shared) async throws -> T3EnvironmentDescriptor {
@@ -809,19 +856,16 @@ final class T3DeviceClient: T3DeviceReading, @unchecked Sendable {
     private func socketToolImages(_ tools: [T3ThreadContent.ToolItem]) async throws -> [T3ContentItem] {
         let rpc = T3AssetSocket(client: self)
         defer { rpc.close() }
-        var images: [T3ContentItem] = []
-        for tool in tools {
-            try Task.checkCancellation()
-            do {
-                let detail = try await rpc.call("orchestration.getTurnItem", payload: .object([
-                    "threadId": .string(tool.threadId), "itemId": .string(tool.itemId),
-                ]))
-                images += T3ThreadContent.toolImages(detail: detail, tool: tool)
-            } catch let error as T3DeviceError where !error.endsPairing && error != .transport("The T3 Code socket closed.") {
-                continue
-            }
+        var images = tools.map { tool in toolCache?.count(tool).map { T3ThreadContent.toolImages(count: $0, tool: tool) } }
+        let missing = images.indices.filter { images[$0] == nil }
+        let payloads = missing.map { T3Json.object(["threadId": .string(tools[$0].threadId), "itemId": .string(tools[$0].itemId)]) }
+        try await rpc.each("orchestration.getTurnItem", payloads: payloads, window: toolWindow, stall: toolStall) { index, detail in
+            let tool = tools[missing[index]]
+            let found = T3ThreadContent.toolImages(detail: detail, tool: tool)
+            images[missing[index]] = found
+            toolCache?.store(found.count, for: tool, detail: detail)
         }
-        return images
+        return images.compactMap { $0 }.flatMap { $0 }
     }
 
     func bytes(_ item: T3ContentItem) async throws -> Data {
@@ -913,6 +957,13 @@ final class T3DeviceClient: T3DeviceReading, @unchecked Sendable {
 }
 
 final class T3AssetSocket: @unchecked Sendable {
+    static let window = 8
+    static let maxMessageBytes = 16 * 1024 * 1024
+    static let maxSilentStalls = 3
+    private static let closed = T3DeviceError.transport("The T3 Code socket closed.")
+
+    private enum Unattributed: Error { case stalled, tooLarge, defect }
+
     private let client: T3DeviceClient
     private var task: URLSessionWebSocketTask?
     private var nextId = 1
@@ -937,12 +988,8 @@ final class T3AssetSocket: @unchecked Sendable {
 
     func exit(_ tag: String, payload: T3Json, timeout: Duration) async throws -> T3Json? {
         let socket = try await open()
-        let id = String(nextId)
-        nextId += 1
-        let request: T3Json = .object([
-            "_tag": .string("Request"), "id": .string(id), "tag": .string(tag), "headers": .array([]), "payload": payload,
-        ])
-        try await socket.send(.string(String(decoding: try JSONEncoder().encode(request), as: UTF8.self)))
+        let id = takeId()
+        try await socket.send(.string(try Self.request(id, tag: tag, payload: payload)))
         return try await withThrowingTaskGroup(of: T3Json?.self) { group in
             group.addTask { try await self.exit(socket, id: id) }
             group.addTask {
@@ -952,6 +999,105 @@ final class T3AssetSocket: @unchecked Sendable {
             defer { group.cancelAll() }
             guard let first = try await group.next() else { throw T3DeviceError.malformed("an attachment reply") }
             return first
+        }
+    }
+
+    func each(_ tag: String, payloads: [T3Json], window: Int, stall: Duration, answered: (Int, T3Json) -> Void) async throws {
+        var queue = ArraySlice(payloads.indices)
+        var suspects: Set<Int> = []
+        var silentStalls = 0
+        while !queue.isEmpty {
+            try Task.checkCancellation()
+            let socket: URLSessionWebSocketTask
+            do { socket = try await open() }
+            catch let error as T3DeviceError where !error.endsPairing { return }
+            var waiting: [String: Int] = [:]
+            var deadline = ContinuousClock.now + stall
+            do {
+                while !queue.isEmpty || !waiting.isEmpty {
+                    while waiting.count < max(window, 1), let index = queue.first,
+                          waiting.isEmpty || !(suspects.contains(index) || waiting.values.contains(where: suspects.contains)) {
+                        queue.removeFirst()
+                        if waiting.isEmpty { deadline = .now + stall }
+                        let id = takeId()
+                        waiting[id] = index
+                        let request = try Self.request(id, tag: tag, payload: payloads[index])
+                        Self.post(request, to: socket)
+                    }
+                    for m in Self.messages(try await receive(socket, until: deadline)) {
+                        switch m["_tag"]?.string {
+                        case "Ping": Self.post(#"{"_tag":"Pong"}"#, to: socket)
+                        case "Defect", "ClientProtocolError": throw Unattributed.defect
+                        case "Exit":
+                            guard let id = Self.requestId(m["requestId"]), let index = waiting.removeValue(forKey: id) else { continue }
+                            silentStalls = 0
+                            deadline = .now + stall
+                            if let value = try? Self.value(m["exit"]) { answered(index, value) }
+                        default: continue
+                        }
+                    }
+                }
+            } catch let failure as Unattributed {
+                close()
+                if failure == .stalled {
+                    silentStalls += 1
+                    if silentStalls >= Self.maxSilentStalls { return }
+                }
+                if waiting.count > 1 {
+                    suspects.formUnion(waiting.values)
+                    queue = ArraySlice(waiting.values.sorted()) + queue
+                }
+            }
+        }
+    }
+
+    // Why: awaiting URLSessionWebSocketTask.send on a dropped socket can never return; receive() reports the failure.
+    private static func post(_ text: String, to socket: URLSessionWebSocketTask) {
+        socket.send(.string(text)) { _ in }
+    }
+
+    private func receive(_ socket: URLSessionWebSocketTask, until deadline: ContinuousClock.Instant) async throws -> Data {
+        let watchdog = Task {
+            try await Task.sleep(until: deadline, clock: .continuous)
+            socket.cancel()
+        }
+        defer { watchdog.cancel() }
+        do {
+            // Why: cancelling the Swift task does not end URLSessionWebSocketTask.receive(), only closing the socket does.
+            let frame = try await withTaskCancellationHandler { try await socket.receive() } onCancel: { socket.cancel() }
+            return Self.data(frame)
+        } catch {
+            try Task.checkCancellation()
+            if ContinuousClock.now >= deadline { throw Unattributed.stalled }
+            // Why: URLSession reports a message over maximumMessageSize only as POSIX EMSGSIZE.
+            let cause = error as NSError
+            if cause.domain == NSPOSIXErrorDomain, cause.code == Int(EMSGSIZE) { throw Unattributed.tooLarge }
+            throw Self.closed
+        }
+    }
+
+    private func takeId() -> String {
+        defer { nextId += 1 }
+        return String(nextId)
+    }
+
+    private static func request(_ id: String, tag: String, payload: T3Json) throws -> String {
+        let request: T3Json = .object([
+            "_tag": .string("Request"), "id": .string(id), "tag": .string(tag), "headers": .array([]), "payload": payload,
+        ])
+        return String(decoding: try JSONEncoder().encode(request), as: UTF8.self)
+    }
+
+    private static func requestId(_ value: T3Json?) -> String? {
+        if case .number(let n)? = value { return Int(exactly: n).map(String.init) }
+        return value?.string
+    }
+
+    private static func data(_ frame: URLSessionWebSocketTask.Message) -> Data {
+        switch frame {
+        case .string(let s): Data(s.utf8)
+        case .data(let d): d
+        @unknown default: Data()
         }
     }
 
@@ -969,6 +1115,7 @@ final class T3AssetSocket: @unchecked Sendable {
         c?.queryItems = [.init(name: "wsTicket", value: value), .init(name: "orchestrationProtocol", value: String(T3DeviceClient.protocolVersion))]
         guard let url = c?.url else { throw T3DeviceError.malformed("a socket address") }
         let t = URLSession.shared.webSocketTask(with: url)
+        t.maximumMessageSize = Self.maxMessageBytes
         t.resume()
         task = t
         return t
@@ -978,13 +1125,8 @@ final class T3AssetSocket: @unchecked Sendable {
         for _ in 0..<64 {
             let frame: URLSessionWebSocketTask.Message
             do { frame = try await socket.receive() }
-            catch { throw T3DeviceError.transport("The T3 Code socket closed.") }
-            let data: Data = switch frame {
-            case .string(let s): Data(s.utf8)
-            case .data(let d): d
-            @unknown default: Data()
-            }
-            let messages = Self.messages(data)
+            catch { throw Self.closed }
+            let messages = Self.messages(Self.data(frame))
             for m in messages {
                 switch m["_tag"]?.string {
                 case "Ping": try? await socket.send(.string(#"{"_tag":"Pong"}"#))

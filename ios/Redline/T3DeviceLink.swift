@@ -49,6 +49,7 @@ final class T3DeviceLink {
 
     @ObservationIgnored private var pairTask: Task<Void, Never>?
     @ObservationIgnored private var generation = 0
+    @ObservationIgnored private var toolCache = T3ToolImageCache()
     @ObservationIgnored var onForget: (String?) -> Void = { _ in }
 
     var paired: Bool { credential != nil }
@@ -96,6 +97,7 @@ final class T3DeviceLink {
 
     private func reset() {
         generation += 1
+        toolCache = T3ToolImageCache()
         contents = [:]
         contentErrors = [:]
         olderLoading = []
@@ -125,7 +127,7 @@ final class T3DeviceLink {
             contentErrors[threadId] = T3ContentProblem(.otherHost(mismatch))
             throw T3DeviceError.otherHost(mismatch)
         }
-        let client = T3DeviceClient(credential: credential)
+        let client = T3DeviceClient(credential: credential, toolCache: toolCache)
         let started = generation
         do {
             try await client.verifyHost()
@@ -162,7 +164,7 @@ final class T3DeviceLink {
         olderErrors[threadId] = nil
         defer { if started == generation { olderLoading.remove(threadId) } }
         do {
-            let more = try await T3DeviceClient(credential: credential).older(content)
+            let more = try await T3DeviceClient(credential: credential, toolCache: toolCache).older(content)
             guard started == generation, contents[threadId] == content else { return }
             contents[threadId] = more
             T3Log.library.info("device older items=\(more.items.count, privacy: .public) partial=\(more.partial, privacy: .public) pages=\(more.historyPages, privacy: .public) uncheckedTools=\(more.uncheckedTools.count, privacy: .public) toolImages=\(more.items.filter(\.isToolImage).count, privacy: .public)")
