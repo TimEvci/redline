@@ -958,10 +958,11 @@ final class T3DeviceClient: T3DeviceReading, @unchecked Sendable {
 
 final class T3AssetSocket: @unchecked Sendable {
     static let window = 8
+    static let maxMessageBytes = 16 * 1024 * 1024
     static let maxSilentStalls = 3
     private static let closed = T3DeviceError.transport("The T3 Code socket closed.")
 
-    private enum Unattributed: Error { case stalled, defect }
+    private enum Unattributed: Error { case stalled, tooLarge, defect }
 
     private let client: T3DeviceClient
     private var task: URLSessionWebSocketTask?
@@ -1063,6 +1064,9 @@ final class T3AssetSocket: @unchecked Sendable {
         } catch {
             try Task.checkCancellation()
             if ContinuousClock.now >= deadline { throw Unattributed.stalled }
+            // Why: URLSession reports a message over maximumMessageSize only as POSIX EMSGSIZE.
+            let cause = error as NSError
+            if cause.domain == NSPOSIXErrorDomain, cause.code == Int(EMSGSIZE) { throw Unattributed.tooLarge }
             throw Self.closed
         }
     }
@@ -1106,6 +1110,7 @@ final class T3AssetSocket: @unchecked Sendable {
         c?.queryItems = [.init(name: "wsTicket", value: value), .init(name: "orchestrationProtocol", value: String(T3DeviceClient.protocolVersion))]
         guard let url = c?.url else { throw T3DeviceError.malformed("a socket address") }
         let t = URLSession.shared.webSocketTask(with: url)
+        t.maximumMessageSize = Self.maxMessageBytes
         t.resume()
         task = t
         return t

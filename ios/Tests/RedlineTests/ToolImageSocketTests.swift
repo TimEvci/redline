@@ -163,6 +163,27 @@ private func expected(_ tools: [Int], of count: Int) -> [String] { tools.map { "
         #expect(open.most == 4)
     }
 
+    @Test(.timeLimit(.minutes(1))) func anAnswerOverOneMegabyteLoads() async throws {
+        let server = try await SocketServer { $0.answer($1, padding: $1.itemId == "i1" ? 3_000_000 : 0) }
+        let content = try await device(tools: 3, server: server).content(threadId: "t1")
+        #expect(content.items.map(\.id) == expected([0, 1, 2], of: 3))
+    }
+
+    @Test(.timeLimit(.minutes(1))) func anAnswerOverTheLimitCostsOnlyThatItem() async throws {
+        let server = try await SocketServer { $0.answer($1, padding: $1.itemId == "i5" ? T3AssetSocket.maxMessageBytes : 0) }
+        let content = try await device(tools: 20, server: server).content(threadId: "t1")
+        #expect(content.items.map(\.id) == expected((0..<20).filter { $0 != 5 }, of: 20))
+        #expect((1...2).contains(server.asked.filter { $0 == "i5" }.count))
+        #expect(Set(server.asked).count == 20)
+    }
+
+    @Test(.timeLimit(.minutes(1))) func severalAnswersOverTheLimitCostOnlyThoseItems() async throws {
+        let huge: Set<String> = ["i0", "i9", "i10", "i19"]
+        let server = try await SocketServer { $0.answer($1, padding: huge.contains($1.itemId) ? T3AssetSocket.maxMessageBytes : 0) }
+        let content = try await device(tools: 20, server: server).content(threadId: "t1")
+        #expect(content.items.map(\.id) == expected((0..<20).filter { !huge.contains("i\($0)") }, of: 20))
+    }
+
     @Test(.timeLimit(.minutes(1))) func oneFailedItemCostsOneItem() async throws {
         let server = try await SocketServer { $1.itemId == "i2" ? $0.fail($1) : $0.answer($1) }
         let content = try await device(tools: 12, server: server).content(threadId: "t1")
